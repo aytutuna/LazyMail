@@ -142,6 +142,7 @@ impl Shared {
             needs_rejoin: p.needs_rejoin,
             key_replaced: p.key_replaced,
             conflict: p.conflict,
+            publish_failed: p.publish_failed,
         })
     }
 
@@ -318,7 +319,9 @@ impl Shared {
     /// A new key wipes the folder, so only a device with no working key may start one.
     fn check_key_is_lost(&self) -> Result<()> {
         match self.settings_state() {
-            SettingsState::NoKey | SettingsState::NeedsRejoin | SettingsState::KeyConflict => Ok(()),
+            SettingsState::NoKey | SettingsState::NeedsRejoin | SettingsState::KeyConflict => {
+                Ok(())
+            }
             _ => Err(invalid("this device still has a working key")),
         }
     }

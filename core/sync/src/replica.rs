@@ -74,6 +74,9 @@ pub struct Pulled {
     /// member of the old key. Writing stops until the person has checked the
     /// devices and recovered or started again.
     pub conflict: bool,
+    /// Changes made while the folder was out of reach could not be written yet; they stay
+    /// queued for the next pull.
+    pub publish_failed: bool,
 }
 
 /// Shown before a device starts a new key because it has neither another
@@ -603,12 +606,13 @@ impl<F: Folder> Replica<F> {
                 .any(|m| matches!(m, Meta::Foreign { epoch, .. } if *epoch > k.epoch));
         }
         self.reveal_to_offers().await?;
-        self.publish_pending().await?;
+        let publish_failed = self.publish_pending().await.is_err();
         Ok(Pulled {
             changed,
             needs_rejoin: self.rejoin,
             key_replaced,
             conflict: self.conflict,
+            publish_failed,
         })
     }
 

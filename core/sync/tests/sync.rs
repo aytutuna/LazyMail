@@ -941,3 +941,63 @@ async fn the_new_key_warning_counts_what_the_current_key_holds() {
     assert_eq!(w.devices, [b.id()]);
     assert_eq!(w.changes, 1);
 }
+
+/// A folder that can be read but not written to.
+#[derive(Clone)]
+struct ReadOnly {
+    inner: MemoryFolder,
+    locked: Arc<AtomicBool>,
+}
+
+impl Folder for ReadOnly {
+    fn scope(&self) -> &str {
+        self.inner.scope()
+    }
+
+    async fn list(&self) -> Result<Vec<String>, Error> {
+        self.inner.list().await
+    }
+
+    async fn fetch(&self, id: &str) -> Result<Option<Vec<u8>>, Error> {
+        self.inner.fetch(id).await
+    }
+
+    async fn append(&self, body: Vec<u8>) -> Result<String, Error> {
+        if self.locked.load(Ordering::SeqCst) {
+            return Err(Error::Folder("no writes".into()));
+        }
+        self.inner.append(body).await
+    }
+
+    async fn delete(&self, id: &str) -> Result<(), Error> {
+        self.inner.delete(id).await
+    }
+}
+
+#[tokio::test]
+async fn a_failed_write_of_queued_changes_does_not_fail_the_pull() {
+    let time = Time::new();
+    let folder = MemoryFolder::new();
+    let mut a = first(&folder, &time, "laptop").await;
+    a.set("theme", "dark").await.unwrap();
+    let key = a.key().unwrap().clone();
+
+    let locked = Arc::new(AtomicBool::new(true));
+    let ro = ReadOnly {
+        inner: folder.clone(),
+        locked: locked.clone(),
+    };
+    let mut phone = Replica::with_key(ro, Identity::generate("phone"), time.clock(0), key);
+    phone.set("lang", "tr").await.unwrap();
+    a.set("font", "serif").await.unwrap();
+    // What the laptop wrote is still read, and the queued change is reported, not lost.
+    let pulled = phone.pull().await.unwrap();
+    assert!(pulled.publish_failed);
+    assert_eq!(pulled.changed, 2);
+    assert_eq!(phone.get("font"), Some("serif"));
+
+    locked.store(false, Ordering::SeqCst);
+    assert!(!phone.pull().await.unwrap().publish_failed);
+    a.pull().await.unwrap();
+    assert_eq!(a.get("lang"), Some("tr"));
+}
