@@ -150,12 +150,25 @@ async fn gmail_keeps_all_mail_spam_and_trash_only() {
 
 // Expunging from Gmail's label folder would leave the message in All Mail, so a settings
 // message is moved to Trash and deleted there.
+// What a delete asks first: the Message-ID and the labels of the message.
+fn settings_check(uid: u32, message_id: &str, labels: &str) -> String {
+    let text = format!("Subject: Alazy settings, do not delete\nMessage-ID: {message_id}\n\n");
+    let (n, lit) = literal(&text);
+    format!(
+        "C: <tag> UID FETCH {uid} (BODY.PEEK[HEADER] X-GM-LABELS)\n\
+         S: * 1 FETCH (UID {uid} BODY[HEADER] {{{n}}}\n{lit}\n\
+         S:  X-GM-LABELS ({labels}))\n\
+         S: <tag> OK Success\n"
+    )
+}
+
 #[tokio::test]
 async fn gmail_deletes_a_settings_message_through_trash() {
     let script = format!(
         "{}{}C: <tag> UID SEARCH UID 5\n\
          S: * SEARCH 5\n\
          S: <tag> OK Success\n\
+         {}\
          C: <tag> LIST \"\" \"*\"\n\
          S: * LIST (\\HasNoChildren) \"/\" \"INBOX\"\n\
          S: * LIST (\\HasNoChildren \\Trash) \"/\" \"[Gmail]/Trash\"\n\
@@ -170,6 +183,7 @@ async fn gmail_deletes_a_settings_message_through_trash() {
          S: <tag> OK Success\n",
         login(GMAIL_CAPS),
         select("Alazy", 7, 1, 6, 10),
+        settings_check(5, "<ab12@alazy.invalid>", "Alazy"),
         select("[Gmail]/Trash", 9, 1, 42, 20),
     );
     let replay = serve(&script);
@@ -179,6 +193,104 @@ async fn gmail_deletes_a_settings_message_through_trash() {
         uid: 5,
     };
     conn.delete_blob("Alazy", at).await.unwrap();
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+// Moving to Trash takes every label off and the expunge there is final, so a message that is
+// not plainly a settings message is left alone: the person's own mail that was labelled Alazy,
+// and one that carries the Alazy label next to others.
+#[tokio::test]
+async fn gmail_never_trashes_mail_that_is_not_a_settings_message() {
+    for (message_id, labels) in [
+        ("<mine@example.com>", "Alazy"),
+        ("<mine@example.com>", "\\Inbox Alazy"),
+        ("<ab12@alazy.invalid>", "\\Inbox Alazy"),
+        ("<ab12@alazy.invalid>", "Receipts"),
+    ] {
+        let script = format!(
+            "{}{}C: <tag> UID SEARCH UID 5\n\
+             S: * SEARCH 5\n\
+             S: <tag> OK Success\n\
+             {}",
+            login(GMAIL_CAPS),
+            select("Alazy", 7, 1, 6, 10),
+            settings_check(5, message_id, labels),
+        );
+        let replay = serve(&script);
+        let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+        let at = crate::blobs::BlobRef {
+            validity: 7,
+            uid: 5,
+        };
+        conn.delete_blob("Alazy", at).await.unwrap();
+        drop(conn);
+        replay.finish().unwrap();
+    }
+}
+
+// If Trash was made again between the move and the select, the new UID names another message.
+#[tokio::test]
+async fn gmail_does_not_expunge_in_a_trash_that_was_made_again() {
+    let script = format!(
+        "{}{}C: <tag> UID SEARCH UID 5\n\
+         S: * SEARCH 5\n\
+         S: <tag> OK Success\n\
+         {}\
+         C: <tag> LIST \"\" \"*\"\n\
+         S: * LIST (\\HasNoChildren \\Trash) \"/\" \"[Gmail]/Trash\"\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID MOVE 5 \"[Gmail]/Trash\"\n\
+         S: * OK [COPYUID 9 5 41] Moved\n\
+         S: <tag> OK Success\n\
+         {}",
+        login(GMAIL_CAPS),
+        select("Alazy", 7, 1, 6, 10),
+        settings_check(5, "<ab12@alazy.invalid>", "Alazy"),
+        select("[Gmail]/Trash", 10, 1, 42, 20),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let at = crate::blobs::BlobRef {
+        validity: 7,
+        uid: 5,
+    };
+    conn.delete_blob("Alazy", at).await.unwrap();
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+// Only messages with a settings Message-ID are listed, so mail the person put in the folder
+// or under the label is neither read as settings nor counted.
+#[tokio::test]
+async fn listing_the_settings_folder_asks_for_the_settings_message_id() {
+    let script = format!(
+        "{}{}C: <tag> UID SEARCH HEADER Message-ID \"@alazy.invalid\"\n\
+         S: * SEARCH 3 8\n\
+         S: <tag> OK Success\n",
+        login(GMAIL_CAPS),
+        select("Alazy", 7, 4, 9, 10),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let got = conn.list_blobs("Alazy").await.unwrap();
+    let uids: Vec<u32> = got.iter().map(|b| b.uid).collect();
+    assert_eq!(uids, [3, 8]);
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+#[tokio::test]
+async fn gmail_syncs_mail_of_the_person_that_carries_the_settings_label() {
+    let script = all_mail_script("").replace("Receipts", "Alazy");
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let (_dir, store) = store();
+    let s = sync_named(&mut conn, &store, "[Gmail]/All Mail", &Policy::default()).await;
+    assert_eq!(s.added, 1);
+    let f = store.lock().unwrap().folders().unwrap().remove(0);
+    let m = rows(&store, &f).remove(0);
+    assert!(m.labels.iter().any(|l| l == "Alazy"));
     drop(conn);
     replay.finish().unwrap();
 }
@@ -232,7 +344,12 @@ async fn gmail_rows_are_keyed_by_msgid_with_their_labels() {
 
 #[tokio::test]
 async fn gmail_leaves_the_settings_label_out_of_the_store() {
-    let script = all_mail_script("").replace("Receipts", "Alazy");
+    // The header of the message is one of ours, so its literal grows by the longer Message-ID.
+    let n = literal(HEADER).0;
+    let script = all_mail_script("")
+        .replace("Receipts", "Alazy")
+        .replace("g1@example.com", "g1@alazy.invalid")
+        .replacen(&format!("{{{n}}}"), &format!("{{{}}}", n + 2), 1);
     let cut = script.find("C: <tag> UID FETCH 1 (BODY.PEEK").unwrap();
     let replay = serve(&script[..cut]);
     let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();

@@ -1122,7 +1122,7 @@ async fn blob_folder_keeps_binary_messages_in_order() {
     let data: Vec<Vec<u8>> = vec![vec![0, 1, 2, 255, 254], b"second".to_vec(), vec![7; 5000]];
     let mut refs = Vec::new();
     for (i, d) in data.iter().enumerate() {
-        let id = format!("<blob-{i}-{folder}@example.test>");
+        let id = format!("<blob-{i}-{folder}@alazy.invalid>");
         let raw = format!(
             "Subject: blob\r\nMessage-ID: {id}\r\nMIME-Version: 1.0\r\n\
              Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n",
@@ -1145,6 +1145,18 @@ async fn blob_folder_keeps_binary_messages_in_order() {
     conn.delete_blob(&folder, refs[1]).await.unwrap();
     assert_eq!(conn.fetch_blob(&folder, refs[1]).await.unwrap(), None);
     assert_eq!(conn.list_blobs(&folder).await.unwrap(), [refs[0], refs[2]]);
+
+    // The person's own mail in the folder is not listed, and no call removes it.
+    let id = format!("<mine-{folder}@example.test>");
+    let raw = format!("Subject: mine\r\nMessage-ID: {id}\r\n\r\nhello\r\n");
+    let mine = conn
+        .append_blob(&folder, raw.as_bytes(), &id)
+        .await
+        .unwrap();
+    assert_eq!(conn.list_blobs(&folder).await.unwrap(), [refs[0], refs[2]]);
+    conn.delete_blob(&folder, mine).await.unwrap();
+    conn.select(&folder).await.unwrap();
+    assert_eq!(conn.uid_search("ALL").await.unwrap().len(), 3);
 }
 
 #[tokio::test]
