@@ -126,8 +126,9 @@ impl Connection {
         self.expunge(at.uid).await
     }
 
-    /// Whether the selected folder's message is one of ours. On Gmail the Alazy label must also
-    /// be the only one, since moving to Trash takes every label off.
+    /// Whether the selected folder's message is one of ours. On Gmail it must carry no label but Alazy
+    /// (the selected folder's own label may be left out of the list, and Gmail adds Important
+    /// itself), since moving to Trash takes every label off.
     async fn is_settings_message(&mut self, uid: u32) -> Result<bool> {
         let labels = if self.is_gmail() { " X-GM-LABELS" } else { "" };
         let reply = self
@@ -144,9 +145,10 @@ impl Connection {
             .and_then(|m| m.message_id().map(is_settings_id))
             .unwrap_or(false);
         let only_here = !self.is_gmail()
-            || f.labels
-                .as_ref()
-                .is_some_and(|l| l.len() == 1 && l[0] == crate::SETTINGS_FOLDER);
+            || f.labels.as_ref().is_some_and(|l| {
+                l.iter()
+                    .all(|l| l == crate::SETTINGS_FOLDER || l.eq_ignore_ascii_case(r"\Important"))
+            });
         Ok(ours && only_here)
     }
 

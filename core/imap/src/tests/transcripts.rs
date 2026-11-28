@@ -164,6 +164,12 @@ fn settings_check(uid: u32, message_id: &str, labels: &str) -> String {
 
 #[tokio::test]
 async fn gmail_deletes_a_settings_message_through_trash() {
+    for labels in ["Alazy", "", r"\Important"] {
+        gmail_delete_with_labels(labels).await;
+    }
+}
+
+async fn gmail_delete_with_labels(labels: &str) {
     let script = format!(
         "{}{}C: <tag> UID SEARCH UID 5\n\
          S: * SEARCH 5\n\
@@ -183,7 +189,7 @@ async fn gmail_deletes_a_settings_message_through_trash() {
          S: <tag> OK Success\n",
         login(GMAIL_CAPS),
         select("Alazy", 7, 1, 6, 10),
-        settings_check(5, "<ab12@alazy.invalid>", "Alazy"),
+        settings_check(5, "<ab12@alazy.invalid>", labels),
         select("[Gmail]/Trash", 9, 1, 42, 20),
     );
     let replay = serve(&script);
