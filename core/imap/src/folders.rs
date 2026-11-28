@@ -225,7 +225,7 @@ pub(crate) async fn refresh(conn: &mut Connection, store: &Mutex<Store>) -> Resu
     let gmail = conn.is_gmail();
     let mut wanted: Vec<(RemoteFolder, Option<&'static str>)> = remote
         .into_iter()
-        .filter(|f| !f.has("\\noselect") && !f.has("\\nonexistent") && f.name != SETTINGS_FOLDER)
+        .filter(|f| !f.has("\\noselect") && !f.has("\\nonexistent"))
         .map(|f| {
             let role = role_of(&f);
             (f, role)

@@ -323,16 +323,13 @@ fn insert_header(
     if f.header.is_none() {
         return Ok(None);
     }
-    // A settings message that is still waiting to be trashed shows up in All Mail. A person's
-    // own mail that carries the Alazy label is mail like any other.
-    if f.labels
-        .as_ref()
-        .is_some_and(|l| l.iter().any(|l| l == crate::SETTINGS_FOLDER))
-        && f.header
-            .as_deref()
-            .and_then(|h| mail_parser::MessageParser::default().parse(h))
-            .and_then(|m| m.message_id().map(crate::blobs::is_settings_id))
-            .unwrap_or(false)
+    // Settings messages are told by their Message-ID alone, wherever they show up (the Alazy
+    // folder, or All Mail while one waits to be trashed); everything else in the folder is mail.
+    if f.header
+        .as_deref()
+        .and_then(|h| mail_parser::MessageParser::default().parse(h))
+        .and_then(|m| m.message_id().map(crate::blobs::is_settings_id))
+        .unwrap_or(false)
     {
         return Ok(None);
     }

@@ -1167,14 +1167,32 @@ async fn blob_folder_keeps_binary_messages_in_order() {
 
 #[tokio::test]
 #[ignore]
-async fn the_settings_folder_is_not_mail() {
+async fn a_folder_of_settings_messages_syncs_only_the_persons_own_mail() {
     servers!(env);
     let mut conn = env.open().await;
-    conn.list_blobs(crate::SETTINGS_FOLDER).await.unwrap();
+    let folder = unique("Mixed");
+    let id = format!("<settings-{folder}@alazy.invalid>");
+    let raw = format!("Subject: settings\r\nMessage-ID: {id}\r\n\r\nx\r\n");
+    conn.append_blob(&folder, raw.as_bytes(), &id)
+        .await
+        .unwrap();
+    let mine = plain(
+        "my own",
+        "mine@example.test",
+        "Tue, 03 Jan 2023 10:00:00 +0000",
+    );
+    conn.append_blob(&folder, &mine, "<mine@example.test>")
+        .await
+        .unwrap();
     let dir = TempDir::new().unwrap();
     let store = new_store(&dir);
     let wanted = folders::refresh(&mut conn, &store).await.unwrap();
-    assert!(wanted.iter().all(|f| f.name != crate::SETTINGS_FOLDER));
+    assert!(wanted.iter().any(|f| f.name == folder));
+    sync_named(&mut conn, &store, &folder, &Policy::default()).await;
+    let f = store.lock().unwrap().upsert_folder(&folder, None).unwrap();
+    let got = rows(&store, &f);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].subject, "my own");
 }
 
 // A server that never ends its greeting line is not read without limit.
