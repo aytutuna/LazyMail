@@ -1,7 +1,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
-use lazymail_accounts::{AuthFailure, MailAccess};
+use lazymail_accounts::{AuthFailure, Event, MailAccess};
 use lazymail_imap::Imap;
 use lazymail_smtp::{build, Address, Attachment, Auth, Draft, Outbox, SentBox};
 use lazymail_store::{Flags, OutboxState, Store};
@@ -193,8 +193,18 @@ impl Shared {
             self.report_failure(acc, AuthFailure::AppPasswordRequired);
             return Ok(OutboxReport::default());
         };
-        let mut signin = acc.signin.lock().unwrap().clone();
-        let before = serde_json::to_string(&signin).expect("plain data");
+        // The run answers to its own copy, which looks signed in once the hourly retry is due.
+        // What it finds is applied to the shared state afterwards, so a sign-in that finished
+        // meanwhile is not undone.
+        let mut signin = {
+            let mut s = acc.signin.lock().unwrap();
+            if s.work_paused(&acc.id) && !s.try_retry(&acc.id, SystemTime::now()) {
+                return Ok(OutboxReport::default());
+            }
+            let mut copy = s.clone();
+            copy.report_success(&acc.id);
+            copy
+        };
         let store = self.open_store(acc)?;
         let sent_box = ImapSentBox {
             imap,
@@ -208,20 +218,31 @@ impl Shared {
             pinned_cert: acc.pinned.clone(),
         };
         let report = outbox.run(&mut account, &mut signin, self.now()).await?;
-        if serde_json::to_string(&signin).expect("plain data") != before {
-            *acc.signin.lock().unwrap() = signin;
-            acc.account.lock().unwrap().mail = account.mail;
-            let _ = acc.save();
-        }
-        for e in report.events {
-            self.sign_in_event(acc, e);
-        }
+        self.apply_outbox_events(acc, &report.events, report.sent > 0);
         Ok(OutboxReport {
             sent: report.sent as u32,
             retry: report.retry as u32,
             failed: report.failed as u32,
             copies_pending: report.copies_pending as u32,
         })
+    }
+
+    /// Puts what an Outbox run found on the account's shared sign-in state, which tells the
+    /// person once.
+    fn apply_outbox_events(&self, acc: &AccountRt, events: &[Event], sent: bool) {
+        for e in events {
+            self.report_failure(
+                acc,
+                match e {
+                    Event::NeedsSignIn { reason, .. } => *reason,
+                    Event::UsesGraph { .. } => AuthFailure::GraphNeeded,
+                },
+            );
+        }
+        if events.is_empty() && sent {
+            acc.signin.lock().unwrap().report_success(&acc.id);
+            let _ = acc.save();
+        }
     }
 
     /// Exchange files the Sent copy itself. TODO: no search of Sent for an unsure send, so a
@@ -287,5 +308,65 @@ impl SentBox for NoSentBox {
 
     async fn append(&self, _: &[u8]) -> std::result::Result<(), String> {
         Err("no Sent folder".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lazymail_accounts::{Account, Provider};
+
+    use super::*;
+    use crate::callbacks::{TokenFailure, TokenProvider, TokenResource, Wrap};
+    use crate::DevKey;
+
+    struct NoTokens;
+
+    impl TokenProvider for NoTokens {
+        fn access_token(&self, _: String, _: TokenResource) -> Result<String, TokenFailure> {
+            Err(TokenFailure::InteractionRequired)
+        }
+    }
+
+    // The tenant's refusal reaches the Outbox run as an event on a copy of the account, and
+    // the account must be the one that changes.
+    #[test]
+    fn a_tenant_without_smtp_auth_moves_the_account_to_graph_for_good() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let shared = Shared::open(
+            dir.path(),
+            "laptop",
+            Wrap(Box::new(DevKey::open(dir.path().join("dev.key")).unwrap())),
+            Tokens(Arc::new(NoTokens)),
+            lazymail_sync::system_clock(),
+            rt.handle().clone(),
+        )
+        .unwrap();
+        let account = Account::new("a1", Provider::Microsoft365, "me@contoso.test", "Me");
+        let acc_dir = dir.path().join("accounts").join("a1");
+        std::fs::create_dir_all(&acc_dir).unwrap();
+        let acc = shared.make_account(&acc_dir, account, None, None).unwrap();
+        acc.save().unwrap();
+        assert_eq!(acc.mode(), MailAccess::Imap);
+
+        let event = Event::UsesGraph {
+            account_id: "a1".into(),
+        };
+        shared.apply_outbox_events(&acc, &[event], false);
+
+        assert_eq!(acc.mode(), MailAccess::Graph);
+        let saved: Account = serde_json::from_slice(
+            &acc.store
+                .lock()
+                .unwrap()
+                .secret("account")
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(saved.mail, MailAccess::Graph);
     }
 }

@@ -159,7 +159,7 @@ impl Shared {
         })
     }
 
-    fn make_account(
+    pub(crate) fn make_account(
         self: &Arc<Self>,
         dir: &std::path::Path,
         account: Account,
