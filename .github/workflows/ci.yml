@@ -98,6 +98,9 @@ jobs:
     env:
       VULKAN_SDK_VERSION: 1.4.363.1
       VULKAN_SDK_SHA256: c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a
+      # MSBuild runs the shader tool's configure and install steps out of order when built in parallel, and the default target path is too long for it
+      CMAKE_BUILD_PARALLEL_LEVEL: 1
+      CARGO_TARGET_DIR: 'D:\t'
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
