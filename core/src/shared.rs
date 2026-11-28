@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use lazymail_accounts::{Account, AuthFailure, Event, MailAccess, SignIn};
 use lazymail_graph::Graph;
-use lazymail_imap::{Imap, Stop, Update};
+use lazymail_imap::{Imap, Policy, Stop, Update};
 use lazymail_store::{load_or_create_key, Store, Wrapper};
 use lazymail_sync::{Clock, Identity, Replica, SettingsKey};
 use serde::{Deserialize, Serialize};
@@ -55,6 +55,9 @@ pub(crate) struct DeviceState {
     /// `Replica::save`.
     #[serde(default)]
     pub replica: Option<String>,
+    /// Days of message bodies to keep; none keeps them all.
+    #[serde(default)]
+    pub body_days: Option<u32>,
 }
 
 impl DeviceState {
@@ -82,6 +85,7 @@ impl DeviceState {
                     sync_account: None,
                     settings_key: None,
                     replica: None,
+                    body_days: None,
                 };
                 state.save(dir, wrapper)?;
                 Ok(state)
@@ -343,6 +347,7 @@ impl Shared {
         verified: bool,
     ) -> Arc<AccountRt> {
         let id = account.id.clone();
+        self.tokens.remember(&id, &account.address);
         let acc = Arc::new(AccountRt {
             id: id.clone(),
             dir: dir.to_path_buf(),
@@ -378,6 +383,8 @@ impl Shared {
         if let Some(der) = &acc.pinned {
             imap = imap.with_tls(pinned_config(der.clone()));
         }
+        let body_days = self.device.lock().unwrap().body_days;
+        imap = imap.with_policy(Policy { body_days });
         if verified {
             imap = imap.verified();
         }
@@ -413,6 +420,12 @@ impl Shared {
             d.save(&self.dir, &self.wrapper)?;
         }
         Ok(())
+    }
+
+    pub(crate) fn set_body_days(&self, days: Option<u32>) -> Result<()> {
+        let mut d = self.device.lock().unwrap();
+        d.body_days = days;
+        d.save(&self.dir, &self.wrapper)
     }
 
     pub(crate) fn set_sync_account(&self, id: Option<String>) -> Result<()> {

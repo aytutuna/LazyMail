@@ -35,7 +35,7 @@ impl Time {
 struct NoTokens;
 
 impl TokenProvider for NoTokens {
-    fn access_token(&self, _: String, _: TokenResource) -> Result<String, TokenFailure> {
+    fn access_token(&self, _: String, _: String, _: TokenResource) -> Result<String, TokenFailure> {
         Err(TokenFailure::InteractionRequired)
     }
 }

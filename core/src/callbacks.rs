@@ -1,4 +1,5 @@
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
 use lazymail_accounts::{Resource, TokenError, TokenSource};
 
@@ -51,9 +52,12 @@ impl From<uniffi::UnexpectedUniFFICallbackError> for TokenFailure {
 /// core calls it on its own threads and waits for the answer.
 #[uniffi::export(callback_interface)]
 pub trait TokenProvider: Send + Sync {
+    /// `address` is the account's email address, which names the signed-in account to MSAL
+    /// before the core has handed the app an account id.
     fn access_token(
         &self,
         account_id: String,
+        address: String,
         resource: TokenResource,
     ) -> Result<String, TokenFailure>;
 }
@@ -82,7 +86,26 @@ impl lazymail_store::Wrapper for Wrap {
 }
 
 #[derive(Clone)]
-pub(crate) struct Tokens(pub Arc<dyn TokenProvider>);
+pub(crate) struct Tokens {
+    provider: Arc<dyn TokenProvider>,
+    addresses: Arc<Mutex<HashMap<String, String>>>,
+}
+
+impl Tokens {
+    pub(crate) fn new(provider: Arc<dyn TokenProvider>) -> Tokens {
+        Tokens {
+            provider,
+            addresses: Arc::default(),
+        }
+    }
+
+    pub(crate) fn remember(&self, account_id: &str, address: &str) {
+        self.addresses
+            .lock()
+            .unwrap()
+            .insert(account_id.to_string(), address.to_string());
+    }
+}
 
 impl TokenSource for Tokens {
     async fn access_token(
@@ -90,13 +113,20 @@ impl TokenSource for Tokens {
         account_id: &str,
         resource: Resource,
     ) -> Result<String, TokenError> {
-        let provider = self.0.clone();
+        let provider = self.provider.clone();
         let id = account_id.to_string();
+        let address = self
+            .addresses
+            .lock()
+            .unwrap()
+            .get(account_id)
+            .cloned()
+            .unwrap_or_default();
         let resource = match resource {
             Resource::Mail => TokenResource::Mail,
             Resource::Graph => TokenResource::Graph,
         };
-        tokio::task::spawn_blocking(move || provider.access_token(id, resource))
+        tokio::task::spawn_blocking(move || provider.access_token(id, address, resource))
             .await
             .map_err(|e| TokenError::Failed(e.to_string()))?
             .map_err(|e| match e {

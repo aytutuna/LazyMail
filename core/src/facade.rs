@@ -42,7 +42,7 @@ impl Core {
             data_dir,
             device_name,
             Wrap(wrapping_key),
-            Tokens(Arc::from(tokens)),
+            Tokens::new(Arc::from(tokens)),
             clock,
             rt.handle().clone(),
         )?;
@@ -83,6 +83,16 @@ impl Core {
             system_clock(),
         )
         .map(Arc::new)
+    }
+
+    /// How many days of message bodies this device keeps; none keeps them all. Phones keep
+    /// 90. It applies to accounts opened from the next start.
+    pub fn set_body_days(&self, days: Option<u32>) -> Result<(), CoreError> {
+        self.shared.set_body_days(days)
+    }
+
+    pub fn body_days(&self) -> Option<u32> {
+        self.shared.device.lock().unwrap().body_days
     }
 
     pub fn set_listener(&self, listener: Option<Box<dyn EventListener>>) {

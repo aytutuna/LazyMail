@@ -95,6 +95,7 @@ impl lazymail_core::TokenProvider for NoTokens {
     fn access_token(
         &self,
         _: String,
+        _: String,
         _: lazymail_core::TokenResource,
     ) -> Result<String, lazymail_core::TokenFailure> {
         Err(lazymail_core::TokenFailure::InteractionRequired)

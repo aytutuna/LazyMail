@@ -7,6 +7,6 @@ namespace LazyMail;
 // account that signs in with Microsoft is asked to sign in again.
 sealed class MicrosoftTokens : TokenProvider
 {
-    public string AccessToken(string accountId, TokenResource resource) =>
+    public string AccessToken(string accountId, string address, TokenResource resource) =>
         throw new TokenFailure.InteractionRequired();
 }

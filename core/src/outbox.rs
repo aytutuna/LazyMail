@@ -351,7 +351,12 @@ mod tests {
     struct NoTokens;
 
     impl TokenProvider for NoTokens {
-        fn access_token(&self, _: String, _: TokenResource) -> Result<String, TokenFailure> {
+        fn access_token(
+            &self,
+            _: String,
+            _: String,
+            _: TokenResource,
+        ) -> Result<String, TokenFailure> {
             Err(TokenFailure::InteractionRequired)
         }
     }
@@ -369,7 +374,7 @@ mod tests {
             dir.path(),
             "laptop",
             Wrap(Box::new(DevKey::open(dir.path().join("dev.key")).unwrap())),
-            Tokens(Arc::new(NoTokens)),
+            Tokens::new(Arc::new(NoTokens)),
             lazymail_sync::system_clock(),
             rt.handle().clone(),
         )
