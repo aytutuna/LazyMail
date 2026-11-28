@@ -108,7 +108,7 @@ pub fn context_that_fits(
         .checked_sub(overhead(model_bytes))?;
     let fits = left.checked_div(kv_per_token.max(1))?;
     let context = u32::try_from(fits).unwrap_or(u32::MAX).min(wanted);
-    (context >= MIN_CONTEXT).then_some(context)
+    (context >= MIN_CONTEXT.min(wanted)).then_some(context)
 }
 
 /// Decides where a model runs. On a separate card it must fit free card memory with a useful

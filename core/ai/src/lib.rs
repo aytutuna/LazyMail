@@ -2,6 +2,8 @@
 //! a log without text. The facade and the CLI call into this later.
 
 mod anthropic;
+#[cfg(feature = "llama")]
+mod builtin;
 mod catalogue;
 mod download;
 mod engine;
@@ -20,6 +22,8 @@ mod task;
 mod trim;
 
 pub use anthropic::Anthropic;
+#[cfg(feature = "llama")]
+pub use builtin::Builtin;
 pub use catalogue::{
     by_id, for_tier, CatalogueModel, FileRole, ModelFile, CATALOGUE, LICENCES_CHECKED,
 };
