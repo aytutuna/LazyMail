@@ -837,6 +837,8 @@ async fn the_conflict_survives_a_restart_after_the_rival_is_gone() {
     .await;
     let (saved_a, key_a) = (a.save(), a.key().unwrap().clone());
     let (saved_b, key_b) = (b.save(), b.key().unwrap().clone());
+    assert!(crate::saved_in_conflict(&saved_a) && crate::saved_in_conflict(&saved_b));
+    assert!(!crate::saved_in_conflict(b"not a saved state"));
     let idb = b.me.clone();
     let mut a = R::with_key(folder.clone(), ida, clock(), key_a);
     a.restore(&saved_a);

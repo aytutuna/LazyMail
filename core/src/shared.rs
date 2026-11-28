@@ -10,7 +10,7 @@ use lazymail_accounts::{Account, AuthFailure, Event, MailAccess, SignIn};
 use lazymail_graph::Graph;
 use lazymail_imap::{Imap, Policy, Stop, Update};
 use lazymail_store::{load_or_create_key, Store, Wrapper};
-use lazymail_sync::{Clock, Identity, Replica, SettingsKey};
+use lazymail_sync::{saved_in_conflict, Clock, Identity, Replica, SettingsKey};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 use tokio::sync::Notify;
@@ -267,6 +267,11 @@ impl Shared {
         }
         let wrapper = Arc::new(wrapper);
         let device = DeviceState::load_or_create(dir, device_name, &wrapper)?;
+        let in_conflict = device
+            .replica
+            .as_ref()
+            .and_then(|s| STANDARD.decode(s).ok())
+            .is_some_and(|s| saved_in_conflict(&s));
         let shared = Arc::new(Shared {
             dir: dir.to_path_buf(),
             _lock: lock,
@@ -280,7 +285,7 @@ impl Shared {
             replica: tokio::sync::Mutex::new(None),
             lease_held: AtomicBool::new(false),
             needs_rejoin: AtomicBool::new(false),
-            key_conflict: AtomicBool::new(false),
+            key_conflict: AtomicBool::new(in_conflict),
             new_key: Mutex::new(None),
             settings_thread: Mutex::new(None),
         });

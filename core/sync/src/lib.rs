@@ -55,7 +55,9 @@ pub use folder::{Folder, MemoryFolder};
 pub use identity::{DeviceId, Identity};
 pub use join::{JoinOffered, JoinRequestInfo};
 pub use lease::{scheduled_message_id, LEASE_DRIFT_MS, LEASE_MS, MAIN_DEVICE};
-pub use replica::{system_clock, Clock, NewKeyWarning, Pulled, Replica, COMPACT_AT};
+pub use replica::{
+    saved_in_conflict, system_clock, Clock, NewKeyWarning, Pulled, Replica, COMPACT_AT,
+};
 pub use wire::{DeviceRecord, Entry, Hlc};
 
 #[derive(Debug, thiserror::Error)]

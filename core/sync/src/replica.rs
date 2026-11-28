@@ -143,6 +143,12 @@ struct Saved {
     conflict: bool,
 }
 
+/// Whether a saved state holds a rival rotation that is not settled yet, for a device that has
+/// not built its replica since it started.
+pub fn saved_in_conflict(saved: &[u8]) -> bool {
+    serde_json::from_slice::<Saved>(saved).is_ok_and(|s| s.conflict)
+}
+
 impl<F: Folder> Replica<F> {
     /// A device with no key yet: join, recover or create.
     pub fn new(folder: F, me: Identity, clock: Clock) -> Self {
