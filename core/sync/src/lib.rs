@@ -1,8 +1,8 @@
 //! Settings sync, device join and leases through the person's own mailbox.
 //!
 //! Every change is its own small message in a folder called "Alazy". The
-//! [`Folder`] trait is all the code needs from it; only an in-memory folder
-//! exists so far, and the IMAP and Graph folders are still to be written.
+//! [`Folder`] trait is all the code needs from it; the core provides the IMAP
+//! and Graph folders.
 //!
 //! One random settings key per person, versioned by an epoch, seals every
 //! change, snapshot, device record and lease (XChaCha20-Poly1305, with kind,
