@@ -113,6 +113,17 @@ enum AccountCmd {
     Remove {
         id: String,
     },
+    /// Make another account the one whose mailbox carries the synced settings
+    SyncAccount {
+        id: String,
+    },
+    /// Show the certificate a mail server presents, for pinning
+    Certificate {
+        /// host:port of the IMAP server
+        server: String,
+        #[arg(long, value_enum, default_value = "starttls")]
+        security: Security,
+    },
     /// Replace the app password of an account that needs a new sign-in
     Password {
         id: String,
@@ -225,6 +236,12 @@ enum DevicesCmd {
     },
     /// Make a new recovery code
     NewRecoveryCode,
+    /// With neither another device nor the code: start a new key, discarding what the folder holds
+    NewKey {
+        /// Go ahead after reading what it costs
+        #[arg(long)]
+        yes: bool,
+    },
     /// End a device; the others keep working with a new key
     Remove {
         device: String,
@@ -440,17 +457,8 @@ fn account(core: &Core, cmd: AccountCmd) -> Result<(), Failure> {
                 use_graph: a.graph,
             })?;
             println!("{}", added.account.id);
-            match added.settings {
-                Some(SettingsSetup::Created { recovery_code }) => {
-                    println!("recovery code (print it, it is shown once): {recovery_code}")
-                }
-                Some(SettingsSetup::MustJoin) => {
-                    println!("another device uses this mailbox for settings: run `devices join`")
-                }
-                Some(SettingsSetup::Failed { detail }) => {
-                    println!("settings sync did not start: {detail}")
-                }
-                None => {}
+            if let Some(setup) = added.settings {
+                show_setup(setup);
             }
         }
         AccountCmd::List => {
@@ -467,7 +475,17 @@ fn account(core: &Core, cmd: AccountCmd) -> Result<(), Failure> {
                 println!("{}  {}  {:?}  {status}{sync}", a.id, a.address, a.mail);
             }
         }
-        AccountCmd::Remove { id } => core.remove_account(id)?,
+        AccountCmd::Remove { id } => {
+            if let Some(setup) = core.remove_account(id)? {
+                show_setup(setup);
+            }
+        }
+        AccountCmd::SyncAccount { id } => show_setup(core.set_sync_account(id)?),
+        AccountCmd::Certificate { server, security } => {
+            let (host, port) = host_port(&server)?;
+            let cert = core.server_certificate(host, port, security.into())?;
+            println!("{}", cert.sha256);
+        }
         AccountCmd::Password {
             id,
             password_stdin,
@@ -694,6 +712,15 @@ fn devices(core: &Core, cmd: DevicesCmd) -> Result<(), Failure> {
                         ""
                     }
                 );
+                let marks = format!(
+                    "{marks}{}{}",
+                    if d.has_record { "" } else { " (no record)" },
+                    if d.look_alike {
+                        " (same name as another)"
+                    } else {
+                        ""
+                    }
+                );
                 println!("{}  {}{marks}", d.id, d.name);
             }
         }
@@ -726,11 +753,24 @@ fn devices(core: &Core, cmd: DevicesCmd) -> Result<(), Failure> {
         DevicesCmd::Deny { request } => core.deny_join(request)?,
         DevicesCmd::Recover { code } => core.recover(code)?,
         DevicesCmd::NewRecoveryCode => println!("{}", core.reissue_recovery()?),
+        DevicesCmd::NewKey { yes } => {
+            let w = core.new_key_warning()?;
+            println!(
+                "{} devices stop syncing until they join again, {} setting changes are lost",
+                w.devices.len(),
+                w.changes
+            );
+            if yes {
+                println!("new recovery code: {}", core.start_new_key()?);
+            } else {
+                println!("run again with --yes to go ahead");
+            }
+        }
         DevicesCmd::Remove { device } => {
             let keep = core
                 .devices()?
                 .into_iter()
-                .filter(|d| d.id != device)
+                .filter(|d| d.id != device && d.has_record)
                 .map(|d| d.id)
                 .collect();
             println!("new recovery code: {}", core.remove_device(device, keep)?);
@@ -776,16 +816,23 @@ fn settings(core: &Core, cmd: SettingsCmd) -> Result<(), Failure> {
         SettingsCmd::Remove { key } => core.remove_setting(key)?,
         SettingsCmd::State => println!("{:?}", core.settings_state()),
         SettingsCmd::Setup => match core.setup_settings() {
-            SettingsSetup::Created { recovery_code } => {
-                println!("recovery code (print it, it is shown once): {recovery_code}")
-            }
-            SettingsSetup::MustJoin => {
-                println!("another device already uses this mailbox: `devices join`")
-            }
             SettingsSetup::Failed { detail } => return Err(detail.into()),
+            setup => show_setup(setup),
         },
     }
     Ok(())
+}
+
+fn show_setup(setup: SettingsSetup) {
+    match setup {
+        SettingsSetup::Created { recovery_code } => {
+            println!("recovery code (print it, it is shown once): {recovery_code}")
+        }
+        SettingsSetup::MustJoin => {
+            println!("another device uses this mailbox for settings: run `devices join`")
+        }
+        SettingsSetup::Failed { detail } => println!("settings sync did not start: {detail}"),
+    }
 }
 
 fn read_line() -> Result<String, Failure> {

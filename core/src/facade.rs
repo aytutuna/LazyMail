@@ -9,10 +9,10 @@ use crate::callbacks::{EventListener, TokenProvider, Tokens, Wrap, WrappingKey};
 use crate::error::{CoreError, Result};
 use crate::shared::Shared;
 use crate::types::{
-    AccountInfo, AccountSetup, AddedAccount, AppPasswordHelp, DeviceInfo, Discovered, FlagSet,
-    FolderInfo, JoinOffer, JoinRequest, MessageDetail, MessageSummary, OutboxEntry, OutboxReport,
-    OutgoingMessage, ProviderKind, PullResult, SearchRequest, SettingEntry, SettingsSetup,
-    SettingsState, SyncSummary,
+    AccountInfo, AccountSetup, AddedAccount, AppPasswordHelp, ConnectionSecurity, DeviceInfo,
+    Discovered, FlagSet, FolderInfo, JoinOffer, JoinRequest, MessageDetail, MessageSummary,
+    NewKeyWarning, OutboxEntry, OutboxReport, OutgoingMessage, ProviderKind, PullResult,
+    SearchRequest, ServerCertificate, SettingEntry, SettingsSetup, SettingsState, SyncSummary,
 };
 
 /// The mail core of one device: its accounts, their stores and the settings sync. Every call
@@ -123,9 +123,28 @@ impl Core {
     }
 
     /// Deletes the account's mail, index and secrets on this device. It never revokes the
-    /// provider's grant.
-    pub fn remove_account(&self, account_id: String) -> Result<(), CoreError> {
+    /// provider's grant. When it was the sync account, the settings sync moves to the next
+    /// account with a mailbox and what that came to is returned.
+    pub fn remove_account(&self, account_id: String) -> Result<Option<SettingsSetup>, CoreError> {
         self.run(self.shared.remove_account(&account_id))
+    }
+
+    /// Makes another account the sync account and carries the settings over.
+    pub fn set_sync_account(&self, account_id: String) -> Result<SettingsSetup, CoreError> {
+        self.run(self.shared.change_sync_account(&account_id))
+    }
+
+    /// Connects to a mail server far enough to read its certificate, for a server the system
+    /// does not trust, such as Proton Mail Bridge on this computer. Show the fingerprint, and
+    /// when the person confirms it pass `der` as the account's pinned certificate.
+    pub fn server_certificate(
+        &self,
+        host: String,
+        port: u16,
+        security: ConnectionSecurity,
+    ) -> Result<ServerCertificate, CoreError> {
+        self.rt
+            .block_on(accounts::server_certificate(&host, port, security))
     }
 
     pub fn accounts(&self) -> Vec<AccountInfo> {
@@ -357,6 +376,26 @@ impl Core {
     /// Starts a new key for exactly these devices; returns the new recovery code.
     pub fn keep_only(&self, keep: Vec<String>) -> Result<String, CoreError> {
         self.run(self.shared.keep_only(&keep))
+    }
+
+    /// Tells the other devices how to reach this one: a local network address and a relay group.
+    pub fn set_reach(
+        &self,
+        address: Option<String>,
+        relay_group: Option<String>,
+    ) -> Result<(), CoreError> {
+        self.run(self.shared.set_reach(address, relay_group))
+    }
+
+    /// For a device with neither another device nor the recovery code: what a new key would
+    /// cost the other devices. Show it before `start_new_key`.
+    pub fn new_key_warning(&self) -> Result<NewKeyWarning, CoreError> {
+        self.run(self.shared.new_key_warning())
+    }
+
+    /// Starts a new key with nothing from the folder; returns its recovery code.
+    pub fn start_new_key(&self) -> Result<String, CoreError> {
+        self.run(self.shared.start_new_key())
     }
 
     // Scheduled work

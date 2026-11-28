@@ -9,8 +9,8 @@ use crate::error::{invalid, CoreError, Result};
 use crate::mailfolder::AccountFolder;
 use crate::shared::{hex, unhex, AccountRt, Shared};
 use crate::types::{
-    CoreEvent, DeviceInfo, JoinOffer, JoinRequest, PullResult, SettingEntry, SettingsSetup,
-    SettingsState,
+    CoreEvent, DeviceInfo, JoinOffer, JoinRequest, NewKeyWarning, PullResult, SettingEntry,
+    SettingsSetup, SettingsState,
 };
 
 type Slot<'a> = MutexGuard<'a, Option<Replica<AccountFolder>>>;
@@ -267,20 +267,114 @@ impl Shared {
             read(r).await?;
             let me = r.id();
             let main = r.get(MAIN_DEVICE).and_then(DeviceId::parse);
-            Ok(r.devices()
-                .into_iter()
+            let listed = r.devices();
+            let mut rows: Vec<DeviceInfo> = listed
+                .iter()
                 .map(|d| DeviceInfo {
                     id: d.id.to_string(),
-                    name: d.name,
+                    name: d.name.clone(),
                     is_this_device: d.id == me,
                     is_main_computer: main == Some(d.id),
-                    address: d.address,
-                    relay_group: d.relay_group,
+                    address: d.address.clone(),
+                    relay_group: d.relay_group.clone(),
                     updated: d.updated,
+                    has_record: true,
+                    look_alike: listed
+                        .iter()
+                        .any(|o| o.id != d.id && o.name.eq_ignore_ascii_case(&d.name)),
                 })
-                .collect())
+                .collect();
+            rows.extend(r.unlisted_devices().into_iter().map(|id| DeviceInfo {
+                id: id.to_string(),
+                name: String::new(),
+                is_this_device: false,
+                is_main_computer: main == Some(id),
+                address: None,
+                relay_group: None,
+                updated: 0,
+                has_record: false,
+                look_alike: false,
+            }));
+            Ok(rows)
         })
         .await
+    }
+
+    /// Tells the other devices how to reach this one.
+    pub(crate) async fn set_reach(
+        &self,
+        address: Option<String>,
+        relay_group: Option<String>,
+    ) -> Result<()> {
+        self.with_replica(async |r| r.set_reach(address, relay_group).await)
+            .await
+    }
+
+    /// What starting a new key would cost, for a device that has neither another device nor
+    /// the recovery code.
+    pub(crate) async fn new_key_warning(&self) -> Result<NewKeyWarning> {
+        let w = self
+            .with_replica(async |r| r.lost_key_warning().await)
+            .await?;
+        let shown = NewKeyWarning {
+            devices: w.devices.iter().map(|d| d.to_string()).collect(),
+            changes: w.changes as u32,
+        };
+        *self.new_key.lock().unwrap() = Some(w);
+        Ok(shown)
+    }
+
+    /// Starts a new key after the warning was shown, and returns its recovery code.
+    pub(crate) async fn start_new_key(&self) -> Result<String> {
+        let warning = self
+            .new_key
+            .lock()
+            .unwrap()
+            .take()
+            .ok_or_else(|| invalid("show the warning first"))?;
+        let code = self
+            .with_replica(async |r| Ok(r.replace_key(warning).await?.to_string()))
+            .await?;
+        self.key_restored();
+        Ok(code)
+    }
+
+    /// Makes another account the sync account and carries the settings over. Other devices
+    /// keep reading the old mailbox until they change too.
+    pub(crate) async fn change_sync_account(&self, id: &str) -> Result<SettingsSetup> {
+        let acc = self.account(id)?;
+        if acc.mode() == MailAccess::None {
+            return Err(invalid("this account has no mailbox"));
+        }
+        if self.sync_account_id().as_deref() == Some(id) {
+            return Err(invalid("this is the sync account already"));
+        }
+        let entries = self.settings().await.unwrap_or_default();
+        Ok(self.move_settings(id, entries).await)
+    }
+
+    /// Starts the settings sync on `to` with the settings the person already had.
+    pub(crate) async fn move_settings(
+        &self,
+        to: &str,
+        entries: Vec<SettingEntry>,
+    ) -> SettingsSetup {
+        let switched = self.set_sync_account(Some(to.to_string()));
+        if let Err(e) = switched {
+            return SettingsSetup::Failed {
+                detail: e.to_string(),
+            };
+        }
+        *self.replica.lock().await = None;
+        let setup = self.setup_settings().await;
+        if matches!(setup, SettingsSetup::Created { .. }) {
+            for e in entries {
+                // The key exists now, so a setting that cannot be written is not worth
+                // hiding the recovery code for.
+                let _ = self.set_setting(&e.key, Some(&e.value)).await;
+            }
+        }
+        setup
     }
 
     /// Ends a device. `keep` is the list of device ids the person saw and agreed should stay.

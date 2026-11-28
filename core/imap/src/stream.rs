@@ -48,6 +48,52 @@ pub(crate) async fn upgrade(
     Ok(Stream::Tls(Box::new(tls)))
 }
 
+/// Connects the way an IMAP session would, up to the TLS handshake, and stops there. Meant for a
+/// config that records the certificate it is shown.
+pub(crate) async fn handshake(
+    host: &str,
+    port: u16,
+    transport: crate::Transport,
+    config: &Arc<ClientConfig>,
+) -> Result<()> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let mut tcp = tcp(host, port).await?;
+    match transport {
+        crate::Transport::Plain => {
+            return Err(Error::Protocol(
+                "there is no certificate without TLS".into(),
+            ))
+        }
+        crate::Transport::Tls => {}
+        crate::Transport::StartTls => {
+            // Replies are read a byte at a time so nothing of the TLS handshake is taken.
+            async fn line(tcp: &mut TcpStream) -> Result<String> {
+                let mut out = Vec::new();
+                loop {
+                    let b = tcp.read_u8().await?;
+                    if b == b'\n' {
+                        return Ok(String::from_utf8_lossy(&out).into_owned());
+                    }
+                    out.push(b);
+                }
+            }
+            line(&mut tcp).await?;
+            tcp.write_all(b"cert STARTTLS\r\n").await?;
+            loop {
+                let reply = line(&mut tcp).await?;
+                if let Some(rest) = reply.strip_prefix("cert ") {
+                    if rest.starts_with("OK") {
+                        break;
+                    }
+                    return Err(Error::Refused(rest.trim().to_string()));
+                }
+            }
+        }
+    }
+    upgrade(tcp, host, config).await.map(drop)
+}
+
 impl AsyncRead for Stream {
     fn poll_read(
         self: Pin<&mut Self>,

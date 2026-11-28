@@ -567,6 +567,87 @@ fn a_new_app_password_reaches_the_sync_that_is_running() {
     core.stop_sync();
 }
 
+#[test]
+#[ignore]
+fn the_certificate_a_server_shows_can_be_read_before_it_is_pinned() {
+    let s = servers();
+    let dir = TempDir::new().unwrap();
+    let core = open(dir.path(), "laptop", &Time::now());
+    let shown = core
+        .server_certificate(s.imap.0.clone(), s.imap.1, ConnectionSecurity::StartTls)
+        .unwrap();
+    assert_eq!(shown.der, s.cert);
+    assert_eq!(shown.sha256.len(), 32 * 3 - 1);
+    assert!(core
+        .server_certificate(s.imap.0.clone(), 1, ConnectionSecurity::StartTls)
+        .is_err());
+}
+
+#[test]
+#[ignore]
+fn the_settings_follow_when_the_sync_account_goes() {
+    let s = servers();
+    let dir = TempDir::new().unwrap();
+    let core = open(dir.path(), "laptop", &Time::now());
+    let alice = core.add_account(s.setup()).unwrap().account.id;
+    core.set_setting("theme".into(), "dark".into()).unwrap();
+    let mut setup = s.setup();
+    setup.address = "bob@example.test".into();
+    setup.password = Some("bob-pass".into());
+    let bob = core.add_account(setup).unwrap();
+    assert_eq!(bob.settings, None);
+
+    let moved = core.remove_account(alice).unwrap();
+    assert!(
+        matches!(moved, Some(SettingsSetup::Created { .. })),
+        "{moved:?}"
+    );
+    let accounts = core.accounts();
+    assert_eq!(accounts.len(), 1);
+    assert!(accounts[0].is_sync_account);
+    assert_eq!(core.settings_state(), SettingsState::Ready);
+    assert_eq!(
+        core.setting("theme".into()).unwrap().as_deref(),
+        Some("dark")
+    );
+}
+
+#[test]
+#[ignore]
+fn a_device_that_is_locked_out_of_a_used_folder_can_start_a_new_key() {
+    let s = servers();
+    // Someone with only the mailbox drops a message into an empty settings folder.
+    s.mailbox(async |c| {
+        let raw = "Subject: x
+Message-ID: <junk@alazy.invalid>
+
+junk
+";
+        c.append_blob(
+            lazymail_imap::SETTINGS_FOLDER,
+            raw.as_bytes(),
+            "<junk@alazy.invalid>",
+        )
+        .await
+        .unwrap();
+    });
+    let dir = TempDir::new().unwrap();
+    let core = open(dir.path(), "laptop", &Time::now());
+    let added = core.add_account(s.setup()).unwrap();
+    assert_eq!(added.settings, Some(SettingsSetup::MustJoin));
+
+    let warning = core.new_key_warning().unwrap();
+    assert_eq!(warning.changes, 0);
+    core.start_new_key().unwrap();
+    assert_eq!(core.settings_state(), SettingsState::Ready);
+    core.set_setting("theme".into(), "dark".into()).unwrap();
+    core.set_reach(Some("192.168.1.5:52735".into()), None)
+        .unwrap();
+    let devices = core.devices().unwrap();
+    assert_eq!(devices.len(), 1);
+    assert_eq!(devices[0].address.as_deref(), Some("192.168.1.5:52735"));
+}
+
 fn wait_for(done: impl Fn() -> bool) {
     for _ in 0..100 {
         if done() {

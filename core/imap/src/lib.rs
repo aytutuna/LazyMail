@@ -23,3 +23,13 @@ pub use folders::{role_of, SETTINGS_FOLDER};
 pub use run::{Imap, Update};
 pub use stop::Stop;
 pub use sync::{Phase, Policy, Progress, Summary};
+
+/// Opens a connection only far enough for `tls` to see the server's certificate.
+pub async fn probe_tls(
+    host: &str,
+    port: u16,
+    transport: Transport,
+    tls: &std::sync::Arc<rustls::ClientConfig>,
+) -> Result<()> {
+    stream::handshake(host, port, transport, tls).await
+}

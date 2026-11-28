@@ -1,16 +1,17 @@
 use std::sync::Arc;
 
 use lazymail_accounts::{
-    check_app_password, discover, Account, Endpoint, Login, MailAccess, PasswordProblem, Provider,
-    ServerSettings, SignIn, SystemNetwork,
+    check_app_password, discover, Account, AuthFailure, Endpoint, Login, MailAccess,
+    PasswordProblem, Provider, ServerSettings, SignIn, SystemNetwork,
 };
 use lazymail_store::Store;
+use sha2::Digest;
 
 use crate::error::{invalid, CoreError, Result};
 use crate::shared::{hex, AccountRt, Shared};
 use crate::types::{
-    AccountInfo, AccountSetup, AddedAccount, AppPasswordHelp, Discovered, ProviderKind,
-    ServerConfig,
+    AccountInfo, AccountSetup, AddedAccount, AppPasswordHelp, ConnectionSecurity, Discovered,
+    ProviderKind, ServerCertificate, ServerConfig, SettingsSetup,
 };
 
 pub(crate) async fn discover_settings(address: &str) -> Option<Discovered> {
@@ -20,6 +21,31 @@ pub(crate) async fn discover_settings(address: &str) -> Option<Discovered> {
         server: (&found.settings).into(),
         needs_confirmation: found.needs_confirmation,
     })
+}
+
+/// Connects to a server far enough to see its certificate, for the person to confirm and
+/// pass back as `AccountSetup::pinned_certificate`.
+pub(crate) async fn server_certificate(
+    host: &str,
+    port: u16,
+    security: ConnectionSecurity,
+) -> Result<ServerCertificate> {
+    let (config, seen) = crate::pin::capturing_config();
+    let transport = lazymail_accounts::Security::from(security).into();
+    lazymail_imap::probe_tls(host, port, transport, &config).await?;
+    let der = seen
+        .lock()
+        .unwrap()
+        .take()
+        .ok_or_else(|| CoreError::Network {
+            detail: "the server showed no certificate".into(),
+        })?;
+    let sha256 = sha2::Sha256::digest(&der)
+        .iter()
+        .map(|b| format!("{b:02X}"))
+        .collect::<Vec<_>>()
+        .join(":");
+    Ok(ServerCertificate { der, sha256 })
 }
 
 pub(crate) fn password_help(provider: ProviderKind) -> Option<AppPasswordHelp> {
@@ -186,7 +212,18 @@ impl Shared {
                 let imap = acc
                     .imap()
                     .ok_or_else(|| invalid("this account has no mail server"))?;
-                imap.connect().await?.logout().await;
+                match imap.connect().await {
+                    Ok(c) => c.logout().await,
+                    // The tenant has IMAP off; the failed sign-in has moved the account to
+                    // Graph, which is signed in to instead.
+                    Err(lazymail_imap::Error::Auth(AuthFailure::GraphNeeded))
+                        if acc.mode() == MailAccess::Graph =>
+                    {
+                        let store = self.open_store(acc)?;
+                        acc.graph.sync_folders(&store).await?;
+                    }
+                    Err(e) => return Err(e.into()),
+                }
             }
             MailAccess::Graph => {
                 let store = self.open_store(acc)?;
@@ -231,14 +268,34 @@ impl Shared {
         Ok(())
     }
 
-    pub(crate) async fn remove_account(&self, id: &str) -> Result<()> {
+    /// Removing the sync account moves the settings sync to the next account with a mailbox,
+    /// which the result describes.
+    pub(crate) async fn remove_account(&self, id: &str) -> Result<Option<SettingsSetup>> {
         let acc = self.account(id)?;
+        let was_sync = self.sync_account_id().as_deref() == Some(id);
+        let entries = if was_sync {
+            self.settings().await.unwrap_or_default()
+        } else {
+            Vec::new()
+        };
         self.accounts.lock().unwrap().retain(|a| a.id != id);
-        if self.sync_account_id().as_deref() == Some(id) {
+        let mut moved = None;
+        if was_sync {
             self.set_sync_account(None)?;
             *self.replica.lock().await = None;
+            let next = self
+                .accounts
+                .lock()
+                .unwrap()
+                .iter()
+                .find(|a| a.mode() != MailAccess::None)
+                .map(|a| a.id.clone());
+            if let Some(next) = next {
+                moved = Some(self.move_settings(&next, entries).await);
+            }
         }
-        self.finish_remove(acc)
+        self.finish_remove(acc)?;
+        Ok(moved)
     }
 
     /// Stops the account's thread and waits for it; false when it was not running.

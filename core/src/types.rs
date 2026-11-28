@@ -488,6 +488,29 @@ pub struct DeviceInfo {
     pub address: Option<String>,
     pub relay_group: Option<String>,
     pub updated: u64,
+    /// False for a device that wrote to the settings folder without a record in it, which
+    /// someone may have deleted. It can still be removed.
+    pub has_record: bool,
+    /// Another device has the same name; check which one is yours before keeping both.
+    pub look_alike: bool,
+}
+
+/// What starting a new settings key would cost the other devices, to show before the person
+/// agrees.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct NewKeyWarning {
+    /// Devices that wrote to the folder; they stop syncing until they join again.
+    pub devices: Vec<String>,
+    /// Setting changes in the folder that are discarded.
+    pub changes: u32,
+}
+
+/// A server's certificate, for the person to confirm before it is pinned.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ServerCertificate {
+    pub der: Vec<u8>,
+    /// SHA-256 of `der` as pairs of capital hex digits joined by colons.
+    pub sha256: String,
 }
 
 /// A device asking to join, as shown on a device that already has the key.

@@ -228,6 +228,8 @@ pub(crate) struct Shared {
     pub lease_held: AtomicBool,
     pub needs_rejoin: AtomicBool,
     pub key_conflict: AtomicBool,
+    /// What `new_key_warning` last showed, for `start_new_key` to act on.
+    pub new_key: Mutex<Option<lazymail_sync::NewKeyWarning>>,
     pub settings_thread: Mutex<Option<(Stop, JoinHandle<()>)>>,
 }
 
@@ -261,6 +263,7 @@ impl Shared {
             lease_held: AtomicBool::new(false),
             needs_rejoin: AtomicBool::new(false),
             key_conflict: AtomicBool::new(false),
+            new_key: Mutex::new(None),
             settings_thread: Mutex::new(None),
         });
         let mut found = Vec::new();
@@ -447,6 +450,10 @@ impl Shared {
 async fn forward(shared: Arc<Shared>, acc: Weak<AccountRt>, mut rx: UnboundedReceiver<Update>) {
     while let Some(update) = rx.recv().await {
         let Some(acc) = acc.upgrade() else { break };
+        // An account that is still being added, or failed to be, is not one the app knows.
+        if shared.account(&acc.id).is_err() {
+            continue;
+        }
         let account_id = acc.id.clone();
         match update {
             Update::SignIn(e) => shared.sign_in_event(&acc, e),
