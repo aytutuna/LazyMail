@@ -26,6 +26,8 @@ pub enum Error {
     SchemaMismatch(String),
     #[error("the task's schema is not valid: {0}")]
     InvalidSchema(String),
+    #[error("the request was prepared for another engine")]
+    WrongEngine,
     #[error("none of the items may be sent to this engine")]
     NothingAllowed,
     #[error("{0} is not a local address; it needs https or a confirmed network address")]
@@ -65,6 +67,7 @@ impl Error {
             Error::SchemaMismatch(_) => "schema_mismatch",
             Error::InvalidSchema(_) => "invalid_schema",
             Error::NothingAllowed => "nothing_allowed",
+            Error::WrongEngine => "wrong_engine",
             Error::PromptTooLong => "prompt_too_long",
             Error::ModelLoad(_) => "model_load",
             Error::Download(_) => "download",

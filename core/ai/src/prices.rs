@@ -83,7 +83,8 @@ pub struct Estimate {
     pub input_tokens: u64,
     /// The most the request can produce.
     pub output_tokens: u64,
-    /// The most the request can cost; None for a model with no price.
+    /// The most the request can cost, a correction call included when the task has a schema;
+    /// None for a model with no price.
     pub max_cost_usd: Option<f64>,
 }
 
@@ -93,15 +94,34 @@ pub fn estimate_tokens(bytes: usize) -> u64 {
     (bytes as u64).div_ceil(3)
 }
 
-pub fn estimate(table: &PriceTable, model: &str, input_bytes: usize, max_output: u32) -> Estimate {
-    let usage = Usage {
+/// A wrong schema answer is sent back once with the answer and a short note added.
+const CORRECTION_TOKENS: u64 = 200;
+
+pub fn estimate(
+    table: &PriceTable,
+    model: &str,
+    input_bytes: usize,
+    max_output: u32,
+    may_retry: bool,
+) -> Estimate {
+    let first = Usage {
         input_tokens: estimate_tokens(input_bytes),
         output_tokens: u64::from(max_output),
     };
+    let mut max_cost_usd = table.cost(model, first);
+    if may_retry {
+        let second = Usage {
+            input_tokens: first.input_tokens + first.output_tokens + CORRECTION_TOKENS,
+            output_tokens: first.output_tokens,
+        };
+        max_cost_usd = max_cost_usd
+            .zip(table.cost(model, second))
+            .map(|(a, b)| a + b);
+    }
     Estimate {
-        input_tokens: usage.input_tokens,
-        output_tokens: usage.output_tokens,
-        max_cost_usd: table.cost(model, usage),
+        input_tokens: first.input_tokens,
+        output_tokens: first.output_tokens,
+        max_cost_usd,
     }
 }
 
@@ -138,7 +158,9 @@ mod tests {
     fn unknown_models_have_no_price() {
         let t = PriceTable::builtin();
         assert!(t.cost("gpt-x", usage(10, 10)).is_none());
-        assert!(estimate(&t, "gpt-x", 300, 100).max_cost_usd.is_none());
+        assert!(estimate(&t, "gpt-x", 300, 100, false)
+            .max_cost_usd
+            .is_none());
     }
 
     #[test]
@@ -155,9 +177,19 @@ mod tests {
     #[test]
     fn the_estimate_counts_the_full_output_allowance() {
         let t = PriceTable::builtin();
-        let e = estimate(&t, "claude-opus-5-5", 3_000, 1_000);
+        let e = estimate(&t, "claude-opus-5-5", 3_000, 1_000, false);
         assert_eq!(e.input_tokens, 1_000);
         let want = (1_000.0 * 4.0 + 1_000.0 * 20.0) / 1e6;
         assert!((e.max_cost_usd.unwrap() - want).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_schema_task_is_estimated_with_its_retry() {
+        let t = PriceTable::builtin();
+        let once = estimate(&t, "claude-opus-5-5", 3_000, 1_000, false);
+        let twice = estimate(&t, "claude-opus-5-5", 3_000, 1_000, true);
+        let second = (2_200.0 * 4.0 + 1_000.0 * 20.0) / 1e6;
+        let want = once.max_cost_usd.unwrap() + second;
+        assert!((twice.max_cost_usd.unwrap() - want).abs() < 1e-12);
     }
 }

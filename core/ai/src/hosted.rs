@@ -311,7 +311,7 @@ mod tests {
         };
         let engine = hosted(&server).await;
         let prices = PriceTable::builtin();
-        let prepared = crate::run::prepare(&engine.info(), &task, &policy, &prices).unwrap();
+        let prepared = crate::run::prepare(&engine, &task, &policy, &prices).unwrap();
         let log = MemoryLog::default();
         crate::run::execute(&engine, &prepared, &prices, &log, None)
             .await

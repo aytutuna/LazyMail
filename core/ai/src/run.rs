@@ -13,12 +13,39 @@ use crate::task::{Item, Policy, Task};
 /// A request that has passed the filter, with what the person may want to see before it goes.
 #[derive(Debug, Clone)]
 pub struct Prepared {
-    pub request: Request,
-    pub engine: EngineInfo,
-    pub items_sent: usize,
-    pub items_dropped: usize,
-    pub accounts: Vec<String>,
-    pub estimate: Estimate,
+    request: Request,
+    engine: EngineInfo,
+    items_sent: usize,
+    items_dropped: usize,
+    accounts: Vec<String>,
+    estimate: Estimate,
+}
+
+impl Prepared {
+    pub fn request(&self) -> &Request {
+        &self.request
+    }
+
+    /// The engine the filter was applied for; `execute` sends to no other.
+    pub fn engine(&self) -> &EngineInfo {
+        &self.engine
+    }
+
+    pub fn items_sent(&self) -> usize {
+        self.items_sent
+    }
+
+    pub fn items_dropped(&self) -> usize {
+        self.items_dropped
+    }
+
+    pub fn accounts(&self) -> &[String] {
+        &self.accounts
+    }
+
+    pub fn estimate(&self) -> &Estimate {
+        &self.estimate
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -35,11 +62,12 @@ pub struct TaskResult {
 /// Applies the account boundaries, trims what is left and builds the request. The boundary runs
 /// here, before any engine code sees an item.
 pub fn prepare(
-    engine: &EngineInfo,
+    engine: &dyn Engine,
     task: &Task,
     policy: &Policy,
     prices: &PriceTable,
 ) -> Result<Prepared> {
+    let engine = engine.info();
     if let Some(schema) = &task.schema {
         compile(schema)?;
     }
@@ -62,19 +90,26 @@ pub fn prepare(
     accounts.dedup();
     let request = prompt::build(task, &allowed);
     let bytes = request.system.len() + request.messages.iter().map(|m| m.text.len()).sum::<usize>();
-    let estimate = estimate(prices, &engine.model, bytes, task.max_output_tokens);
+    let estimate = estimate(
+        prices,
+        &engine.model,
+        bytes,
+        task.max_output_tokens,
+        task.schema.is_some(),
+    );
     Ok(Prepared {
         items_sent: allowed.len(),
         items_dropped: task.items.len() - allowed.len(),
         accounts,
         estimate,
-        engine: engine.clone(),
+        engine,
         request,
     })
 }
 
 /// Sends a prepared request, checks a machine-read answer against its schema (one retry with the
-/// error on a mismatch) and writes the log entry. There is no fallback to another engine.
+/// error on a mismatch) and writes the log entry. There is no fallback to another engine, and a
+/// request goes only to the engine it was filtered for.
 pub async fn execute(
     engine: &dyn Engine,
     prepared: &Prepared,
@@ -82,9 +117,21 @@ pub async fn execute(
     log: &dyn AiLog,
     sink: Option<TextSink<'_>>,
 ) -> Result<TaskResult> {
-    let mut usage = Usage::default();
-    let outcome = attempt(engine, &prepared.request, &mut usage, sink).await;
     let info = &prepared.engine;
+    if engine.info() != *info {
+        return Err(Error::WrongEngine);
+    }
+    let mut calls = Vec::new();
+    let outcome = attempt(engine, &prepared.request, &mut calls, sink).await;
+    let mut usage = Usage::default();
+    for call in &calls {
+        usage.add(*call);
+    }
+    // The rate card is chosen per request, so each call is priced alone.
+    let cost = calls
+        .iter()
+        .map(|c| prices.cost(&info.model, *c))
+        .sum::<Option<f64>>();
     log.record(LogEntry {
         time: SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -98,7 +145,7 @@ pub async fn execute(
         accounts: prepared.accounts.clone(),
         tokens_in: usage.input_tokens,
         tokens_out: usage.output_tokens,
-        cost_usd: prices.cost(&info.model, usage),
+        cost_usd: cost,
         outcome: match &outcome {
             Ok(r) if r.retried => "ok_after_retry".to_string(),
             Ok(_) => "ok".to_string(),
@@ -107,7 +154,7 @@ pub async fn execute(
     });
     outcome.map(|mut r| {
         r.usage = usage;
-        r.cost_usd = prices.cost(&info.model, usage);
+        r.cost_usd = cost;
         r
     })
 }
@@ -115,24 +162,24 @@ pub async fn execute(
 async fn attempt(
     engine: &dyn Engine,
     request: &Request,
-    usage: &mut Usage,
+    calls: &mut Vec<Usage>,
     sink: Option<TextSink<'_>>,
 ) -> Result<TaskResult> {
     let Some(schema) = &request.schema else {
         let answer = engine.complete(request, sink).await?;
-        usage.add(answer.usage);
+        calls.push(answer.usage);
         return Ok(result(answer, None, false));
     };
     let validator = compile(schema)?;
     let first = engine.complete(request, None).await?;
-    usage.add(first.usage);
+    calls.push(first.usage);
     let problem = match check(&validator, &first.text) {
         Ok(json) => return Ok(result(first, Some(json), false)),
         Err(problem) => problem,
     };
     let again = prompt::with_correction(request, &first.text, &problem);
     let second = engine.complete(&again, None).await?;
-    usage.add(second.usage);
+    calls.push(second.usage);
     match check(&validator, &second.text) {
         Ok(json) => Ok(result(second, Some(json), true)),
         Err(problem) => Err(Error::SchemaMismatch(problem)),
@@ -194,14 +241,26 @@ mod tests {
 
     struct Scripted {
         class: EngineClass,
+        name: &'static str,
+        model: &'static str,
         answers: Mutex<VecDeque<Result<Answer>>>,
         seen: Mutex<Vec<Request>>,
     }
 
     impl Scripted {
+        fn named(class: EngineClass, name: &'static str, model: &'static str) -> Scripted {
+            Scripted {
+                name,
+                model,
+                ..Scripted::new(class, vec![])
+            }
+        }
+
         fn new(class: EngineClass, answers: Vec<Result<Answer>>) -> Scripted {
             Scripted {
                 class,
+                name: "scripted",
+                model: "claude-haiku-5-5",
                 answers: Mutex::new(answers.into()),
                 seen: Mutex::default(),
             }
@@ -213,8 +272,8 @@ mod tests {
         fn info(&self) -> EngineInfo {
             EngineInfo {
                 class: self.class,
-                name: "scripted".into(),
-                model: "claude-haiku-5-5".into(),
+                name: self.name.into(),
+                model: self.model.into(),
             }
         }
 
@@ -272,7 +331,7 @@ mod tests {
         let engine = Scripted::new(EngineClass::Local, vec![said(r#"{"folder":"Bills"}"#)]);
         let t = task(vec![], Some(schema()));
         let prices = PriceTable::builtin();
-        let prepared = prepare(&engine.info(), &t, &Policy::default(), &prices).unwrap();
+        let prepared = prepare(&engine, &t, &Policy::default(), &prices).unwrap();
         let log = MemoryLog::default();
         let r = execute(&engine, &prepared, &prices, &log, None)
             .await
@@ -294,7 +353,7 @@ mod tests {
         );
         let t = task(vec![], Some(schema()));
         let prices = PriceTable::builtin();
-        let prepared = prepare(&engine.info(), &t, &Policy::default(), &prices).unwrap();
+        let prepared = prepare(&engine, &t, &Policy::default(), &prices).unwrap();
         let log = MemoryLog::default();
         let r = execute(&engine, &prepared, &prices, &log, None)
             .await
@@ -317,7 +376,7 @@ mod tests {
         );
         let t = task(vec![], Some(schema()));
         let prices = PriceTable::builtin();
-        let prepared = prepare(&engine.info(), &t, &Policy::default(), &prices).unwrap();
+        let prepared = prepare(&engine, &t, &Policy::default(), &prices).unwrap();
         let log = MemoryLog::default();
         let err = execute(&engine, &prepared, &prices, &log, None)
             .await
@@ -334,7 +393,7 @@ mod tests {
         let engine = Scripted::new(EngineClass::Hosted, vec![Err(Error::AllowanceUsed)]);
         let t = task(vec![], None);
         let prices = PriceTable::builtin();
-        let prepared = prepare(&engine.info(), &t, &Policy::default(), &prices).unwrap();
+        let prepared = prepare(&engine, &t, &Policy::default(), &prices).unwrap();
         let log = MemoryLog::default();
         let err = execute(&engine, &prepared, &prices, &log, None)
             .await
@@ -346,11 +405,7 @@ mod tests {
     #[test]
     fn a_bad_schema_is_refused_before_sending() {
         let t = task(vec![], Some(json!({"type": 12})));
-        let info = EngineInfo {
-            class: EngineClass::Local,
-            name: "x".into(),
-            model: "m".into(),
-        };
+        let info = Scripted::named(EngineClass::Local, "x", "m");
         let err = prepare(&info, &t, &Policy::default(), &PriceTable::builtin()).unwrap_err();
         assert!(matches!(err, Error::InvalidSchema(_)));
     }
@@ -368,7 +423,7 @@ mod tests {
     }
 
     fn body_of(p: &Prepared) -> String {
-        let r = &p.request;
+        let r = p.request();
         format!(
             "{}{}",
             r.system,
@@ -381,11 +436,7 @@ mod tests {
 
     #[test]
     fn a_hosted_request_holds_only_allowed_accounts() {
-        let info = EngineInfo {
-            class: EngineClass::Hosted,
-            name: "alazy".into(),
-            model: "claude-haiku-5-5".into(),
-        };
+        let info = Scripted::named(EngineClass::Hosted, "alazy", "claude-haiku-5-5");
         let t = task(mixed_items(), None);
         let p = prepare(&info, &t, &policy(&["work"], false), &PriceTable::builtin()).unwrap();
         let body = body_of(&p);
@@ -393,17 +444,13 @@ mod tests {
         for secret in ["HOMESECRET", "LOCALSECRET", "DECRYPTEDSECRET"] {
             assert!(!body.contains(secret), "{secret} reached the request");
         }
-        assert_eq!((p.items_sent, p.items_dropped), (1, 3));
-        assert_eq!(p.accounts, vec!["work"]);
+        assert_eq!((p.items_sent(), p.items_dropped()), (1, 3));
+        assert_eq!(p.accounts(), vec!["work"]);
     }
 
     #[test]
     fn local_items_go_to_a_cloud_engine_only_when_allowed() {
-        let info = EngineInfo {
-            class: EngineClass::Cloud,
-            name: "openai".into(),
-            model: "m".into(),
-        };
+        let info = Scripted::named(EngineClass::Cloud, "openai", "m");
         let t = task(mixed_items(), None);
         let none = prepare(&info, &t, &policy(&["work"], false), &PriceTable::builtin()).unwrap();
         assert!(!body_of(&none).contains("LOCALSECRET"));
@@ -414,23 +461,15 @@ mod tests {
 
     #[test]
     fn a_local_engine_reads_everything() {
-        let info = EngineInfo {
-            class: EngineClass::Local,
-            name: "ollama".into(),
-            model: "m".into(),
-        };
+        let info = Scripted::named(EngineClass::Local, "ollama", "m");
         let t = task(mixed_items(), None);
         let p = prepare(&info, &t, &Policy::default(), &PriceTable::builtin()).unwrap();
-        assert_eq!(p.items_sent, 4);
+        assert_eq!(p.items_sent(), 4);
     }
 
     #[test]
     fn nothing_is_sent_when_every_item_is_filtered_out() {
-        let info = EngineInfo {
-            class: EngineClass::Hosted,
-            name: "alazy".into(),
-            model: "claude-haiku-5-5".into(),
-        };
+        let info = Scripted::named(EngineClass::Hosted, "alazy", "claude-haiku-5-5");
         let t = task(vec![item(Origin::Local, "LOCALSECRET")], None);
         let err = prepare(&info, &t, &Policy::default(), &PriceTable::builtin()).unwrap_err();
         assert_eq!(err, Error::NothingAllowed);
@@ -444,7 +483,7 @@ mod tests {
             None,
         );
         let prices = PriceTable::builtin();
-        let prepared = prepare(&engine.info(), &t, &policy(&["work"], false), &prices).unwrap();
+        let prepared = prepare(&engine, &t, &policy(&["work"], false), &prices).unwrap();
         let log = MemoryLog::default();
         execute(&engine, &prepared, &prices, &log, None)
             .await
@@ -456,5 +495,46 @@ mod tests {
         assert!(entry.cost_usd.unwrap() > 0.0);
         let dump = format!("{entry:?}");
         assert!(!dump.contains("WORKSECRET") && !dump.contains("PRIVATE ANSWER"));
+    }
+
+    #[tokio::test]
+    async fn a_request_filtered_for_a_local_engine_is_not_sent_to_another() {
+        let local = Scripted::named(EngineClass::Local, "builtin", "m");
+        let hosted = Scripted::new(EngineClass::Hosted, vec![said("x")]);
+        let t = task(mixed_items(), None);
+        let prices = PriceTable::builtin();
+        let prepared = prepare(&local, &t, &Policy::default(), &prices).unwrap();
+        let log = MemoryLog::default();
+        let err = execute(&hosted, &prepared, &prices, &log, None)
+            .await
+            .unwrap_err();
+        assert_eq!(err, Error::WrongEngine);
+        assert!(hosted.seen.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn each_attempt_is_priced_at_its_own_rate_card() {
+        let call = |text: &str, input_tokens| {
+            Ok(Answer {
+                text: text.into(),
+                usage: Usage {
+                    input_tokens,
+                    output_tokens: 0,
+                },
+                allowance: None,
+            })
+        };
+        let engine = Scripted::new(
+            EngineClass::Hosted,
+            vec![call("nope", 60_000), call(r#"{"folder":"Bills"}"#, 61_000)],
+        );
+        let t = task(vec![], Some(schema()));
+        let prices = PriceTable::builtin();
+        let prepared = prepare(&engine, &t, &Policy::default(), &prices).unwrap();
+        let r = execute(&engine, &prepared, &prices, &MemoryLog::default(), None)
+            .await
+            .unwrap();
+        let want = 121_000.0 * 0.10 / 1e6;
+        assert!((r.cost_usd.unwrap() - want).abs() < 1e-9);
     }
 }
