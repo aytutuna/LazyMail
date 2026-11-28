@@ -127,7 +127,7 @@ impl<T: TokenSource> Graph<T> {
             .map_err(|e| Error::BadResponse(e.to_string()))?;
         // Without the Message-ID the message could never be listed again; take it back out.
         if made.internet_message_id.as_deref() != Some(message_id) {
-            self.delete_blob(&made.id).await?;
+            self.permanent_delete(&made.id).await?;
             return Err(Error::BadResponse("Exchange ignored the Message-ID".into()));
         }
         Ok(made.id)
@@ -146,6 +146,10 @@ impl<T: TokenSource> Graph<T> {
             Ok(_) | Err(Error::NotFound) => return Ok(()),
             Err(e) => return Err(e),
         }
+        self.permanent_delete(id).await
+    }
+
+    async fn permanent_delete(&self, id: &str) -> Result<()> {
         let url = self.url(&["me", "messages", id, "permanentDelete"], &[]);
         match self.send(|c| c.post(url.clone())).await {
             Ok(_) | Err(Error::NotFound) => Ok(()),

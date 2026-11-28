@@ -191,7 +191,7 @@ async fn an_appended_message_that_lost_its_message_id_is_taken_back() {
         ))
         .mount(&server)
         .await;
-    mock_message(&server, "M9", Some("<m9@alazy.invalid>")).await;
+    mock_message(&server, "M9", Some("<other@example.com>")).await;
     Mock::given(method("POST"))
         .and(path("/me/messages/M9/permanentDelete"))
         .respond_with(ResponseTemplate::new(204))
