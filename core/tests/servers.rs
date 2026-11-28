@@ -137,7 +137,10 @@ impl Servers {
             write!(out, "t{i} {c}\r\n").unwrap();
             loop {
                 let mut l = String::new();
-                lines.read_line(&mut l).unwrap();
+                assert!(
+                    lines.read_line(&mut l).unwrap() > 0,
+                    "the server closed the connection during t{i}"
+                );
                 let done = l.starts_with(&format!("t{i} "));
                 got.push(l.trim_end().to_string());
                 if done {
@@ -255,7 +258,17 @@ fn first_download_search_flags_and_moves() {
             .as_deref(),
         Some("inbox")
     );
-    assert!(folders.iter().all(|f| f.name != "Alazy"));
+    // The settings folder is mail like any other, except that its settings messages are not shown.
+    let settings = core
+        .search(
+            id.clone(),
+            SearchRequest {
+                text: "do not delete".into(),
+                ..SearchRequest::default()
+            },
+        )
+        .unwrap();
+    assert!(settings.is_empty(), "{settings:?}");
 
     let hits = core
         .search(
