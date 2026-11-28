@@ -26,7 +26,7 @@ pub use outbox::{OutboxItem, OutboxState};
 pub use search::{SearchHit, SearchQuery, MARK_END, MARK_START};
 #[cfg(feature = "test-wrapper")]
 pub use wrap::TestWrapper;
-pub use wrap::{load_or_create_key, StoreKey, Wrapper};
+pub use wrap::{load_or_create_key, write_durably, StoreKey, Wrapper};
 
 /// One account's encrypted database and attachment files.
 pub struct Store {

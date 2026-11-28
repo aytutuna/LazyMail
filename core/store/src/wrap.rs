@@ -95,7 +95,7 @@ const KEY_AAD: &[u8] = b"store key";
 
 /// Writes through a temporary file that reaches the disk before the rename, so a power loss
 /// leaves the old file or the whole new one.
-pub(crate) fn write_durably(path: &Path, data: &[u8]) -> std::io::Result<()> {
+pub fn write_durably(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension("tmp");
     let mut f = std::fs::File::create(&tmp)?;
     f.write_all(data)?;

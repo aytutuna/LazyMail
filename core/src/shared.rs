@@ -93,10 +93,7 @@ impl DeviceState {
     fn save(&self, dir: &Path, wrapper: &Wrap) -> Result<()> {
         let plain = serde_json::to_vec(self).expect("plain data serializes");
         let wrapped = wrapper.wrap(DEVICE_AAD, &plain)?;
-        let path = dir.join(DEVICE_FILE);
-        let tmp = path.with_extension("tmp");
-        std::fs::write(&tmp, wrapped)?;
-        std::fs::rename(&tmp, &path)?;
+        lazymail_store::write_durably(&dir.join(DEVICE_FILE), &wrapped)?;
         Ok(())
     }
 
@@ -217,6 +214,8 @@ impl AccountRt {
 /// What every call and every background thread works on.
 pub(crate) struct Shared {
     pub dir: PathBuf,
+    /// Held for as long as the core is open, so a second one cannot start on the same folder.
+    _lock: std::fs::File,
     pub wrapper: Arc<Wrap>,
     pub tokens: Tokens,
     pub events: Events,
@@ -248,10 +247,25 @@ impl Shared {
         handle: tokio::runtime::Handle,
     ) -> Result<Arc<Shared>> {
         std::fs::create_dir_all(dir.join("accounts"))?;
+        // Recovering the Outbox would requeue the other copy's mail that is being sent.
+        let lock = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(dir.join("lock"))?;
+        if let Err(e) = lock.try_lock() {
+            return Err(match e {
+                std::fs::TryLockError::WouldBlock => CoreError::Storage {
+                    detail: "another copy of Lazy Mail is using this folder".into(),
+                },
+                std::fs::TryLockError::Error(e) => e.into(),
+            });
+        }
         let wrapper = Arc::new(wrapper);
         let device = DeviceState::load_or_create(dir, device_name, &wrapper)?;
         let shared = Arc::new(Shared {
             dir: dir.to_path_buf(),
+            _lock: lock,
             wrapper,
             tokens,
             events: Events::new(),

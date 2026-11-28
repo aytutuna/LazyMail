@@ -71,6 +71,24 @@ fn the_wrong_key_does_not_open_the_data() {
     assert!(opened.is_err());
 }
 
+#[test]
+fn a_second_core_cannot_use_a_folder_that_is_open() {
+    let dir = TempDir::new().unwrap();
+    let time = Time::now();
+    let first = open(dir.path(), "laptop", &time);
+    let key = lazymail_core::DevKey::open(dir.path().join("dev.key")).unwrap();
+    let second = lazymail_core::Core::with_clock(
+        &dir.path().join("data"),
+        "laptop",
+        Box::new(key),
+        Box::new(NoTokens),
+        time.clock(),
+    );
+    assert!(matches!(second, Err(CoreError::Storage { .. })));
+    drop(first);
+    open(dir.path(), "laptop", &time);
+}
+
 struct NoTokens;
 
 impl lazymail_core::TokenProvider for NoTokens {
