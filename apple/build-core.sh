@@ -4,6 +4,13 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+
+# The deployment targets of project.yml. Rust's own default is older than iOS 13 and macOS
+# 10.15, and below those the linker leaves out ___chkstk_darwin, which SQLCipher, OpenSSL and
+# aws-lc call.
+export IPHONEOS_DEPLOYMENT_TARGET=18.0
+export MACOSX_DEPLOYMENT_TARGET=14.0
+
 out=apple/build
 lib=liblazymail_core.a
 
