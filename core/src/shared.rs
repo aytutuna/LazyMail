@@ -438,6 +438,23 @@ impl Shared {
         d.save(&self.dir, &self.wrapper)
     }
 
+    /// Makes `id` the sync account with the key and state of its new replica, in one write.
+    pub(crate) fn switch_sync_account(
+        &self,
+        id: &str,
+        replica: &Replica<AccountFolder>,
+    ) -> Result<()> {
+        let mut d = self.device.lock().unwrap();
+        d.sync_account = Some(id.to_string());
+        d.settings_key = replica
+            .key()
+            .map(|k| STANDARD.encode(k.to_secret().as_slice()));
+        d.replica = Some(STANDARD.encode(replica.save()));
+        self.needs_rejoin.store(false, Ordering::Relaxed);
+        self.key_conflict.store(false, Ordering::Relaxed);
+        d.save(&self.dir, &self.wrapper)
+    }
+
     /// Tells the sign-in state about a failure and passes on what the person should hear.
     pub(crate) fn report_failure(&self, acc: &AccountRt, failure: AuthFailure) {
         let event = {

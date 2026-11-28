@@ -139,7 +139,8 @@ impl Core {
         self.run(self.shared.remove_account(&account_id))
     }
 
-    /// Makes another account the sync account and carries the settings over.
+    /// Makes another account the sync account and carries the settings over. Only `Created`
+    /// changes anything; for `MustJoin` and `Failed` the old account and key stay.
     pub fn set_sync_account(&self, account_id: String) -> Result<SettingsSetup, CoreError> {
         self.run(self.shared.change_sync_account(&account_id))
     }

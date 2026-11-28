@@ -360,22 +360,65 @@ impl Shared {
         to: &str,
         entries: Vec<SettingEntry>,
     ) -> SettingsSetup {
-        let switched = self.set_sync_account(Some(to.to_string()));
-        if let Err(e) = switched {
-            return SettingsSetup::Failed {
-                detail: e.to_string(),
-            };
-        }
-        *self.replica.lock().await = None;
-        let setup = self.setup_settings().await;
-        if matches!(setup, SettingsSetup::Created { .. }) {
-            for e in entries {
-                // The key exists now, so a setting that cannot be written is not worth
-                // hiding the recovery code for.
-                let _ = self.set_setting(&e.key, Some(&e.value)).await;
+        // With no sync account left the old key is gone with it. Otherwise it stays until the
+        // new folder has a key of its own.
+        let old_gone = self.sync_account_id().is_none();
+        let setup = match self.create_in(to).await {
+            Ok((replica, code)) => {
+                if !old_gone {
+                    let _ = self.drop_lease().await;
+                }
+                let mut slot = self.replica.lock().await;
+                if let Err(e) = self.switch_sync_account(to, &replica) {
+                    return SettingsSetup::Failed {
+                        detail: e.to_string(),
+                    };
+                }
+                *slot = Some(replica);
+                SettingsSetup::Created {
+                    recovery_code: code.to_string(),
+                }
             }
+            Err(lazymail_sync::Error::FolderInUse) => SettingsSetup::MustJoin,
+            Err(e) => SettingsSetup::Failed {
+                detail: CoreError::from(e).to_string(),
+            },
+        };
+        match &setup {
+            SettingsSetup::Created { .. } => {
+                for e in entries {
+                    // The key exists now, so a setting that cannot be written is not worth
+                    // hiding the recovery code for.
+                    let _ = self.set_setting(&e.key, Some(&e.value)).await;
+                }
+            }
+            _ if old_gone => {
+                if let Err(e) = self.set_sync_account(Some(to.to_string())) {
+                    return SettingsSetup::Failed {
+                        detail: e.to_string(),
+                    };
+                }
+                *self.replica.lock().await = None;
+            }
+            _ => {}
         }
         setup
+    }
+
+    /// A first key in the settings folder of account `id`, made without touching what this
+    /// device keeps.
+    async fn create_in(
+        &self,
+        id: &str,
+    ) -> lazymail_sync::Result<(Replica<AccountFolder>, lazymail_sync::RecoveryCode)> {
+        let acc = self
+            .account(id)
+            .map_err(|e| lazymail_sync::Error::Folder(e.to_string()))?;
+        let folder = self
+            .folder_for(&acc)
+            .map_err(|e| lazymail_sync::Error::Folder(e.to_string()))?;
+        let identity = self.device.lock().unwrap().identity();
+        Replica::create(folder, identity, self.clock.clone()).await
     }
 
     /// Ends a device. `keep` is the list of device ids the person saw and agreed should stay.

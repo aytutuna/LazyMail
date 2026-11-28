@@ -121,6 +121,10 @@ impl Servers {
     /// Sends plain IMAP commands as the first test user and returns every reply line. Used to
     /// empty folders whatever their messages are, which the core's own calls refuse to do.
     fn raw(&self, commands: &[String]) -> Vec<String> {
+        self.raw_as("alice", "alice-pass", commands)
+    }
+
+    fn raw_as(&self, user: &str, pass: &str, commands: &[String]) -> Vec<String> {
         use std::io::{BufRead, BufReader, Write};
         let stream = std::net::TcpStream::connect((self.imap.0.as_str(), self.imap.1)).unwrap();
         let mut out = stream.try_clone().unwrap();
@@ -128,7 +132,7 @@ impl Servers {
         let mut greeting = String::new();
         lines.read_line(&mut greeting).unwrap();
         let mut got = Vec::new();
-        let login = "LOGIN alice alice-pass".to_string();
+        let login = format!("LOGIN {user} {pass}");
         for (i, c) in std::iter::once(&login).chain(commands).enumerate() {
             write!(out, "t{i} {c}\r\n").unwrap();
             loop {
@@ -153,6 +157,17 @@ impl Servers {
             commands.push("EXPUNGE".to_string());
         }
         self.raw(&commands);
+        // The second user only ever has a settings folder.
+        let folder = lazymail_imap::SETTINGS_FOLDER;
+        self.raw_as(
+            "bob",
+            "bob-pass",
+            &[
+                format!("SELECT \"{folder}\""),
+                r"STORE 1:* +FLAGS.SILENT (\Deleted)".to_string(),
+                "EXPUNGE".to_string(),
+            ],
+        );
     }
 
     /// How many messages the settings folder holds, whoever wrote them.
@@ -758,4 +773,46 @@ fn mail_of_the_person_in_the_settings_folder_survives_key_changes() {
     b.start_new_key().unwrap();
     assert_eq!(b.settings_state(), SettingsState::Ready);
     assert_eq!(mine(&s), 1);
+}
+
+fn bob_of(s: &Servers) -> AccountSetup {
+    let mut setup = s.setup();
+    setup.address = "bob@example.test".into();
+    setup.password = Some("bob-pass".into());
+    setup
+}
+
+// The old key is let go only once the new folder has a key of its own.
+#[test]
+#[ignore]
+fn a_sync_account_that_cannot_take_over_leaves_the_old_key_alone() {
+    let s = servers();
+    let time = Time::now();
+    let dir_c = TempDir::new().unwrap();
+    let c = open(dir_c.path(), "desktop", &time);
+    let first = c.add_account(bob_of(&s)).unwrap();
+    assert!(matches!(first.settings, Some(SettingsSetup::Created { .. })));
+
+    let dir = TempDir::new().unwrap();
+    let a = open(dir.path(), "laptop", &time);
+    let alice = a.add_account(s.setup()).unwrap().account.id;
+    a.set_setting("theme".into(), "dark".into()).unwrap();
+    let bob = a.add_account(bob_of(&s)).unwrap().account.id;
+
+    let moved = a.set_sync_account(bob).unwrap();
+    assert_eq!(moved, SettingsSetup::MustJoin);
+    let sync: Vec<String> = a
+        .accounts()
+        .into_iter()
+        .filter(|i| i.is_sync_account)
+        .map(|i| i.id)
+        .collect();
+    assert_eq!(sync, [alice]);
+    assert_eq!(a.settings_state(), SettingsState::Ready);
+    assert_eq!(a.setting("theme".into()).unwrap().as_deref(), Some("dark"));
+
+    drop(a);
+    let a = open(dir.path(), "laptop", &time);
+    assert_eq!(a.settings_state(), SettingsState::Ready);
+    assert_eq!(a.setting("theme".into()).unwrap().as_deref(), Some("dark"));
 }
