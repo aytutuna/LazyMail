@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::crypto::{open, seal, unwrap_key, wrap_key, wraps_digest, RecoveryCode, SettingsKey};
 use crate::join::JoinState;
@@ -119,6 +119,21 @@ pub struct Replica<F> {
     next_pos: usize,
     pub(crate) join: JoinState,
     reach: (Option<String>, Option<String>),
+    /// Keys written while the folder could not be reached, to publish on the next pull.
+    pending: BTreeSet<String>,
+}
+
+/// What a device keeps between runs besides the key, so settings read offline and the
+/// guards against a swapped rotation survive a restart.
+#[derive(Serialize, Deserialize)]
+struct Saved {
+    entries: BTreeMap<String, Entry>,
+    wall: u64,
+    counter: u32,
+    pending: BTreeSet<String>,
+    prev: Option<Vec<u8>>,
+    adopted: Option<Vec<u8>>,
+    own_rotation: Option<(String, Rotation)>,
 }
 
 impl<F: Folder> Replica<F> {
@@ -151,6 +166,7 @@ impl<F: Folder> Replica<F> {
             next_pos: 0,
             join: JoinState::default(),
             reach: (None, None),
+            pending: BTreeSet::new(),
         }
     }
 
@@ -173,6 +189,53 @@ impl<F: Folder> Replica<F> {
 
     pub fn id(&self) -> DeviceId {
         self.me.id()
+    }
+
+    pub fn folder(&self) -> &F {
+        &self.folder
+    }
+
+    /// Everything but the key, to keep next to it and give to `restore` after `with_key`.
+    pub fn save(&self) -> Vec<u8> {
+        let saved = Saved {
+            entries: self.entries.clone(),
+            wall: self.last.wall,
+            counter: self.last.counter,
+            pending: self.pending.clone(),
+            prev: self.prev.as_ref().map(|k| k.to_secret().to_vec()),
+            adopted: self.adopted.map(|s| s.to_vec()),
+            own_rotation: self.own_rotation.clone(),
+        };
+        serde_json::to_vec(&saved).expect("plain data serializes")
+    }
+
+    /// Takes back what `save` returned. Does nothing when it does not read, so the device
+    /// starts from what the folder holds.
+    pub fn restore(&mut self, saved: &[u8]) {
+        let Ok(s) = serde_json::from_slice::<Saved>(saved) else {
+            return;
+        };
+        let prev = match s.prev {
+            Some(p) => match SettingsKey::from_secret(&p) {
+                Ok(k) => Some(k),
+                Err(_) => return,
+            },
+            None => None,
+        };
+        let adopted = match s.adopted {
+            Some(a) => match a.try_into() {
+                Ok(a) => Some(a),
+                Err(_) => return,
+            },
+            None => None,
+        };
+        self.entries = s.entries;
+        self.last.wall = s.wall;
+        self.last.counter = s.counter;
+        self.pending = s.pending;
+        self.prev = prev;
+        self.adopted = adopted;
+        self.own_rotation = s.own_rotation;
     }
 
     pub fn key(&self) -> Option<&SettingsKey> {
@@ -217,15 +280,15 @@ impl<F: Folder> Replica<F> {
         self.set_key(key);
         self.put_snapshot().await?;
         if let Some(old) = old {
-            self.absorb_late(&old, &stale).await?;
+            self.absorb_late(&old, &stale, true).await?;
         }
         self.delete_all(&stale).await
     }
 
     /// Messages another device added under the old key after this device
-    /// last read the folder. Their settings are folded into a new snapshot
-    /// instead of being deleted unread.
-    async fn absorb_late(&mut self, old: &SettingsKey, read: &[String]) -> Result<()> {
+    /// last read the folder. With `merge` their settings are folded into a new
+    /// snapshot instead of being deleted unread.
+    async fn absorb_late(&mut self, old: &SettingsKey, read: &[String], merge: bool) -> Result<()> {
         let mut late = Vec::new();
         let mut merged = false;
         for id in self.folder.list().await? {
@@ -254,7 +317,7 @@ impl<F: Folder> Replica<F> {
             ) else {
                 continue;
             };
-            if matches!(what, Kind::Change | Kind::Snapshot) {
+            if merge && matches!(what, Kind::Change | Kind::Snapshot) {
                 merged |= self.apply(&id, what, from, &plain).is_some();
             }
             late.push(id);
@@ -332,8 +395,17 @@ impl<F: Folder> Replica<F> {
             key: key.to_string(),
             entry: entry.clone(),
         };
-        self.put(Kind::Change, &change, Meta::Change).await?;
+        match self.put(Kind::Change, &change, Meta::Change).await {
+            Ok(_) => {}
+            Err(Error::Folder(_)) => {
+                self.pending.insert(key.to_string());
+            }
+            Err(e) => return Err(e),
+        }
         self.merge(key.to_string(), entry);
+        if !self.pending.is_empty() {
+            return Ok(());
+        }
         let changes = self
             .seen
             .values()
@@ -518,12 +590,40 @@ impl<F: Folder> Replica<F> {
                 .any(|m| matches!(m, Meta::Foreign { epoch, .. } if *epoch > k.epoch));
         }
         self.reveal_to_offers().await?;
+        self.publish_pending().await?;
         Ok(Pulled {
             changed,
             needs_rejoin: self.rejoin,
             key_replaced,
             conflict: self.conflict,
         })
+    }
+
+    /// Writes the changes made while the folder could not be reached.
+    async fn publish_pending(&mut self) -> Result<()> {
+        if self.pending.is_empty() || self.writable().is_err() {
+            return Ok(());
+        }
+        let me = self.me.id();
+        let entries: BTreeMap<String, Entry> = std::mem::take(&mut self.pending)
+            .into_iter()
+            .filter_map(|k| {
+                let e = self.entries.get(&k).filter(|e| e.hlc.device == me)?;
+                Some((k, e.clone()))
+            })
+            .collect();
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let keys: Vec<String> = entries.keys().cloned().collect();
+        if let Err(e) = self
+            .put(Kind::Snapshot, &Snapshot { entries }, Meta::Snapshot)
+            .await
+        {
+            self.pending.extend(keys);
+            return Err(e);
+        }
+        Ok(())
     }
 
     fn ingest(&mut self, id: String, wire: Wire) -> usize {
@@ -791,11 +891,15 @@ impl<F: Folder> Replica<F> {
         Ok(code)
     }
 
-    /// Replaces the recovery code, for when the printed one is lost.
+    /// Replaces the recovery code, for when the printed one is lost. The key changes too:
+    /// the old code's message may have been copied, and it opens only the old key.
     pub async fn reissue_recovery(&mut self) -> Result<RecoveryCode> {
         self.writable()?;
         self.pull().await?;
-        self.write_recovery().await
+        let old = self.writable()?;
+        self.own_record().await?;
+        let keep: Vec<DeviceRecord> = self.devices.values().cloned().collect();
+        self.rotate(old, keep).await
     }
 
     /// Gets the key from the printed code. Needs no other device.
@@ -978,7 +1082,10 @@ impl<F: Folder> Replica<F> {
         }
         self.put_snapshot().await?;
         let code = self.write_recovery().await?;
-        self.absorb_late(&old, &stale).await?;
+        // Whoever was removed still holds the old key and may have written under it after
+        // reading the rotation, and the sender of a sealed message cannot be told. The devices
+        // that stay put their own late changes back when they follow the rotation.
+        self.absorb_late(&old, &stale, false).await?;
         for id in stale {
             self.folder.delete(&id).await?;
         }

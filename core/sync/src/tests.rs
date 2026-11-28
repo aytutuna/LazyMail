@@ -621,6 +621,33 @@ async fn a_removed_device_cannot_swap_the_rotation_unseen() {
 }
 
 #[tokio::test]
+async fn a_swapped_rotation_is_still_seen_after_the_devices_restart() {
+    let folder = MemoryFolder::new();
+    let ida = Identity::generate("laptop");
+    let (mut a, _) = R::create(folder.clone(), ida.clone(), clock())
+        .await
+        .unwrap();
+    let mut b = join(&mut a, &folder, "phone").await;
+    let mut thief = join(&mut a, &folder, "tablet").await;
+    a.pull().await.unwrap();
+    b.pull().await.unwrap();
+    thief.pull().await.unwrap();
+
+    let keep = [a.id(), b.id()];
+    a.remove_device(thief.id(), &keep).await.unwrap();
+    take(&folder, |w| matches!(w, Wire::Rotation(_)).then_some(())).await;
+    let fake = rotation_for(&thief, &[&b, &thief]);
+    put_wire(&folder, &Wire::Rotation(fake)).await;
+    b.pull().await.unwrap();
+
+    // Both apps are closed before the laptop looks at the folder again.
+    let (saved_a, key_a) = (a.save(), a.key().unwrap().clone());
+    let mut a = R::with_key(folder.clone(), ida, clock(), key_a);
+    a.restore(&saved_a);
+    assert!(a.pull().await.unwrap().conflict);
+}
+
+#[tokio::test]
 async fn a_copy_of_the_followed_rotation_is_not_a_conflict() {
     let folder = MemoryFolder::new();
     let (mut a, _) = R::create(folder.clone(), Identity::generate("laptop"), clock())

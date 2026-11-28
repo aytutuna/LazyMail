@@ -1,6 +1,6 @@
 use std::future::Future;
 use std::pin::pin;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 
@@ -684,25 +684,60 @@ async fn a_change_written_while_the_key_rotates_is_not_lost() {
     let (mut a0, _) = Replica::create(folder.clone(), ida.clone(), time.clock(0))
         .await
         .unwrap();
-    let mut b = join(&mut a0, &folder, &time, "phone", 0).await;
+    let b = join(&mut a0, &folder, &time, "phone", 0).await;
     let mut c = join(&mut a0, &folder, &time, "tablet", 0).await;
     let a_key = a0.key().unwrap().clone();
 
     // The phone writes just after the laptop has read the folder and begun to rotate.
+    let b = Arc::new(Mutex::new(b));
+    let hook_b = b.clone();
     let spy = Spy::new(
         &folder,
         "\"t\":\"rotation\"",
-        Box::new(move || block_on(b.set("late", "from the phone")).unwrap()),
+        Box::new(move || block_on(hook_b.lock().unwrap().set("late", "from the phone")).unwrap()),
     );
     let mut a = Replica::with_key(spy, ida, time.clock(0), a_key);
     a.pull().await.unwrap();
     remove(&mut a, c.id()).await;
+    // The phone follows the rotation and puts its own change back under the new key.
+    block_on(b.lock().unwrap().pull()).unwrap();
+    a.pull().await.unwrap();
     assert_eq!(a.get("late"), Some("from the phone"));
     let key = a.key().unwrap().clone();
     let mut a2 = Replica::with_key(folder.clone(), Identity::generate("x"), time.clock(0), key);
     a2.pull().await.unwrap();
     assert_eq!(a2.get("late"), Some("from the phone"));
     assert!(c.pull().await.unwrap().needs_rejoin);
+}
+
+#[tokio::test]
+async fn a_removed_device_cannot_write_its_way_into_the_new_key() {
+    let time = Time::new();
+    let folder = MemoryFolder::new();
+    let ida = Identity::generate("laptop");
+    let (mut a0, _) = Replica::create(folder.clone(), ida.clone(), time.clock(0))
+        .await
+        .unwrap();
+    let mut b = join(&mut a0, &folder, &time, "phone", 0).await;
+    let c = join(&mut a0, &folder, &time, "tablet", 0).await;
+    let a_key = a0.key().unwrap().clone();
+
+    // The tablet sees the rotation as it lands and writes under the key it still holds.
+    let c = Arc::new(Mutex::new(c));
+    let hook_c = c.clone();
+    let spy = Spy::new(
+        &folder,
+        "\"t\":\"rotation\"",
+        Box::new(move || block_on(hook_c.lock().unwrap().set("evil", "1")).unwrap()),
+    );
+    let mut a = Replica::with_key(spy, ida, time.clock(0), a_key);
+    a.pull().await.unwrap();
+    let tablet = c.lock().unwrap().id();
+    remove(&mut a, tablet).await;
+    a.pull().await.unwrap();
+    b.pull().await.unwrap();
+    assert_eq!(a.get("evil"), None);
+    assert_eq!(b.get("evil"), None);
 }
 
 #[tokio::test]
@@ -767,4 +802,114 @@ async fn removing_refuses_a_list_that_is_out_of_date() {
     let res = a.remove_device(b.id(), &shown).await;
     assert!(matches!(res, Err(Error::DevicesChanged)), "{res:?}");
     assert_eq!(a.key().unwrap().epoch(), 1);
+}
+
+/// A folder that can be cut off, like a laptop on a plane.
+#[derive(Clone)]
+struct Switch {
+    inner: MemoryFolder,
+    down: Arc<AtomicBool>,
+}
+
+impl Switch {
+    fn check(&self) -> Result<(), Error> {
+        if self.down.load(Ordering::SeqCst) {
+            return Err(Error::Folder("offline".into()));
+        }
+        Ok(())
+    }
+}
+
+impl Folder for Switch {
+    fn scope(&self) -> &str {
+        self.inner.scope()
+    }
+
+    async fn list(&self) -> Result<Vec<String>, Error> {
+        self.check()?;
+        self.inner.list().await
+    }
+
+    async fn fetch(&self, id: &str) -> Result<Option<Vec<u8>>, Error> {
+        self.check()?;
+        self.inner.fetch(id).await
+    }
+
+    async fn append(&self, body: Vec<u8>) -> Result<String, Error> {
+        self.check()?;
+        self.inner.append(body).await
+    }
+
+    async fn delete(&self, id: &str) -> Result<(), Error> {
+        self.check()?;
+        self.inner.delete(id).await
+    }
+}
+
+#[tokio::test]
+async fn settings_are_kept_and_changed_offline() {
+    let time = Time::new();
+    let folder = MemoryFolder::new();
+    let mut a = first(&folder, &time, "laptop").await;
+    a.set("theme", "dark").await.unwrap();
+    let key = a.key().unwrap().clone();
+
+    let down = Arc::new(AtomicBool::new(false));
+    let switch = Switch {
+        inner: folder.clone(),
+        down: down.clone(),
+    };
+    let me = Identity::generate("phone");
+    let mut phone = Replica::with_key(switch.clone(), me.clone(), time.clock(0), key.clone());
+    phone.pull().await.unwrap();
+    let saved = phone.save();
+
+    // The phone starts again with no connection.
+    down.store(true, Ordering::SeqCst);
+    let mut phone = Replica::with_key(switch, me, time.clock(0), key);
+    phone.restore(&saved);
+    assert_eq!(phone.get("theme"), Some("dark"));
+    phone.set("lang", "tr").await.unwrap();
+    assert_eq!(phone.get("lang"), Some("tr"));
+    assert!(phone.pull().await.is_err());
+
+    // Back online, the change reaches the laptop.
+    down.store(false, Ordering::SeqCst);
+    phone.pull().await.unwrap();
+    a.pull().await.unwrap();
+    assert_eq!(a.get("lang"), Some("tr"));
+}
+
+#[tokio::test]
+async fn a_copied_recovery_message_opens_only_the_old_key() {
+    let time = Time::new();
+    let folder = MemoryFolder::new();
+    let (mut a, code) =
+        Replica::create(folder.clone(), Identity::generate("laptop"), time.clock(0))
+            .await
+            .unwrap();
+    let copy = {
+        let mut found = None;
+        for id in folder.list().await.unwrap() {
+            let body = folder.fetch(&id).await.unwrap().unwrap();
+            if String::from_utf8_lossy(&body).contains("\"t\":\"recovery\"") {
+                found = Some(body);
+            }
+        }
+        found.unwrap()
+    };
+    a.reissue_recovery().await.unwrap();
+    // Someone who saved the message and the old code puts them back.
+    folder.append(copy).await.unwrap();
+    a.pull().await.unwrap();
+
+    let mut thief = Replica::new(folder.clone(), Identity::generate("thief"), time.clock(0));
+    assert!(matches!(
+        thief.recover(&code.to_string()).await,
+        Err(Error::NeedsRejoin)
+    ));
+    assert!(thief.key().unwrap().epoch() < a.key().unwrap().epoch());
+    a.set("secret", "x").await.unwrap();
+    thief.pull().await.unwrap();
+    assert_eq!(thief.get("secret"), None);
 }
