@@ -6,16 +6,32 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The built-in engine. Off for iOS and Android until M9.
+default = ["llama"]
+llama = ["dep:llama-cpp-2", "llama-cpp-2/common"]
+vulkan = ["llama-cpp-2/vulkan"]
+metal = ["llama-cpp-2/metal"]
+
 [dependencies]
 async-trait = "0.1"
 jsonschema = { version = "0.33", default-features = false }
 lazymail-accounts = { path = "../accounts" }
+llama-cpp-2 = { version = "0.1.161", default-features = false, optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-manual-roots-no-provider", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
 thiserror = "2"
+tokio = { version = "1", features = ["fs", "io-util", "rt", "sync"] }
 url = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_System_Power", "Win32_System_SystemInformation"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt"] }
 wiremock = "0.6"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"

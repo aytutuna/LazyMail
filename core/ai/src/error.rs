@@ -34,6 +34,18 @@ pub enum Error {
     NotLocal(String),
     #[error("not a valid address: {0}")]
     BadAddress(String),
+    #[error("the prompt is too long for this model on this computer")]
+    PromptTooLong,
+    #[error("the model could not be loaded: {0}")]
+    ModelLoad(String),
+    #[error("the download failed: {0}")]
+    Download(String),
+    #[error("the download was stopped")]
+    Cancelled,
+    #[error("the file does not match its checksum")]
+    Checksum,
+    #[error("this computer does not have the memory for the model")]
+    NotEnoughMemory,
 }
 
 impl Error {
@@ -53,6 +65,12 @@ impl Error {
             Error::SchemaMismatch(_) => "schema_mismatch",
             Error::InvalidSchema(_) => "invalid_schema",
             Error::NothingAllowed => "nothing_allowed",
+            Error::PromptTooLong => "prompt_too_long",
+            Error::ModelLoad(_) => "model_load",
+            Error::Download(_) => "download",
+            Error::Cancelled => "cancelled",
+            Error::Checksum => "checksum",
+            Error::NotEnoughMemory => "not_enough_memory",
             Error::Insecure(_) | Error::NotLocal(_) | Error::BadAddress(_) => "bad_address",
         }
     }

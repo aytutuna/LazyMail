@@ -2,6 +2,8 @@
 //! a log without text. The facade and the CLI call into this later.
 
 mod anthropic;
+mod catalogue;
+mod download;
 mod engine;
 mod error;
 mod gemini;
@@ -9,6 +11,7 @@ mod hosted;
 mod http;
 mod local;
 mod log;
+mod memory;
 mod openai;
 mod prices;
 mod prompt;
@@ -17,6 +20,10 @@ mod task;
 mod trim;
 
 pub use anthropic::Anthropic;
+pub use catalogue::{
+    by_id, for_tier, CatalogueModel, FileRole, ModelFile, CATALOGUE, LICENCES_CHECKED,
+};
+pub use download::{download, is_installed, Downloaded, Fetch, Progress};
 pub use engine::{
     Allowance, Answer, Engine, EngineClass, EngineInfo, Message, Request, Role, TextSink, Usage,
 };
@@ -29,6 +36,10 @@ pub use hosted::{
 pub use http::Endpoint;
 pub use local::{discover, discover_at, FoundServer};
 pub use log::{month_of, AiLog, LogEntry, MemoryLog};
+pub use memory::{
+    background_allowed, context_that_fits, kv_bytes_per_token, plan_load, power_source, Gpu,
+    Hardware, LoadPlan, PowerSource, Shortfall, Tier, MIN_CONTEXT,
+};
 pub use openai::{Flavor, OpenAiStyle};
 pub use prices::{estimate, Estimate, ModelPrice, Price, PriceTable, PRICES_CHECKED};
 pub use run::{execute, prepare, Prepared, TaskResult};
