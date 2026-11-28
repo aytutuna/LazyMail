@@ -37,12 +37,17 @@ export class Meter extends DurableObject<Env> {
     if (this.recent.length >= RATE_MAX) return { ok: false, why: "rate" };
 
     const month = monthKey(now);
-    const spent = this.month(month).micro;
     let held = 0;
     for (const [key, r] of this.ctx.storage.kv.list<Reservation>({ prefix: "r:" })) {
-      if (now - r.at > RESERVATION_MS) this.ctx.storage.kv.delete(key);
-      else if (r.month === month) held += r.micro;
+      if (now - r.at > RESERVATION_MS) {
+        // A request that never settled was probably still billed, so it counts at its reserved cost.
+        const m = this.month(r.month);
+        m.micro += r.micro;
+        this.ctx.storage.kv.put(`m:${r.month}`, m);
+        this.ctx.storage.kv.delete(key);
+      } else if (r.month === month) held += r.micro;
     }
+    const spent = this.month(month).micro;
     if (cap !== null && spent + held >= cap) return { ok: false, why: "allowance" };
 
     this.recent.push(now);
@@ -50,15 +55,28 @@ export class Meter extends DurableObject<Env> {
     return { ok: true, spent };
   }
 
-  // Replaces the reservation with what Anthropic reported. Returns the month's money spent.
+  // Replaces the reservation with what Anthropic reported. Returns the month's money spent. A
+  // reservation that is gone (erased, or already charged when it expired) is not charged again.
   settle(id: string, task: string, input: number, output: number): number {
+    return this.charge(id, task, input, output, costMicro(input, output));
+  }
+
+  // For a request that may have been billed with no answer coming back (a timeout, a dropped
+  // connection): charges the reserved worst case.
+  settleLost(id: string, task: string): number {
     const r = this.ctx.storage.kv.get<Reservation>(`r:${id}`);
+    return this.charge(id, task, 0, 0, r?.micro ?? 0);
+  }
+
+  private charge(id: string, task: string, input: number, output: number, micro: number): number {
+    const r = this.ctx.storage.kv.get<Reservation>(`r:${id}`);
+    if (!r) return this.month(monthKey(Date.now())).micro;
     this.ctx.storage.kv.delete(`r:${id}`);
-    const key = r?.month ?? monthKey(Date.now());
+    const key = r.month;
     const m = this.month(key);
     m.input += input;
     m.output += output;
-    m.micro += costMicro(input, output);
+    m.micro += micro;
     m.requests += 1;
     const known = Object.hasOwn(m.tasks, task) || Object.keys(m.tasks).length < MAX_TASKS;
     const name = known ? task : "other";
@@ -71,7 +89,7 @@ export class Meter extends DurableObject<Env> {
     return m.micro;
   }
 
-  // For a request that failed before Anthropic counted anything.
+  // For a request Anthropic refused with an HTTP error, so nothing was generated.
   release(id: string): void {
     this.ctx.storage.kv.delete(`r:${id}`);
   }

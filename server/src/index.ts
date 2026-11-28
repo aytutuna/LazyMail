@@ -4,7 +4,7 @@ import { forward } from "./forward";
 import { Meter } from "./meter";
 import { nextMonthSeconds } from "./month";
 import { FREE_MICRO, costMicro } from "./prices";
-import { MAX_BODY, estimateInput, parse } from "./request";
+import { estimateInput, parse, readBody, type Complete } from "./request";
 
 export { Meter };
 
@@ -23,7 +23,7 @@ function fail(status: number, code: string, message: string, extra: Record<strin
 
 const meter = (env: Env, account: string) => (env.METER as DurableObjectNamespace<Meter>).get(env.METER.idFromName(account));
 
-export async function complete(request: Request, env: Env, now = Date.now()): Promise<Response> {
+export async function complete(request: Request, env: Env, ctx: Pick<ExecutionContext, "waitUntil">, now = Date.now()): Promise<Response> {
   const accounts = env.ACCOUNT as unknown as AccountPort;
   let paid: boolean;
   let lapsed: boolean;
@@ -40,10 +40,8 @@ export async function complete(request: Request, env: Env, now = Date.now()): Pr
     return fail(503, "engine_down", "the account service is not reachable");
   }
 
-  const length = Number(request.headers.get("Content-Length") ?? 0);
-  if (length > MAX_BODY) return fail(413, "too_large", "the request is too large");
-  const raw = await request.text();
-  if (new TextEncoder().encode(raw).length > MAX_BODY) return fail(413, "too_large", "the request is too large");
+  const raw = await readBody(request);
+  if (raw === null) return fail(413, "too_large", "the request is too large");
   const parsed = parse(raw);
   if (typeof parsed === "string") return fail(400, "bad_request", parsed);
 
@@ -57,10 +55,24 @@ export async function complete(request: Request, env: Env, now = Date.now()): Pr
     return lapsed ? fail(403, "plan_required", "the Alazy plan has ended") : fail(402, "allowance_used", "the free allowance for this month is used up");
   }
 
+  // Runs to the end even if the device hangs up, so what Anthropic billed is always metered.
+  const work = finish(env, stub, id, parsed, paid, taken.spent, now);
+  ctx.waitUntil(work);
+  return work;
+}
+
+async function finish(env: Env, stub: ReturnType<typeof meter>, id: string, parsed: Complete, paid: boolean, before: number, now: number): Promise<Response> {
   const answer = await forward(env.ANTHROPIC_API_KEY, parsed);
-  if (answer.kind === "answer" || answer.kind === "refused") {
-    const spent = await stub.settle(id, parsed.task, answer.input, answer.output);
+  if (answer.kind === "answer" || answer.kind === "refused" || answer.kind === "cut_off") {
+    let spent = before;
+    try {
+      spent = await stub.settle(id, parsed.task, answer.input, answer.output);
+    } catch {
+      // The reservation stays and counts at its reserved cost when it expires.
+      console.error("settle failed");
+    }
     if (answer.kind === "refused") return fail(422, "refused", answer.category);
+    if (answer.kind === "cut_off") return fail(422, "cut_off", "the answer was cut off at the output limit");
     return new Response(
       JSON.stringify({
         text: answer.text,
@@ -72,7 +84,20 @@ export async function complete(request: Request, env: Env, now = Date.now()): Pr
       { headers },
     );
   }
-  await stub.release(id);
+  if (answer.kind === "lost") {
+    try {
+      await stub.settleLost(id, parsed.task);
+    } catch {
+      console.error("settle failed");
+    }
+    console.error("upstream gave no answer");
+    return fail(502, "engine_down", "the engine is not available");
+  }
+  try {
+    await stub.release(id);
+  } catch {
+    console.error("release failed");
+  }
   if (answer.kind === "bad_request") return fail(400, "bad_request", "the request was not accepted");
   if (answer.kind === "rate_limited") return fail(429, "rate_limited", "too many requests, try again in a minute", { "Retry-After": "60" });
   // Status only: the body of an upstream error may echo the request.
@@ -81,11 +106,11 @@ export async function complete(request: Request, env: Env, now = Date.now()): Pr
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const path = new URL(request.url).pathname;
     if (path !== "/api/ai/complete") return fail(404, "not_found", "not found");
     if (request.method !== "POST") return fail(405, "method_not_allowed", "use POST", { Allow: "POST" });
-    return complete(request, env);
+    return complete(request, env, ctx);
   },
 };
 

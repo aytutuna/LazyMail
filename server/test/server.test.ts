@@ -6,8 +6,9 @@ import type { Meter } from "../src/meter";
 import { FREE_MICRO, costMicro } from "../src/prices";
 import { NOW, call, fakeAccount, fakeAnthropic, message, newAccount } from "./fake";
 
+const ctx = { waitUntil: (_: Promise<unknown>) => {} };
 const withAccount = (port: ReturnType<typeof fakeAccount>) => ({ ...env, ACCOUNT: port }) as unknown as Env;
-const run = (account: string, opts: Parameters<typeof fakeAccount>[1] = {}, req = call(), now = NOW) => complete(req, withAccount(fakeAccount(account, opts)), now);
+const run = (account: string, opts: Parameters<typeof fakeAccount>[1] = {}, req = call(), now = NOW) => complete(req, withAccount(fakeAccount(account, opts)), ctx, now);
 const stub = (account: string) => (env.METER as DurableObjectNamespace<Meter>).get(env.METER.idFromName(account));
 const heldReservations = (m: ReturnType<typeof stub>) => runInDurableObject(m, (_, ctx) => [...ctx.storage.kv.list({ prefix: "r:" })]);
 
@@ -42,7 +43,7 @@ describe("signing in", () => {
     port.session = async () => {
       throw new Error("down");
     };
-    const res = await complete(call(), withAccount(port), NOW);
+    const res = await complete(call(), withAccount(port), ctx, NOW);
     expect(res.status).toBe(503);
     expect((await res.json<any>()).error.code).toBe("engine_down");
   });
@@ -151,7 +152,65 @@ describe("the free allowance", () => {
     const m = stub(newAccount());
     await m.reserve("lost", NOW, FREE_MICRO, FREE_MICRO);
     expect((await m.reserve("b", NOW, 1, FREE_MICRO)).ok).toBe(false);
-    expect((await m.reserve("c", NOW + 6 * 60_000, 1, FREE_MICRO)).ok).toBe(true);
+    // It is charged at its reserved cost, so the lost request still counts against the month.
+    expect((await m.reserve("c", NOW + 6 * 60_000, 1, FREE_MICRO)).ok).toBe(false);
+    expect(await m.spent(NOW)).toBe(FREE_MICRO);
+    expect((await m.reserve("d", Date.UTC(2026, 11, 2), 1, FREE_MICRO)).ok).toBe(true);
+  });
+});
+
+describe("requests that may be billed without an answer", () => {
+  const timeout = () => vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("network"));
+
+  it("charges the reserved cost when the connection fails and does not retry", async () => {
+    const a = newAccount();
+    timeout();
+    const res = await run(a);
+    expect(res.status).toBe(502);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    const month = (await stub(a).export())["2026-11"];
+    expect(month.micro).toBe(costMicro(8 + 64 + new TextEncoder().encode("Sort the mail.hello").length, 200));
+    expect(await heldReservations(stub(a))).toEqual([]);
+  });
+
+  it("finishes the metering after the device hangs up", async () => {
+    const a = newAccount();
+    fakeAnthropic(() => message("done", 700, 20));
+    const pending: Promise<unknown>[] = [];
+    const res = await complete(call(), withAccount(fakeAccount(a)), { waitUntil: (p) => void pending.push(p) }, NOW);
+    expect(pending).toHaveLength(1);
+    await Promise.all(pending);
+    expect(res.status).toBe(200);
+    expect((await stub(a).export())["2026-11"].input).toBe(700);
+  });
+
+  it("does not charge a settle for a reservation that was erased", async () => {
+    const m = stub(newAccount());
+    await m.reserve("x", NOW, 5000, FREE_MICRO);
+    await m.erase();
+    await m.settle("x", "sort", 1000, 100);
+    expect(await m.export()).toEqual({});
+  });
+
+  it("returns a cut off answer to a schema request as 422 cut_off and counts the tokens", async () => {
+    fakeAnthropic(() => message('{"a":', 50, 200, { stop_reason: "max_tokens" }));
+    const a = newAccount();
+    const res = await run(a, {}, call({ schema: { type: "object" } }));
+    expect(res.status).toBe(422);
+    expect((await res.json<any>()).error.code).toBe("cut_off");
+    expect((await stub(a).export())["2026-11"].output).toBe(200);
+  });
+
+  it("reads a chunked body only up to the limit", async () => {
+    const up = fakeAnthropic(() => message("x", 1, 1));
+    const big = new ReadableStream({
+      pull(c) {
+        c.enqueue(new Uint8Array(100 * 1024));
+      },
+    });
+    const req = new Request("https://alazy.ai/api/ai/complete", { method: "POST", headers: { Authorization: "Bearer x" }, body: big, duplex: "half" } as RequestInit);
+    expect((await run(newAccount(), {}, req)).status).toBe(413);
+    expect(up.bodies).toHaveLength(0);
   });
 });
 
@@ -198,8 +257,8 @@ describe("limits", () => {
 
   it("only knows the one path and method", async () => {
     const e = withAccount(fakeAccount("a"));
-    expect((await worker.fetch(new Request("https://alazy.ai/api/other", { method: "POST" }), e)).status).toBe(404);
-    expect((await worker.fetch(new Request("https://alazy.ai/api/ai/complete"), e)).status).toBe(405);
+    expect((await worker.fetch(new Request("https://alazy.ai/api/other", { method: "POST" }), e, ctx as ExecutionContext)).status).toBe(404);
+    expect((await worker.fetch(new Request("https://alazy.ai/api/ai/complete"), e, ctx as ExecutionContext)).status).toBe(405);
   });
 });
 

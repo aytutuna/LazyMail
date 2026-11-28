@@ -12,7 +12,7 @@ export interface Complete {
 }
 
 export const MAX_BODY = 256 * 1024;
-const MAX_OUTPUT = 16_384;
+const MAX_OUTPUT = 8192;
 const MAX_MESSAGES = 200;
 const TASK = /^[a-z][a-z0-9_]{0,31}$/;
 
@@ -42,11 +42,38 @@ export function parse(raw: string): Complete | string {
   return { task, system, messages: list, schema: isObject(schema) ? schema : undefined, maxOutput };
 }
 
-// A generous upper bound on the prompt's tokens, for reserving money before the real count is known.
+// An upper bound on the prompt's tokens, for reserving money before the real count is known: one
+// token per byte, which odd text can approach, and a few tokens of framing per message.
 export function estimateInput(r: Complete): number {
   const enc = new TextEncoder();
   let bytes = enc.encode(r.system).length;
   for (const m of r.messages) bytes += enc.encode(m.text).length;
   if (r.schema) bytes += enc.encode(JSON.stringify(r.schema)).length;
-  return Math.ceil(bytes / 2) + 64;
+  return bytes + 8 * r.messages.length + 64;
+}
+
+// Reads the body without buffering more than MAX_BODY, whether or not it has a Content-Length.
+export async function readBody(request: Request): Promise<string | null> {
+  if (Number(request.headers.get("Content-Length") ?? 0) > MAX_BODY) return null;
+  if (!request.body) return "";
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > MAX_BODY) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    all.set(c, at);
+    at += c.length;
+  }
+  return new TextDecoder().decode(all);
 }
