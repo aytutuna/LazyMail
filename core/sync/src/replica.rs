@@ -969,6 +969,14 @@ impl<F: Folder> Replica<F> {
                 }
             }
         }
+        // What the current key holds is lost as well.
+        devices.extend(self.devices.keys().copied());
+        devices.extend(self.senders.iter().copied());
+        changes += self
+            .seen
+            .values()
+            .filter(|m| matches!(m, Meta::Change))
+            .count();
         devices.remove(&self.me.id());
         Ok(NewKeyWarning {
             devices: devices.into_iter().collect(),

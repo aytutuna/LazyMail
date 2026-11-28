@@ -929,3 +929,15 @@ async fn a_new_recovery_code_refuses_a_list_that_is_out_of_date() {
     let all = vec![a.id(), b.id(), late.id()];
     a.reissue_recovery(&all).await.unwrap();
 }
+
+#[tokio::test]
+async fn the_new_key_warning_counts_what_the_current_key_holds() {
+    let time = Time::new();
+    let folder = MemoryFolder::new();
+    let mut a = first(&folder, &time, "laptop").await;
+    let mut b = join(&mut a, &folder, &time, "phone", 0).await;
+    b.set("theme", "dark").await.unwrap();
+    let w = a.lost_key_warning().await.unwrap();
+    assert_eq!(w.devices, [b.id()]);
+    assert_eq!(w.changes, 1);
+}

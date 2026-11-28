@@ -315,9 +315,18 @@ impl Shared {
             .await
     }
 
+    /// A new key wipes the folder, so only a device with no working key may start one.
+    fn check_key_is_lost(&self) -> Result<()> {
+        match self.settings_state() {
+            SettingsState::NoKey | SettingsState::NeedsRejoin | SettingsState::KeyConflict => Ok(()),
+            _ => Err(invalid("this device still has a working key")),
+        }
+    }
+
     /// What starting a new key would cost, for a device that has neither another device nor
     /// the recovery code.
     pub(crate) async fn new_key_warning(&self) -> Result<NewKeyWarning> {
+        self.check_key_is_lost()?;
         let w = self
             .with_replica(async |r| r.lost_key_warning().await)
             .await?;
@@ -331,6 +340,7 @@ impl Shared {
 
     /// Starts a new key after the warning was shown, and returns its recovery code.
     pub(crate) async fn start_new_key(&self) -> Result<String> {
+        self.check_key_is_lost()?;
         let warning = self
             .new_key
             .lock()

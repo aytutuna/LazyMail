@@ -817,3 +817,19 @@ fn a_sync_account_that_cannot_take_over_leaves_the_old_key_alone() {
     assert_eq!(a.settings_state(), SettingsState::Ready);
     assert_eq!(a.setting("theme".into()).unwrap().as_deref(), Some("dark"));
 }
+
+#[test]
+#[ignore]
+fn a_device_with_a_working_key_cannot_start_a_new_one() {
+    let s = servers();
+    let dir = TempDir::new().unwrap();
+    let core = open(dir.path(), "laptop", &Time::now());
+    core.add_account(s.setup()).unwrap();
+    core.set_setting("theme".into(), "dark".into()).unwrap();
+    let before = s.settings_folder_count();
+    assert!(core.new_key_warning().is_err());
+    assert!(core.start_new_key().is_err());
+    assert_eq!(s.settings_folder_count(), before);
+    assert_eq!(core.settings_state(), SettingsState::Ready);
+    assert_eq!(core.setting("theme".into()).unwrap().as_deref(), Some("dark"));
+}
