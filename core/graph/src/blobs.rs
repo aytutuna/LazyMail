@@ -7,14 +7,14 @@ use serde_json::json;
 use crate::client::{Error, Graph, Result};
 
 #[derive(Deserialize)]
-struct Page {
-    value: Vec<Item>,
+pub(crate) struct Page {
+    pub value: Vec<Item>,
     #[serde(rename = "@odata.nextLink")]
     next: Option<String>,
 }
 
 #[derive(Deserialize)]
-struct Item {
+pub(crate) struct Item {
     id: String,
 }
 

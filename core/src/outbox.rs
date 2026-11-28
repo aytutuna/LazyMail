@@ -245,8 +245,8 @@ impl Shared {
         }
     }
 
-    /// Exchange files the Sent copy itself. TODO: no search of Sent for an unsure send, so a
-    /// retry after a lost reply can send twice.
+    /// Exchange files the Sent copy itself. A retry after a reply that may have been lost looks
+    /// for the Message-ID in Sent Items first, though Exchange may give the message another id.
     async fn run_graph_outbox(&self, acc: &AccountRt) -> Result<OutboxReport> {
         let store = self.open_store(acc)?;
         let now = self.now();
@@ -258,9 +258,36 @@ impl Shared {
         if paused {
             return Ok(report);
         }
+        // Mail sent over SMTP before the account moved to Graph has no Sent copy to wait for.
+        for item in store.outbox_list()? {
+            if item.state == OutboxState::Sent {
+                store.outbox_remove(item.id)?;
+            }
+        }
         for item in store.outbox_due(now)? {
             if store.outbox_begin_send(item.id, now).is_err() {
                 continue;
+            }
+            if item.check_sent {
+                match self
+                    .graph_call(acc, acc.graph.sent_has(&item.message_id))
+                    .await
+                {
+                    Ok(true) => {
+                        store.outbox_mark_sent(item.id, now)?;
+                        store.outbox_remove(item.id)?;
+                        report.sent += 1;
+                        continue;
+                    }
+                    Ok(false) => {}
+                    Err(e) => {
+                        let text = format!("could not search Sent Items: {e}");
+                        let retry = Some(now + backoff(item.attempts));
+                        store.outbox_fail(item.id, &text, retry, true)?;
+                        report.retry += 1;
+                        continue;
+                    }
+                }
             }
             match self.graph_call(acc, acc.graph.send_mail(&item.raw)).await {
                 Ok(()) => {
@@ -283,11 +310,13 @@ impl Shared {
                         store.outbox_fail(item.id, &text, None, false)?;
                         report.failed += 1;
                     } else {
+                        // A lost reply may hide a send that went through.
+                        let unsure = matches!(e, crate::error::CoreError::Network { .. });
                         store.outbox_fail(
                             item.id,
                             &text,
                             Some(now + backoff(item.attempts)),
-                            false,
+                            unsure,
                         )?;
                         report.retry += 1;
                     }

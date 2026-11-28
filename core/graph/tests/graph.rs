@@ -696,6 +696,33 @@ async fn send_mail_posts_the_message_as_base64_text() {
 }
 
 #[tokio::test]
+async fn sent_items_is_searched_by_message_id() {
+    let e = env().await;
+    Mock::given(method("GET"))
+        .and(path("/me/mailFolders/sentitems/messages"))
+        .and(query_param(
+            "$filter",
+            "internetMessageId eq '<a@contoso.example>'",
+        ))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(r#"{"value":[{"id":"S1"}]}"#, "application/json"),
+        )
+        .mount(&e.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/me/mailFolders/sentitems/messages"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_raw(r#"{"value":[]}"#, "application/json"),
+        )
+        .with_priority(5)
+        .mount(&e.server)
+        .await;
+    assert!(e.graph.sent_has("<a@contoso.example>").await.unwrap());
+    assert!(!e.graph.sent_has("<other@contoso.example>").await.unwrap());
+}
+
+#[tokio::test]
 async fn the_inbox_goes_first_and_a_failing_folder_does_not_stop_the_rest() {
     let e = env().await;
     e.mailbox().await;

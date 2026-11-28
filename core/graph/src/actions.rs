@@ -93,4 +93,15 @@ impl<T: TokenSource> Graph<T> {
         .await?;
         Ok(())
     }
+
+    /// Whether Sent Items holds a message with this Message-ID, for a send whose reply was lost.
+    pub async fn sent_has(&self, message_id: &str) -> Result<bool> {
+        let filter = format!("internetMessageId eq '{}'", message_id.replace('\'', "''"));
+        let url = self.url(
+            &["me", "mailFolders", "sentitems", "messages"],
+            &[("$filter", &filter), ("$select", "id"), ("$top", "1")],
+        );
+        let page: crate::blobs::Page = self.get_json(url).await?;
+        Ok(!page.value.is_empty())
+    }
 }
