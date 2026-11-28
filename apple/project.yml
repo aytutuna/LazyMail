@@ -27,6 +27,8 @@ targets:
     dependencies:
       - framework: LazyMailCore.xcframework
         embed: false
+      # The core reads the system's proxy and DNS settings through it.
+      - sdk: SystemConfiguration.framework
     info:
       path: LazyMail/Info.plist
       properties:
