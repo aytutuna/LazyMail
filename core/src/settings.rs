@@ -1,5 +1,6 @@
 use std::sync::atomic::Ordering;
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use lazymail_accounts::MailAccess;
 use lazymail_sync::{DeviceId, Replica, MAIN_DEVICE};
 use tokio::sync::MutexGuard;
@@ -12,7 +13,7 @@ use crate::types::{
     SettingsState,
 };
 
-type Slot<'a> = MutexGuard<'a, Option<(MailAccess, Replica<AccountFolder>)>>;
+type Slot<'a> = MutexGuard<'a, Option<Replica<AccountFolder>>>;
 
 fn sync_error(detail: &str) -> CoreError {
     CoreError::Sync {
@@ -40,25 +41,31 @@ impl Shared {
     }
 
     /// The replica of the sync account's folder, made when first needed and again when the
-    /// account starts reading its mail another way.
+    /// account reads its mail another way or with a new password.
     async fn slot(&self) -> Result<Slot<'_>> {
         let id = self
             .sync_account_id()
             .ok_or_else(|| sync_error("there is no sync account"))?;
         let acc = self.account(&id)?;
-        let mode = acc.mode();
         let mut slot = self.replica.lock().await;
-        if slot.as_ref().is_none_or(|(m, _)| *m != mode) {
+        if slot.as_ref().is_none_or(|r| !r.folder().is_for(&acc)) {
             let folder = self.folder_for(&acc)?;
-            let (identity, key) = {
+            let (identity, key, saved) = {
                 let d = self.device.lock().unwrap();
-                (d.identity(), d.key())
+                let saved = d.replica.as_ref().and_then(|s| STANDARD.decode(s).ok());
+                (d.identity(), d.key(), saved)
             };
             let replica = match key {
-                Some(k) => Replica::with_key(folder, identity, self.clock.clone(), k),
+                Some(k) => {
+                    let mut r = Replica::with_key(folder, identity, self.clock.clone(), k);
+                    if let Some(saved) = saved {
+                        r.restore(&saved);
+                    }
+                    r
+                }
                 None => Replica::new(folder, identity, self.clock.clone()),
             };
-            *slot = Some((mode, replica));
+            *slot = Some(replica);
         }
         Ok(slot)
     }
@@ -68,12 +75,9 @@ impl Shared {
         op: impl AsyncFnOnce(&mut Replica<AccountFolder>) -> lazymail_sync::Result<T>,
     ) -> Result<T> {
         let mut slot = self.slot().await?;
-        let (_, replica) = slot.as_mut().expect("made above");
+        let replica = slot.as_mut().expect("made above");
         let out = op(replica).await;
-        self.keep_key(replica)?;
-        if replica.key().is_some() && out.is_ok() {
-            self.needs_rejoin.store(false, Ordering::Relaxed);
-        }
+        self.keep_state(replica)?;
         Ok(out?)
     }
 
@@ -93,8 +97,8 @@ impl Shared {
             let mut slot = self.replica.lock().await;
             match Replica::create(folder, identity, self.clock.clone()).await {
                 Ok((replica, code)) => {
-                    self.keep_key(&replica)?;
-                    *slot = Some((acc.mode(), replica));
+                    self.keep_state(&replica)?;
+                    *slot = Some(replica);
                     Ok(SettingsSetup::Created {
                         recovery_code: code.to_string(),
                     })
@@ -119,6 +123,8 @@ impl Shared {
             SettingsState::NoSyncAccount
         } else if d.settings_key.is_none() {
             SettingsState::NoKey
+        } else if self.key_conflict.load(Ordering::Relaxed) {
+            SettingsState::KeyConflict
         } else if self.needs_rejoin.load(Ordering::Relaxed) {
             SettingsState::NeedsRejoin
         } else {
@@ -128,9 +134,8 @@ impl Shared {
 
     pub(crate) async fn pull_settings(&self) -> Result<PullResult> {
         let p = self.with_replica(async |r| r.pull().await).await?;
-        if p.needs_rejoin {
-            self.needs_rejoin.store(true, Ordering::Relaxed);
-        }
+        self.needs_rejoin.store(p.needs_rejoin, Ordering::Relaxed);
+        self.key_conflict.store(p.conflict, Ordering::Relaxed);
         Ok(PullResult {
             changed: p.changed as u32,
             needs_rejoin: p.needs_rejoin,
@@ -193,7 +198,9 @@ impl Shared {
             r.pull().await?;
             r.finish_join(device, shown).await
         })
-        .await
+        .await?;
+        self.key_restored();
+        Ok(())
     }
 
     pub(crate) async fn join_requests(&self) -> Result<Vec<JoinRequest>> {
@@ -239,7 +246,15 @@ impl Shared {
     }
 
     pub(crate) async fn recover(&self, code: &str) -> Result<()> {
-        self.with_replica(async |r| r.recover(code).await).await
+        self.with_replica(async |r| r.recover(code).await).await?;
+        self.key_restored();
+        Ok(())
+    }
+
+    /// The device holds a working key again after a join or a recovery.
+    fn key_restored(&self) {
+        self.needs_rejoin.store(false, Ordering::Relaxed);
+        self.key_conflict.store(false, Ordering::Relaxed);
     }
 
     pub(crate) async fn reissue_recovery(&self) -> Result<String> {
@@ -332,10 +347,14 @@ impl Shared {
     }
 }
 
-/// Reads what the other devices wrote. A device without the key has nothing to read.
+/// Reads what the other devices wrote. A device without the key has nothing to read, and one
+/// that cannot reach the folder answers from what it kept.
 async fn read(r: &mut Replica<AccountFolder>) -> lazymail_sync::Result<()> {
     if r.key().is_none() {
         return Err(lazymail_sync::Error::NoKey);
     }
-    r.pull().await.map(drop)
+    match r.pull().await {
+        Err(lazymail_sync::Error::Folder(_)) => Ok(()),
+        other => other.map(drop),
+    }
 }

@@ -128,6 +128,7 @@ pub struct Replica<F> {
 #[derive(Serialize, Deserialize)]
 struct Saved {
     entries: BTreeMap<String, Entry>,
+    devices: Vec<DeviceRecord>,
     wall: u64,
     counter: u32,
     pending: BTreeSet<String>,
@@ -199,6 +200,7 @@ impl<F: Folder> Replica<F> {
     pub fn save(&self) -> Vec<u8> {
         let saved = Saved {
             entries: self.entries.clone(),
+            devices: self.devices.values().cloned().collect(),
             wall: self.last.wall,
             counter: self.last.counter,
             pending: self.pending.clone(),
@@ -230,6 +232,7 @@ impl<F: Folder> Replica<F> {
             None => None,
         };
         self.entries = s.entries;
+        self.devices = s.devices.into_iter().map(|d| (d.id, d)).collect();
         self.last.wall = s.wall;
         self.last.counter = s.counter;
         self.pending = s.pending;

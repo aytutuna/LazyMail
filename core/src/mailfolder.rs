@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
+use lazymail_accounts::MailAccess;
 use lazymail_graph::Graph;
 use lazymail_imap::{BlobRef, Connection, Imap, SETTINGS_FOLDER};
 use lazymail_sync::{Error, Folder, Result};
@@ -8,6 +9,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex, OnceCell};
 
 use crate::callbacks::Tokens;
+use crate::shared::AccountRt;
 
 /// The folder and subject the settings messages carry, so a person who opens the mailbox sees
 /// what they are and does not delete them.
@@ -26,6 +28,19 @@ impl AccountFolder {
             conn: Mutex::new(None),
             scope: scope(address),
         })
+    }
+
+    /// Whether the folder reads through the account's mail access as it is now.
+    pub(crate) fn is_for(&self, acc: &AccountRt) -> bool {
+        match self {
+            AccountFolder::Imap(f) => {
+                acc.mode() == MailAccess::Imap
+                    && acc.imap().is_some_and(|i| Arc::ptr_eq(&f.imap, &i))
+            }
+            AccountFolder::Graph(f) => {
+                acc.mode() == MailAccess::Graph && Arc::ptr_eq(&f.graph, &acc.graph)
+            }
+        }
     }
 
     pub(crate) fn graph(graph: Arc<Graph<Tokens>>, address: &str) -> AccountFolder {

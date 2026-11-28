@@ -153,6 +153,7 @@ async fn outbox_loop(sh: &Arc<Shared>, acc: &Arc<AccountRt>, stop: &Stop) {
 async fn settings_loop(sh: Arc<Shared>, stop: Stop) {
     let mut announced = HashSet::new();
     let mut leased: Option<Instant> = None;
+    let mut told_replaced = false;
     while !stop.is_stopped() {
         if sh.settings_state() == crate::types::SettingsState::Ready {
             match sh.pull_settings().await {
@@ -164,6 +165,13 @@ async fn settings_loop(sh: Arc<Shared>, stop: Stop) {
                     if p.needs_rejoin {
                         sh.events.emit(CoreEvent::NeedsRejoin);
                     }
+                    if p.conflict {
+                        sh.events.emit(CoreEvent::KeyConflict);
+                    }
+                    if p.key_replaced && !told_replaced {
+                        sh.events.emit(CoreEvent::KeyReplaced);
+                    }
+                    told_replaced = p.key_replaced;
                 }
                 Err(e) => sh.events.emit(CoreEvent::TaskFailed {
                     account_id: sh.sync_account_id(),
@@ -180,8 +188,16 @@ async fn settings_loop(sh: Arc<Shared>, stop: Stop) {
                     }
                 }
             }
-            if leased.is_none_or(|t| t.elapsed() >= LEASE_RENEW) && sh.hold_lease().await.is_ok() {
-                leased = Some(Instant::now());
+            if sh.settings_state() == crate::types::SettingsState::Ready
+                && leased.is_none_or(|t| t.elapsed() >= LEASE_RENEW)
+            {
+                match sh.hold_lease().await {
+                    Ok(_) => leased = Some(Instant::now()),
+                    Err(e) => sh.events.emit(CoreEvent::TaskFailed {
+                        account_id: sh.sync_account_id(),
+                        detail: e.to_string(),
+                    }),
+                }
             }
         }
         pause(&stop, POLL).await;

@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, Weak};
 use std::thread::JoinHandle;
@@ -51,6 +51,10 @@ pub(crate) struct DeviceState {
     pub sync_account: Option<String>,
     /// The settings key, base64 of `SettingsKey::to_secret`.
     pub settings_key: Option<String>,
+    /// What the replica of the sync account's folder keeps besides the key, base64 of
+    /// `Replica::save`.
+    #[serde(default)]
+    pub replica: Option<String>,
 }
 
 impl DeviceState {
@@ -77,6 +81,7 @@ impl DeviceState {
                     ed_seed,
                     sync_account: None,
                     settings_key: None,
+                    replica: None,
                 };
                 state.save(dir, wrapper)?;
                 Ok(state)
@@ -219,9 +224,10 @@ pub(crate) struct Shared {
     pub handle: tokio::runtime::Handle,
     pub device: Mutex<DeviceState>,
     pub accounts: Mutex<Vec<Arc<AccountRt>>>,
-    pub replica: tokio::sync::Mutex<Option<(MailAccess, Replica<AccountFolder>)>>,
+    pub replica: tokio::sync::Mutex<Option<Replica<AccountFolder>>>,
     pub lease_held: AtomicBool,
     pub needs_rejoin: AtomicBool,
+    pub key_conflict: AtomicBool,
     pub settings_thread: Mutex<Option<(Stop, JoinHandle<()>)>>,
 }
 
@@ -254,6 +260,7 @@ impl Shared {
             replica: tokio::sync::Mutex::new(None),
             lease_held: AtomicBool::new(false),
             needs_rejoin: AtomicBool::new(false),
+            key_conflict: AtomicBool::new(false),
             settings_thread: Mutex::new(None),
         });
         let mut found = Vec::new();
@@ -376,14 +383,16 @@ impl Shared {
         self.device.lock().unwrap().sync_account.clone()
     }
 
-    /// Saves what a replica holds as the settings key when it differs from what is kept.
-    pub(crate) fn keep_key(&self, replica: &Replica<AccountFolder>) -> Result<()> {
+    /// Saves the settings key and the replica's state when they differ from what is kept.
+    pub(crate) fn keep_state(&self, replica: &Replica<AccountFolder>) -> Result<()> {
         let key = replica
             .key()
             .map(|k| STANDARD.encode(k.to_secret().as_slice()));
+        let state = key.is_some().then(|| STANDARD.encode(replica.save()));
         let mut d = self.device.lock().unwrap();
-        if d.settings_key != key {
+        if d.settings_key != key || d.replica != state {
             d.settings_key = key;
+            d.replica = state;
             d.save(&self.dir, &self.wrapper)?;
         }
         Ok(())
@@ -393,6 +402,9 @@ impl Shared {
         let mut d = self.device.lock().unwrap();
         d.sync_account = id;
         d.settings_key = None;
+        d.replica = None;
+        self.needs_rejoin.store(false, Ordering::Relaxed);
+        self.key_conflict.store(false, Ordering::Relaxed);
         d.save(&self.dir, &self.wrapper)
     }
 

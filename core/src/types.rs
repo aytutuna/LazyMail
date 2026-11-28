@@ -445,6 +445,12 @@ pub enum CoreEvent {
     },
     /// The settings key was replaced without this device: join again.
     NeedsRejoin,
+    /// A second new key was started by a device that held the old one. Settings sync has
+    /// stopped here; check the devices, then recover or start a new key.
+    KeyConflict,
+    /// The folder holds messages under a newer key that no rotation explains. Either a new key
+    /// was started from scratch on another device, or someone with the mailbox wrote it.
+    KeyReplaced,
     /// A background task failed; the next try is made later.
     TaskFailed {
         account_id: Option<String>,
@@ -467,6 +473,9 @@ pub enum SettingsState {
     Ready,
     /// A device that stays rotated the key without this one.
     NeedsRejoin,
+    /// Two different new keys were started: writing has stopped until the person has checked
+    /// the devices and recovered or started again.
+    KeyConflict,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
