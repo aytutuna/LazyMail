@@ -96,10 +96,11 @@ impl<T: TokenSource> Graph<T> {
         Ok(made.id)
     }
 
-    /// Removing a message that is already gone is not an error.
+    /// Removing a message that is already gone is not an error. A plain DELETE would only move
+    /// it to Deleted Items, which is synced like any folder.
     pub async fn delete_blob(&self, id: &str) -> Result<()> {
-        let url = self.url(&["me", "messages", id], &[]);
-        match self.send(|c| c.delete(url.clone())).await {
+        let url = self.url(&["me", "messages", id, "permanentDelete"], &[]);
+        match self.send(|c| c.post(url.clone())).await {
             Ok(_) | Err(Error::NotFound) => Ok(()),
             Err(e) => Err(e),
         }

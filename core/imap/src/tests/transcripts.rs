@@ -148,6 +148,41 @@ async fn gmail_keeps_all_mail_spam_and_trash_only() {
     replay.finish().unwrap();
 }
 
+// Expunging from Gmail's label folder would leave the message in All Mail, so a settings
+// message is moved to Trash and deleted there.
+#[tokio::test]
+async fn gmail_deletes_a_settings_message_through_trash() {
+    let script = format!(
+        "{}{}C: <tag> UID SEARCH UID 5\n\
+         S: * SEARCH 5\n\
+         S: <tag> OK Success\n\
+         C: <tag> LIST \"\" \"*\"\n\
+         S: * LIST (\\HasNoChildren) \"/\" \"INBOX\"\n\
+         S: * LIST (\\HasNoChildren \\Trash) \"/\" \"[Gmail]/Trash\"\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID MOVE 5 \"[Gmail]/Trash\"\n\
+         S: * OK [COPYUID 9 5 41] Moved\n\
+         S: <tag> OK Success\n\
+         {}\
+         C: <tag> UID STORE 41 +FLAGS.SILENT (\\Deleted)\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID EXPUNGE 41\n\
+         S: <tag> OK Success\n",
+        login(GMAIL_CAPS),
+        select("Alazy", 7, 1, 6, 10),
+        select("[Gmail]/Trash", 9, 1, 42, 20),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let at = crate::blobs::BlobRef {
+        validity: 7,
+        uid: 5,
+    };
+    conn.delete_blob("Alazy", at).await.unwrap();
+    drop(conn);
+    replay.finish().unwrap();
+}
+
 fn all_mail_script(extra: &str) -> String {
     all_mail_script_with(extra, "", "")
 }
@@ -191,6 +226,21 @@ async fn gmail_rows_are_keyed_by_msgid_with_their_labels() {
     assert_eq!(m.body_text.as_deref().map(str::trim_end), Some("hello box"));
     assert_eq!(f.sync.highestmodseq, Some(1873));
     assert_eq!(f.sync.uidnext, Some(2));
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+#[tokio::test]
+async fn gmail_leaves_the_settings_label_out_of_the_store() {
+    let script = all_mail_script("").replace("Receipts", "Alazy");
+    let cut = script.find("C: <tag> UID FETCH 1 (BODY.PEEK").unwrap();
+    let replay = serve(&script[..cut]);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let (_dir, store) = store();
+    let s = sync_named(&mut conn, &store, "[Gmail]/All Mail", &Policy::default()).await;
+    assert_eq!(s.added, 0);
+    let f = store.lock().unwrap().folders().unwrap().remove(0);
+    assert!(rows(&store, &f).is_empty());
     drop(conn);
     replay.finish().unwrap();
 }

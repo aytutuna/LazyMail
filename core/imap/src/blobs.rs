@@ -1,5 +1,6 @@
 use crate::conn::{quote, Connection};
 use crate::error::{Error, Result};
+use crate::folders::role_of;
 use crate::sync::fetch_part;
 use crate::utf7;
 use lazymail_store::Flags;
@@ -87,7 +88,28 @@ impl Connection {
         {
             return Ok(());
         }
+        if self.is_gmail() {
+            return self.trash_blob(at.uid).await;
+        }
         self.check_expungeable(at.uid).await?;
         self.expunge(at.uid).await
+    }
+
+    /// On Gmail the folder is a label, and expunging from a label only takes the label off, so
+    /// the message would stay in All Mail for good. Deleting from Trash is permanent.
+    async fn trash_blob(&mut self, uid: u32) -> Result<()> {
+        let trash = self
+            .list_folders()
+            .await?
+            .into_iter()
+            .find(|f| role_of(f) == Some("trash"))
+            .ok_or_else(|| Error::Protocol("the account has no Trash folder".into()))?;
+        let dest = quote(&utf7::encode(&trash.name))?;
+        let reply = self.exec(&format!("UID MOVE {uid} {dest}")).await?;
+        let Some(placed) = reply.copy_uid.and_then(|m| m.first) else {
+            return Ok(());
+        };
+        self.select(&trash.name).await?;
+        self.expunge(placed).await
     }
 }

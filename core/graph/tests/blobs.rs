@@ -110,11 +110,23 @@ async fn a_message_removed_elsewhere_is_none_and_deleting_it_is_fine() {
         .respond_with(ResponseTemplate::new(404))
         .mount(&server)
         .await;
-    Mock::given(method("DELETE"))
-        .and(path("/me/messages/GONE"))
+    Mock::given(method("POST"))
+        .and(path("/me/messages/GONE/permanentDelete"))
         .respond_with(ResponseTemplate::new(404))
         .mount(&server)
         .await;
     assert_eq!(graph.fetch_blob("GONE").await.unwrap(), None);
     graph.delete_blob("GONE").await.unwrap();
+}
+
+#[tokio::test]
+async fn a_deleted_message_does_not_go_to_deleted_items() {
+    let (server, graph) = env().await;
+    Mock::given(method("POST"))
+        .and(path("/me/messages/M1/permanentDelete"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    graph.delete_blob("M1").await.unwrap();
 }

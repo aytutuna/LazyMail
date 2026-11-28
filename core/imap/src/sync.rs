@@ -323,6 +323,13 @@ fn insert_header(
     if f.header.is_none() {
         return Ok(None);
     }
+    // A settings message that is still waiting to be trashed shows up in All Mail.
+    if f.labels
+        .as_ref()
+        .is_some_and(|l| l.iter().any(|l| l == crate::SETTINGS_FOLDER))
+    {
+        return Ok(None);
+    }
     if let Some(gm) = f.gm_msgid {
         if let Some(id) = store.find_by_gm_msgid(gm)? {
             store.move_message(id, folder_id, Some(f.uid))?;
