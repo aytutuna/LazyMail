@@ -98,8 +98,8 @@ jobs:
     env:
       VULKAN_SDK_VERSION: 1.4.363.1
       VULKAN_SDK_SHA256: c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a
-      # MSBuild runs the shader tool's configure and install steps out of order when built in parallel, and the default target path is too long for it
-      CMAKE_BUILD_PARALLEL_LEVEL: 1
+      # The Visual Studio generator runs the shader tool's install step before its configure step, and its default target path is too long for MSBuild
+      CMAKE_GENERATOR: Ninja
       CARGO_TARGET_DIR: 'D:\t'
     steps:
       - uses: actions/checkout@v7
@@ -113,6 +113,9 @@ jobs:
           if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne $env:VULKAN_SDK_SHA256.ToUpper()) { throw "Vulkan SDK checksum differs" }
           Start-Process $exe -ArgumentList "--accept-licenses","--default-answer","--confirm-command","install","com.lunarg.vulkan.core" -Wait
           "VULKAN_SDK=C:\VulkanSDK\$env:VULKAN_SDK_VERSION" >> $env:GITHUB_ENV
+      - name: Install Ninja
+        shell: pwsh
+        run: if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) { choco install ninja -y --no-progress }
       - name: Keep the AI test model
         shell: bash
         run: echo "LAZYMAIL_AI_TEST_MODELS=$RUNNER_TEMP/ai-models" >> "$GITHUB_ENV"
