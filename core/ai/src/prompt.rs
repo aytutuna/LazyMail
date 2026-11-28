@@ -10,6 +10,21 @@ fn escape(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// The cut text, escaped, within `budget` bytes: `<` grows to four bytes, so the cut is made
+/// smaller until the escaped text fits.
+fn fit(text: &str, budget: usize) -> String {
+    let mut cut_to = budget;
+    loop {
+        let escaped = escape(&trim::cut(text, cut_to));
+        if escaped.len() <= budget || cut_to == 0 {
+            return escaped;
+        }
+        cut_to = cut_to.saturating_sub((escaped.len() - budget) / 3 + 1);
+    }
+}
+
+const TITLE_BYTES: usize = 300;
+
 fn render(n: usize, item: &Item, budget: usize) -> String {
     let body = match item.kind {
         ItemKind::Mail => trim::mail_body(&item.text),
@@ -18,8 +33,8 @@ fn render(n: usize, item: &Item, budget: usize) -> String {
     format!(
         "<item n=\"{n}\" kind=\"{}\">\n<title>{}</title>\n{}\n</item>",
         item.kind.as_str(),
-        escape(&item.title),
-        escape(&trim::cut(&body, budget))
+        fit(&item.title, TITLE_BYTES),
+        fit(&body, budget)
     )
 }
 
@@ -137,5 +152,44 @@ mod tests {
         assert_eq!(r.messages.len(), 3);
         assert_eq!(r.messages[2].role, Role::User);
         assert!(r.messages[2].text.contains("not json"));
+    }
+
+    #[test]
+    fn escaped_text_stays_within_the_budget() {
+        let t = Task {
+            name: "t".into(),
+            instructions: "i".into(),
+            items: vec![],
+            schema: None,
+            size_limit: 1000,
+            max_output_tokens: 10,
+        };
+        let long = Item {
+            title: "<".repeat(1000),
+            text: "<b>".repeat(2000),
+            ..mail("")
+        };
+        let r = build(&t, &[&long]);
+        let user = &r.messages[0].text;
+        let title = user
+            .split("<title>")
+            .nth(1)
+            .unwrap()
+            .split("</title>")
+            .next()
+            .unwrap();
+        assert!(title.len() <= TITLE_BYTES);
+        let body = user
+            .split(
+                "</title>
+",
+            )
+            .nth(1)
+            .unwrap()
+            .trim_end_matches(
+                "
+</item>",
+            );
+        assert!(body.len() <= 1000, "{}", body.len());
     }
 }
