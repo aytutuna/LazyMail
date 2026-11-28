@@ -10,9 +10,9 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use common::{open, Events, Time};
 use lazymail_accounts::Provider;
 use lazymail_core::{
-    AccountSetup, ConnectionSecurity, Core, CoreError, CoreEvent, FlagSet, MailAddress,
-    OutboxStatus, OutgoingMessage, ProviderKind, SearchRequest, ServerConfig, SettingsSetup,
-    SettingsState,
+    AccountSetup, AccountStatus, ConnectionSecurity, Core, CoreError, CoreEvent, FlagSet,
+    MailAddress, OutboxStatus, OutgoingMessage, ProviderKind, SearchRequest, ServerConfig,
+    SettingsSetup, SettingsState,
 };
 use lazymail_imap::{Connection, Credential, Server, Transport};
 use lazymail_store::Flags;
@@ -528,6 +528,42 @@ fn background_sync_follows_the_inbox_and_empties_the_outbox() {
             .iter()
             .any(|f| f.contains(&format!("Message-ID: {}\r\n", queued.message_id)))
     });
+    core.stop_sync();
+}
+
+#[test]
+#[ignore]
+fn a_new_app_password_reaches_the_sync_that_is_running() {
+    let s = servers();
+    let t = token();
+    let dir = TempDir::new().unwrap();
+    let core = open(dir.path(), "laptop", &Time::now());
+    let id = core.add_account(s.setup()).unwrap().account.id;
+
+    // The old password stops working: the sync starts with it and turns the account red.
+    assert!(core
+        .set_app_password(id.clone(), "not-the-password".into())
+        .is_err());
+    core.start_sync();
+    wait_for(|| matches!(core.accounts()[0].status, AccountStatus::NeedsSignIn { .. }));
+
+    core.set_app_password(id.clone(), "alice-pass".into())
+        .unwrap();
+    assert_eq!(core.accounts()[0].status, AccountStatus::SignedIn);
+    s.deliver(mail(&format!("Back {t}"), "after the new password"));
+    wait_for(|| {
+        !core
+            .search(
+                id.clone(),
+                SearchRequest {
+                    text: t.clone(),
+                    ..SearchRequest::default()
+                },
+            )
+            .unwrap()
+            .is_empty()
+    });
+    assert_eq!(core.accounts()[0].status, AccountStatus::SignedIn);
     core.stop_sync();
 }
 

@@ -137,6 +137,12 @@ impl Core {
         self.run(self.shared.set_password(&account_id, &password))
     }
 
+    /// The person signed in again to an account that needed it, outside the core (Microsoft
+    /// accounts: the token callback gives a fresh token now). Mail and the Outbox go on at once.
+    pub fn signed_in_again(&self, account_id: String) -> Result<(), CoreError> {
+        self.run(self.shared.signed_in_again(&account_id))
+    }
+
     // Syncing
 
     /// Starts keeping every account up to date in the background; progress and changes come

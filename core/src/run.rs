@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -202,4 +203,9 @@ async fn settings_loop(sh: Arc<Shared>, stop: Stop) {
         }
         pause(&stop, POLL).await;
     }
+    // The folder's connection belongs to this runtime, which goes with the thread.
+    if sh.lease_held.load(Ordering::Relaxed) {
+        let _ = sh.drop_lease().await;
+    }
+    *sh.replica.lock().await = None;
 }

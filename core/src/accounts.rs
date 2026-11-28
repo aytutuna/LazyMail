@@ -207,22 +207,28 @@ impl Shared {
             .unwrap()
             .set_secret("password", password.as_bytes())?;
         self.build_imap(&acc, false);
-        acc.signin.lock().unwrap().report_success(id);
-        let imap = acc
-            .imap()
-            .ok_or_else(|| invalid("this account has no mail server"))?;
-        let outcome = imap.connect().await;
-        match outcome {
-            Ok(c) => {
-                c.logout().await;
-                acc.save()?;
-                Ok(())
-            }
-            Err(e) => {
-                let _ = acc.save();
-                Err(e.into())
-            }
+        self.resume(&acc).await
+    }
+
+    /// The person signed in again outside the core: signs in once to see that it took, then lets
+    /// the account's mail and Outbox work go on at once instead of at the next hourly try.
+    pub(crate) async fn signed_in_again(self: &Arc<Self>, id: &str) -> Result<()> {
+        let acc = self.account(id)?;
+        self.resume(&acc).await
+    }
+
+    async fn resume(self: &Arc<Self>, acc: &Arc<AccountRt>) -> Result<()> {
+        acc.signin.lock().unwrap().report_success(&acc.id);
+        let checked = self.check_sign_in(acc).await;
+        let saved = acc.save();
+        checked?;
+        saved?;
+        // The running threads hold the old IMAP side and wait out their retry interval.
+        if self.stop_account(acc) {
+            self.start_account(acc);
         }
+        acc.wake.notify_one();
+        Ok(())
     }
 
     pub(crate) async fn remove_account(&self, id: &str) -> Result<()> {
@@ -235,13 +241,20 @@ impl Shared {
         self.finish_remove(acc)
     }
 
-    /// Ends the account's background work and deletes its store, files and secrets here.
-    fn finish_remove(&self, acc: Arc<AccountRt>) -> Result<()> {
+    /// Stops the account's thread and waits for it; false when it was not running.
+    fn stop_account(&self, acc: &AccountRt) -> bool {
         acc.stop.lock().unwrap().stop();
         let thread = acc.thread.lock().unwrap().take();
+        let running = thread.is_some();
         if let Some(t) = thread {
             let _ = t.join();
         }
+        running
+    }
+
+    /// Ends the account's background work and deletes its store, files and secrets here.
+    fn finish_remove(&self, acc: Arc<AccountRt>) -> Result<()> {
+        self.stop_account(&acc);
         let dir = acc.dir.clone();
         drop(acc);
         std::fs::remove_dir_all(&dir).map_err(|e| CoreError::Storage {
