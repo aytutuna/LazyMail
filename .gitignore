@@ -23,3 +23,8 @@ android/app/src/main/java/uniffi/
 # Web
 web/node_modules/
 web/dist/
+
+# Server
+server/node_modules/
+server/.dev.vars
+server/.wrangler/

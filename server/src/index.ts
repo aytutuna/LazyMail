@@ -1,0 +1,106 @@
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { APP, type AccountPort } from "./account";
+import { forward } from "./forward";
+import { Meter } from "./meter";
+import { nextMonthSeconds } from "./month";
+import { FREE_MICRO, costMicro } from "./prices";
+import { MAX_BODY, estimateInput, parse } from "./request";
+
+export { Meter };
+
+const headers = {
+  "Content-Type": "application/json",
+  "Cache-Control": "no-store",
+  "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+  "Referrer-Policy": "no-referrer",
+  "X-Content-Type-Options": "nosniff",
+  "Strict-Transport-Security": "max-age=31536000",
+};
+
+function fail(status: number, code: string, message: string, extra: Record<string, string> = {}): Response {
+  return new Response(JSON.stringify({ error: { code, message } }), { status, headers: { ...headers, ...extra } });
+}
+
+const meter = (env: Env, account: string) => (env.METER as DurableObjectNamespace<Meter>).get(env.METER.idFromName(account));
+
+export async function complete(request: Request, env: Env, now = Date.now()): Promise<Response> {
+  const accounts = env.ACCOUNT as unknown as AccountPort;
+  let paid: boolean;
+  let lapsed: boolean;
+  let account: string;
+  try {
+    const checked = await accounts.session(request.headers.get("Authorization"));
+    if (!checked || checked.app !== APP) return fail(401, "signed_out", "sign in to your Alazy account");
+    if (!(await accounts.alive(checked.account, checked.session))) return fail(401, "signed_out", "sign in to your Alazy account");
+    const until = (await accounts.entitlements(checked.account)).alazy ?? 0;
+    paid = until > now;
+    lapsed = until > 0 && !paid;
+    account = checked.account;
+  } catch {
+    return fail(503, "engine_down", "the account service is not reachable");
+  }
+
+  const length = Number(request.headers.get("Content-Length") ?? 0);
+  if (length > MAX_BODY) return fail(413, "too_large", "the request is too large");
+  const raw = await request.text();
+  if (new TextEncoder().encode(raw).length > MAX_BODY) return fail(413, "too_large", "the request is too large");
+  const parsed = parse(raw);
+  if (typeof parsed === "string") return fail(400, "bad_request", parsed);
+
+  const stub = meter(env, account);
+  const id = crypto.randomUUID();
+  const cap = paid ? null : FREE_MICRO;
+  const taken = await stub.reserve(id, now, costMicro(estimateInput(parsed), parsed.maxOutput), cap);
+  if (!taken.ok) {
+    if (taken.why === "rate") return fail(429, "rate_limited", "too many requests, try again in a minute", { "Retry-After": "60" });
+    // TODO: a paid plan has no fair-use limit yet.
+    return lapsed ? fail(403, "plan_required", "the Alazy plan has ended") : fail(402, "allowance_used", "the free allowance for this month is used up");
+  }
+
+  const answer = await forward(env.ANTHROPIC_API_KEY, parsed);
+  if (answer.kind === "answer" || answer.kind === "refused") {
+    const spent = await stub.settle(id, parsed.task, answer.input, answer.output);
+    if (answer.kind === "refused") return fail(422, "refused", answer.category);
+    return new Response(
+      JSON.stringify({
+        text: answer.text,
+        usage: { input_tokens: answer.input, output_tokens: answer.output },
+        allowance: paid
+          ? { remaining_microusd: null, resets_at: null }
+          : { remaining_microusd: Math.max(0, FREE_MICRO - spent), resets_at: nextMonthSeconds(now) },
+      }),
+      { headers },
+    );
+  }
+  await stub.release(id);
+  if (answer.kind === "bad_request") return fail(400, "bad_request", "the request was not accepted");
+  if (answer.kind === "rate_limited") return fail(429, "rate_limited", "too many requests, try again in a minute", { "Retry-After": "60" });
+  // Status only: the body of an upstream error may echo the request.
+  console.error(`upstream status ${answer.status}`);
+  return fail(502, "engine_down", "the engine is not available");
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const path = new URL(request.url).pathname;
+    if (path !== "/api/ai/complete") return fail(404, "not_found", "not found");
+    if (request.method !== "POST") return fail(405, "method_not_allowed", "use POST", { Allow: "POST" });
+    return complete(request, env);
+  },
+};
+
+// The account service registers this as the app's data: what it keeps about an account, and its erasure.
+export class AlazyData extends WorkerEntrypoint<Env> {
+  async export(account: string) {
+    return { app: APP, months: await meter(this.env, check(account)).export() };
+  }
+
+  async erase(account: string) {
+    await meter(this.env, check(account)).erase();
+  }
+}
+
+function check(account: unknown): string {
+  if (typeof account !== "string" || account.length === 0 || account.length > 64) throw new Error("bad account id");
+  return account;
+}

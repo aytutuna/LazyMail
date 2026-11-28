@@ -1,0 +1,30 @@
+# Secret (wrangler secret put): ANTHROPIC_API_KEY.
+# ACCOUNT is the shared Lazy account service, which runs in the relay Worker for now. Its entrypoint
+# name is a guess until the account side exposes session, alive and entitlements over RPC.
+
+name = "alazy-server"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+account_id = "9c6272920c31b05b8706ebf88975188b"
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "alazy.ai/api/*", zone_name = "alazy.ai" }]
+
+[observability]
+enabled = true
+
+[observability.logs]
+invocation_logs = false
+
+[[services]]
+binding = "ACCOUNT"
+service = "lazy-relay"
+entrypoint = "AccountRpc"
+
+[[durable_objects.bindings]]
+name = "METER"
+class_name = "Meter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Meter"]
