@@ -135,6 +135,9 @@ struct Saved {
     prev: Option<Vec<u8>>,
     adopted: Option<Vec<u8>>,
     own_rotation: Option<(String, Rotation)>,
+    /// A rival rotation was seen and is not settled yet.
+    #[serde(default)]
+    conflict: bool,
 }
 
 impl<F: Folder> Replica<F> {
@@ -207,6 +210,7 @@ impl<F: Folder> Replica<F> {
             prev: self.prev.as_ref().map(|k| k.to_secret().to_vec()),
             adopted: self.adopted.map(|s| s.to_vec()),
             own_rotation: self.own_rotation.clone(),
+            conflict: self.conflict,
         };
         serde_json::to_vec(&saved).expect("plain data serializes")
     }
@@ -239,6 +243,12 @@ impl<F: Folder> Replica<F> {
         self.prev = prev;
         self.adopted = adopted;
         self.own_rotation = s.own_rotation;
+        self.conflict = s.conflict;
+    }
+
+    /// Whether writing is stopped because of a rival rotation.
+    pub fn in_conflict(&self) -> bool {
+        self.conflict
     }
 
     pub fn key(&self) -> Option<&SettingsKey> {

@@ -61,6 +61,7 @@ impl Shared {
                     if let Some(saved) = saved {
                         r.restore(&saved);
                     }
+                    self.key_conflict.store(r.in_conflict(), Ordering::Relaxed);
                     r
                 }
                 None => Replica::new(folder, identity, self.clock.clone()),
