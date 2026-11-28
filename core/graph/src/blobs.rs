@@ -24,7 +24,7 @@ pub(crate) struct Item {
 /// folder is listed, read as one or deleted.
 const SETTINGS_ID_SUFFIX: &str = "@alazy.invalid>";
 
-fn is_settings_id(id: &Option<String>) -> bool {
+pub(crate) fn is_settings_id(id: &Option<String>) -> bool {
     id.as_deref()
         .is_some_and(|i| i.trim().ends_with(SETTINGS_ID_SUFFIX))
 }
