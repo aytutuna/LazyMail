@@ -11,6 +11,10 @@ use crate::error::{Error, Result};
 pub(crate) fn client() -> reqwest::Client {
     reqwest::Client::builder()
         .use_preconfigured_tls(lazymail_accounts::tls_config())
+        // A redirect would send the request, mail included, to an address nobody checked, and a
+        // proxy named in the environment would take a loopback request off the computer.
+        .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
         .connect_timeout(Duration::from_secs(10))
         // A stream may run long; what must not happen is silence.
         .read_timeout(Duration::from_secs(120))
@@ -24,10 +28,26 @@ pub struct Endpoint {
     base: String,
 }
 
+/// What may appear in an error: no user name, password, path or query, which can hold a key.
+fn shown(address: &str) -> String {
+    match Url::parse(address) {
+        Ok(url) => match (url.host_str(), url.port()) {
+            (Some(host), Some(port)) => format!("{}://{host}:{port}", url.scheme()),
+            (Some(host), None) => format!("{}://{host}", url.scheme()),
+            _ => "the address".to_string(),
+        },
+        Err(_) => "the address".to_string(),
+    }
+}
+
 fn parse(address: &str) -> Result<Url> {
-    let url = Url::parse(address).map_err(|_| Error::BadAddress(address.to_string()))?;
-    if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
-        return Err(Error::BadAddress(address.to_string()));
+    let url = Url::parse(address).map_err(|_| Error::BadAddress(shown(address)))?;
+    let plain = url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none();
+    if !matches!(url.scheme(), "http" | "https") || url.host().is_none() || !plain {
+        return Err(Error::BadAddress(shown(address)));
     }
     Ok(url)
 }
@@ -45,7 +65,7 @@ impl Endpoint {
     pub fn local(address: &str) -> Result<Endpoint> {
         let url = parse(address)?;
         if !is_loopback(&url) {
-            return Err(Error::NotLocal(address.to_string()));
+            return Err(Error::NotLocal(shown(address)));
         }
         Ok(Endpoint::from_url(url))
     }
@@ -54,7 +74,7 @@ impl Endpoint {
     pub fn cloud(address: &str, confirmed_plain_http: bool) -> Result<Endpoint> {
         let url = parse(address)?;
         if url.scheme() != "https" && !confirmed_plain_http {
-            return Err(Error::Insecure(address.to_string()));
+            return Err(Error::Insecure(shown(address)));
         }
         Ok(Endpoint::from_url(url))
     }
@@ -277,5 +297,38 @@ mod tests {
                 message: "bad field".into()
             }
         );
+    }
+
+    #[test]
+    fn a_key_in_the_address_is_refused_and_never_shown() {
+        for address in [
+            "https://user:sk-secret@example.com/v1",
+            "https://example.com/v1?key=sk-secret",
+        ] {
+            let err = Endpoint::cloud(address, false).unwrap_err();
+            assert!(matches!(err, Error::BadAddress(_)));
+            assert!(!err.to_string().contains("sk-secret"), "{err}");
+        }
+        let err = Endpoint::cloud("http://u:sk-secret@10.0.0.2/v1", false).unwrap_err();
+        assert!(!err.to_string().contains("sk-secret"));
+    }
+
+    #[tokio::test]
+    async fn a_redirect_is_an_error_and_is_not_followed() {
+        use wiremock::matchers::method;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let target = MockServer::start().await;
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(
+                ResponseTemplate::new(307).insert_header("location", target.uri().as_str()),
+            )
+            .mount(&server)
+            .await;
+        let err = send(client().post(server.uri()).body("MAILTEXT"))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::Api { status: 307, .. }), "{err:?}");
+        assert!(target.received_requests().await.unwrap().is_empty());
     }
 }
