@@ -388,7 +388,8 @@ async fn the_printed_code_recovers_without_another_device() {
     a.pull().await.unwrap();
     assert_eq!(a.devices().len(), 2);
 
-    let fresh = a.reissue_recovery().await.unwrap();
+    let keep: Vec<_> = a.devices().iter().map(|d| d.id).collect();
+    let fresh = a.reissue_recovery(&keep).await.unwrap();
     let mut c = Replica::new(folder.clone(), Identity::generate("third"), time.clock(0));
     assert!(c.recover(&code.to_string()).await.is_err());
     c.recover(&fresh.to_string()).await.unwrap();
@@ -670,7 +671,7 @@ async fn a_lost_recovery_code_stops_working_after_a_restart() {
     // A fresh run of the app has read nothing yet.
     let key = a.key().unwrap().clone();
     let mut again = Replica::with_key(folder.clone(), ida, time.clock(0), key);
-    let fresh = again.reissue_recovery().await.unwrap();
+    let fresh = again.reissue_recovery(&[again.id()]).await.unwrap();
     let mut c = Replica::new(folder.clone(), Identity::generate("c"), time.clock(0));
     assert!(c.recover(&lost.to_string()).await.is_err());
     c.recover(&fresh.to_string()).await.unwrap();
@@ -898,7 +899,7 @@ async fn a_copied_recovery_message_opens_only_the_old_key() {
         }
         found.unwrap()
     };
-    a.reissue_recovery().await.unwrap();
+    a.reissue_recovery(&[a.id()]).await.unwrap();
     // Someone who saved the message and the old code puts them back.
     folder.append(copy).await.unwrap();
     a.pull().await.unwrap();
@@ -912,4 +913,19 @@ async fn a_copied_recovery_message_opens_only_the_old_key() {
     a.set("secret", "x").await.unwrap();
     thief.pull().await.unwrap();
     assert_eq!(thief.get("secret"), None);
+}
+
+#[tokio::test]
+async fn a_new_recovery_code_refuses_a_list_that_is_out_of_date() {
+    let time = Time::new();
+    let folder = MemoryFolder::new();
+    let mut a = first(&folder, &time, "laptop").await;
+    let b = join(&mut a, &folder, &time, "phone", 0).await;
+    let shown = vec![a.id(), b.id()];
+    // Someone who found the printed code lets a device in after the list was shown.
+    let late = join(&mut a, &folder, &time, "tablet", 0).await;
+    let res = a.reissue_recovery(&shown).await;
+    assert!(matches!(res, Err(Error::DevicesChanged)), "{res:?}");
+    let all = vec![a.id(), b.id(), late.id()];
+    a.reissue_recovery(&all).await.unwrap();
 }

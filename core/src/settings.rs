@@ -258,8 +258,12 @@ impl Shared {
         self.key_conflict.store(false, Ordering::Relaxed);
     }
 
-    pub(crate) async fn reissue_recovery(&self) -> Result<String> {
-        self.with_replica(async |r| Ok(r.reissue_recovery().await?.to_string()))
+    pub(crate) async fn reissue_recovery(&self, keep: &[String]) -> Result<String> {
+        let keep = keep
+            .iter()
+            .map(|k| device_id(k))
+            .collect::<Result<Vec<_>>>()?;
+        self.with_replica(async |r| Ok(r.reissue_recovery(&keep).await?.to_string()))
             .await
     }
 

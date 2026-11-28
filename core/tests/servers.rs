@@ -755,7 +755,8 @@ fn mail_of_the_person_in_the_settings_folder_survives_key_changes() {
     a.set_setting("theme".into(), "dark".into()).unwrap();
     assert!(s.settings_folder_count() > 1);
 
-    a.reissue_recovery().unwrap();
+    let keep = a.devices().unwrap().into_iter().map(|d| d.id).collect();
+    a.reissue_recovery(keep).unwrap();
     let mine = |s: &Servers| {
         s.mailbox(async |c| {
             c.find_by_message_id(lazymail_imap::SETTINGS_FOLDER, "mine@example.test")

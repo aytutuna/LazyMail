@@ -752,7 +752,15 @@ fn devices(core: &Core, cmd: DevicesCmd) -> Result<(), Failure> {
         DevicesCmd::Approve { request, code } => core.approve_join(request, code)?,
         DevicesCmd::Deny { request } => core.deny_join(request)?,
         DevicesCmd::Recover { code } => core.recover(code)?,
-        DevicesCmd::NewRecoveryCode => println!("{}", core.reissue_recovery()?),
+        DevicesCmd::NewRecoveryCode => {
+            let keep = core
+                .devices()?
+                .into_iter()
+                .filter(|d| d.has_record)
+                .map(|d| d.id)
+                .collect();
+            println!("{}", core.reissue_recovery(keep)?)
+        }
         DevicesCmd::NewKey { yes } => {
             let w = core.new_key_warning()?;
             println!(

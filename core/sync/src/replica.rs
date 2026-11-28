@@ -906,13 +906,20 @@ impl<F: Folder> Replica<F> {
 
     /// Replaces the recovery code, for when the printed one is lost. The key changes too:
     /// the old code's message may have been copied, and it opens only the old key.
-    pub async fn reissue_recovery(&mut self) -> Result<RecoveryCode> {
+    ///
+    /// `keep` is the list of devices the person saw and agreed should keep access, as for
+    /// `remove_device`; if the folder holds a different set nothing is changed.
+    pub async fn reissue_recovery(&mut self, keep: &[DeviceId]) -> Result<RecoveryCode> {
         self.writable()?;
         self.pull().await?;
         let old = self.writable()?;
         self.own_record().await?;
-        let keep: Vec<DeviceRecord> = self.devices.values().cloned().collect();
-        self.rotate(old, keep).await
+        let have: BTreeSet<DeviceId> = self.devices.keys().copied().collect();
+        if have != keep.iter().copied().collect() {
+            return Err(Error::DevicesChanged);
+        }
+        let records: Vec<DeviceRecord> = self.devices.values().cloned().collect();
+        self.rotate(old, records).await
     }
 
     /// Gets the key from the printed code. Needs no other device.

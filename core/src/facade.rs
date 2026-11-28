@@ -373,9 +373,11 @@ impl Core {
         self.run(self.shared.recover(&recovery_code))
     }
 
-    /// Makes a new recovery code, for when the printed one is lost.
-    pub fn reissue_recovery(&self) -> Result<String, CoreError> {
-        self.run(self.shared.reissue_recovery())
+    /// Makes a new recovery code and a new key, for when the printed code is lost. `keep` is
+    /// every device id the person saw and agreed should stay, as for `remove_device`; a device
+    /// without a record in the settings folder is not on that list and loses access.
+    pub fn reissue_recovery(&self, keep: Vec<String>) -> Result<String, CoreError> {
+        self.run(self.shared.reissue_recovery(&keep))
     }
 
     /// Ends a device and gives the others a new key; returns the new recovery code. `keep` is
