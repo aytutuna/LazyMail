@@ -450,14 +450,24 @@ impl Shared {
         replica: &Replica<AccountFolder>,
     ) -> Result<()> {
         let mut d = self.device.lock().unwrap();
+        let before = (
+            d.sync_account.take(),
+            d.settings_key.take(),
+            d.replica.take(),
+        );
         d.sync_account = Some(id.to_string());
         d.settings_key = replica
             .key()
             .map(|k| STANDARD.encode(k.to_secret().as_slice()));
         d.replica = Some(STANDARD.encode(replica.save()));
+        if let Err(e) = d.save(&self.dir, &self.wrapper) {
+            // What is in memory stays what is on disk.
+            (d.sync_account, d.settings_key, d.replica) = before;
+            return Err(e);
+        }
         self.needs_rejoin.store(false, Ordering::Relaxed);
         self.key_conflict.store(false, Ordering::Relaxed);
-        d.save(&self.dir, &self.wrapper)
+        Ok(())
     }
 
     /// Tells the sign-in state about a failure and passes on what the person should hear.

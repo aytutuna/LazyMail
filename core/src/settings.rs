@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use lazymail_accounts::MailAccess;
-use lazymail_sync::{DeviceId, Replica, MAIN_DEVICE};
+use lazymail_sync::{DeviceId, Folder, Replica, MAIN_DEVICE};
 use tokio::sync::MutexGuard;
 
 use crate::error::{invalid, CoreError, Result};
@@ -382,11 +382,17 @@ impl Shared {
         let old_gone = self.sync_account_id().is_none();
         let setup = match self.create_in(to).await {
             Ok((replica, code)) => {
-                if !old_gone {
-                    let _ = self.drop_lease().await;
-                }
+                // The lease goes with the slot held, so the settings loop cannot take it again
+                // in the old folder before the switch.
                 let mut slot = self.replica.lock().await;
+                if !old_gone {
+                    if let Some(old) = slot.as_mut() {
+                        let _ = old.drop_lease().await;
+                    }
+                    self.lease_dropped();
+                }
                 if let Err(e) = self.switch_sync_account(to, &replica) {
+                    self.discard_first_key(to).await;
                     return SettingsSetup::Failed {
                         detail: e.to_string(),
                     };
@@ -487,10 +493,26 @@ impl Shared {
 
     pub(crate) async fn drop_lease(&self) -> Result<()> {
         self.with_replica(async |r| r.drop_lease().await).await?;
+        self.lease_dropped();
+        Ok(())
+    }
+
+    fn lease_dropped(&self) {
         if self.lease_held.swap(false, Ordering::Relaxed) {
             self.events.emit(CoreEvent::LeaseChanged { held: false });
         }
-        Ok(())
+    }
+
+    /// Takes back what `create_in` wrote when the switch to that account did not happen, so the
+    /// folder is not left holding a key that no device has.
+    async fn discard_first_key(&self, id: &str) {
+        let Ok(acc) = self.account(id) else { return };
+        let Ok(folder) = self.folder_for(&acc) else {
+            return;
+        };
+        for blob in folder.list().await.unwrap_or_default() {
+            let _ = folder.delete(&blob).await;
+        }
     }
 
     pub(crate) async fn lease_holder(&self) -> Result<Option<String>> {
