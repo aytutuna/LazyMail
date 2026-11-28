@@ -37,14 +37,30 @@ impl Connection {
     }
 
     /// Every settings message of the folder, oldest first. Anything else the person put there is
-    /// not listed.
+    /// not listed. The ids are read here rather than searched for, since Gmail and Exchange
+    /// match header searches on whole words only.
     pub async fn list_blobs(&mut self, folder: &str) -> Result<Vec<BlobRef>> {
         let validity = self.open_blobs(folder).await?;
-        let uids = self
-            .uid_search(&format!("HEADER Message-ID {}", quote(SETTINGS_ID_SUFFIX)?))
+        let all = self.uid_search("ALL").await?;
+        if all.is_empty() {
+            return Ok(Vec::new());
+        }
+        let reply = self
+            .exec("UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
             .await?;
-        Ok(uids
+        let mut got = reply.fetched_for(&all);
+        Ok(all
             .into_iter()
+            .filter(|uid| {
+                got.remove(uid)
+                    .and_then(|f| f.header)
+                    .and_then(|h| {
+                        MessageParser::default()
+                            .parse(&h)
+                            .map(|m| m.message_id().is_some_and(is_settings_id))
+                    })
+                    .unwrap_or(false)
+            })
             .map(|uid| BlobRef { validity, uid })
             .collect())
     }

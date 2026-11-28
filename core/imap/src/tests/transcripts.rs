@@ -261,21 +261,51 @@ async fn gmail_does_not_expunge_in_a_trash_that_was_made_again() {
 }
 
 // Only messages with a settings Message-ID are listed, so mail the person put in the folder
-// or under the label is neither read as settings nor counted.
+// or under the label is neither read as settings nor counted. The ids are read, not searched,
+// since Gmail and Exchange match header searches on whole words.
 #[tokio::test]
-async fn listing_the_settings_folder_asks_for_the_settings_message_id() {
+async fn listing_the_settings_folder_keeps_only_settings_message_ids() {
+    let id_lines = |uid: u32, id: &str| {
+        let (n, lit) = literal(&format!("Message-ID: {id}\n\n"));
+        format!(
+            "S: * {uid} FETCH (UID {uid} BODY[HEADER.FIELDS (MESSAGE-ID)] {{{n}}}\n{lit}\nS: )\n"
+        )
+    };
     let script = format!(
-        "{}{}C: <tag> UID SEARCH HEADER Message-ID \"@alazy.invalid\"\n\
-         S: * SEARCH 3 8\n\
+        "{}{}C: <tag> UID SEARCH ALL\n\
+         S: * SEARCH 3 5 8 9\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
+         {}{}{}{}\
          S: <tag> OK Success\n",
         login(GMAIL_CAPS),
         select("Alazy", 7, 4, 9, 10),
+        id_lines(3, "<ab@alazy.invalid>"),
+        id_lines(5, "<mine@example.com>"),
+        id_lines(8, "<cd@alazy.invalid>"),
+        id_lines(9, "<x@alazy.invalid.example.com>"),
     );
     let replay = serve(&script);
     let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
     let got = conn.list_blobs("Alazy").await.unwrap();
     let uids: Vec<u32> = got.iter().map(|b| b.uid).collect();
     assert_eq!(uids, [3, 8]);
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+#[tokio::test]
+async fn listing_an_empty_settings_folder_fetches_nothing() {
+    let script = format!(
+        "{}{}C: <tag> UID SEARCH ALL\n\
+         S: * SEARCH\n\
+         S: <tag> OK Success\n",
+        login(GMAIL_CAPS),
+        select("Alazy", 7, 1, 1, 10),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    assert!(conn.list_blobs("Alazy").await.unwrap().is_empty());
     drop(conn);
     replay.finish().unwrap();
 }

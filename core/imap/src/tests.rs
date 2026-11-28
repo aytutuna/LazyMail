@@ -1154,9 +1154,15 @@ async fn blob_folder_keeps_binary_messages_in_order() {
         .await
         .unwrap();
     assert_eq!(conn.list_blobs(&folder).await.unwrap(), [refs[0], refs[2]]);
+    let id = format!("<lookalike-{folder}@alazy.invalid.example.test>");
+    let raw = format!("Subject: mine\r\nMessage-ID: {id}\r\n\r\nhello\r\n");
+    conn.append_blob(&folder, raw.as_bytes(), &id)
+        .await
+        .unwrap();
+    assert_eq!(conn.list_blobs(&folder).await.unwrap(), [refs[0], refs[2]]);
     conn.delete_blob(&folder, mine).await.unwrap();
     conn.select(&folder).await.unwrap();
-    assert_eq!(conn.uid_search("ALL").await.unwrap().len(), 3);
+    assert_eq!(conn.uid_search("ALL").await.unwrap().len(), 4);
 }
 
 #[tokio::test]
