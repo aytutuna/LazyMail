@@ -1170,3 +1170,24 @@ async fn the_settings_folder_is_not_mail() {
     let wanted = folders::refresh(&mut conn, &store).await.unwrap();
     assert!(wanted.iter().all(|f| f.name != crate::SETTINGS_FOLDER));
 }
+
+// A server that never ends its greeting line is not read without limit.
+#[tokio::test]
+async fn the_certificate_probe_gives_up_on_an_endless_line() {
+    use tokio::io::AsyncWriteExt;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.unwrap();
+        let junk = [b'a'; 1024];
+        for _ in 0..64 {
+            if s.write_all(&junk).await.is_err() {
+                break;
+            }
+        }
+    });
+    let err = crate::probe_tls("127.0.0.1", port, Transport::StartTls, &trust_anything())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, Error::Protocol(_)), "{err:?}");
+}
