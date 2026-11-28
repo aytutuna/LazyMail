@@ -792,7 +792,10 @@ fn a_sync_account_that_cannot_take_over_leaves_the_old_key_alone() {
     let dir_c = TempDir::new().unwrap();
     let c = open(dir_c.path(), "desktop", &time);
     let first = c.add_account(bob_of(&s)).unwrap();
-    assert!(matches!(first.settings, Some(SettingsSetup::Created { .. })));
+    assert!(matches!(
+        first.settings,
+        Some(SettingsSetup::Created { .. })
+    ));
 
     let dir = TempDir::new().unwrap();
     let a = open(dir.path(), "laptop", &time);
@@ -831,5 +834,8 @@ fn a_device_with_a_working_key_cannot_start_a_new_one() {
     assert!(core.start_new_key().is_err());
     assert_eq!(s.settings_folder_count(), before);
     assert_eq!(core.settings_state(), SettingsState::Ready);
-    assert_eq!(core.setting("theme".into()).unwrap().as_deref(), Some("dark"));
+    assert_eq!(
+        core.setting("theme".into()).unwrap().as_deref(),
+        Some("dark")
+    );
 }

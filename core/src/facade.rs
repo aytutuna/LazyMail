@@ -381,7 +381,8 @@ impl Core {
     }
 
     /// Ends a device and gives the others a new key; returns the new recovery code. `keep` is
-    /// every device id the person saw and agreed should stay.
+    /// every device id the person saw and agreed should stay. Only devices with a record in the
+    /// settings folder can be on it, so one without a record loses access with the removed one.
     pub fn remove_device(&self, device_id: String, keep: Vec<String>) -> Result<String, CoreError> {
         self.run(self.shared.remove_device(&device_id, &keep))
     }
