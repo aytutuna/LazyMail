@@ -146,7 +146,7 @@ jobs:
       - name: Write the project
         run: xcodegen generate --spec apple/project.yml
       - name: Test the AI crate's memory probe
-        run: cargo test -p lazymail-ai --no-default-features memory::
+        run: cargo test -p lazymail-ai --no-default-features -- "memory"
       - name: Test on the Mac
         run: |
           set -o pipefail
