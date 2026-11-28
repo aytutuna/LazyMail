@@ -234,8 +234,12 @@ enum DevicesCmd {
     Recover {
         code: String,
     },
-    /// Make a new recovery code
-    NewRecoveryCode,
+    /// Make a new recovery code; devices not listed afterwards stop syncing
+    NewRecoveryCode {
+        /// Go ahead after reading which devices stay
+        #[arg(long)]
+        yes: bool,
+    },
     /// With neither another device nor the code: start a new key, discarding what the folder holds
     NewKey {
         /// Go ahead after reading what it costs
@@ -245,6 +249,9 @@ enum DevicesCmd {
     /// End a device; the others keep working with a new key
     Remove {
         device: String,
+        /// Go ahead after reading which devices stay
+        #[arg(long)]
+        yes: bool,
     },
     /// Start a new key for exactly these devices
     KeepOnly {
@@ -695,6 +702,18 @@ fn outbox(core: &Core, account: String, action: Option<OutboxCmd>) -> Result<(),
     Ok(())
 }
 
+/// Shows the devices a new key will be wrapped for; true when `yes` says to go on.
+fn confirm_keep(stay: &[lazymail_core::DeviceInfo], yes: bool) -> bool {
+    println!("these devices keep syncing:");
+    for d in stay {
+        println!("{}  {}", d.id, d.name);
+    }
+    if !yes {
+        println!("run again with --yes to go ahead");
+    }
+    yes
+}
+
 fn devices(core: &Core, cmd: DevicesCmd) -> Result<(), Failure> {
     match cmd {
         DevicesCmd::List => {
@@ -752,13 +771,16 @@ fn devices(core: &Core, cmd: DevicesCmd) -> Result<(), Failure> {
         DevicesCmd::Approve { request, code } => core.approve_join(request, code)?,
         DevicesCmd::Deny { request } => core.deny_join(request)?,
         DevicesCmd::Recover { code } => core.recover(code)?,
-        DevicesCmd::NewRecoveryCode => {
-            let keep = core
+        DevicesCmd::NewRecoveryCode { yes } => {
+            let stay: Vec<_> = core
                 .devices()?
                 .into_iter()
                 .filter(|d| d.has_record)
-                .map(|d| d.id)
                 .collect();
+            if !confirm_keep(&stay, yes) {
+                return Ok(());
+            }
+            let keep = stay.into_iter().map(|d| d.id).collect();
             println!("{}", core.reissue_recovery(keep)?)
         }
         DevicesCmd::NewKey { yes } => {
@@ -774,13 +796,16 @@ fn devices(core: &Core, cmd: DevicesCmd) -> Result<(), Failure> {
                 println!("run again with --yes to go ahead");
             }
         }
-        DevicesCmd::Remove { device } => {
-            let keep = core
+        DevicesCmd::Remove { device, yes } => {
+            let stay: Vec<_> = core
                 .devices()?
                 .into_iter()
                 .filter(|d| d.id != device && d.has_record)
-                .map(|d| d.id)
                 .collect();
+            if !confirm_keep(&stay, yes) {
+                return Ok(());
+            }
+            let keep = stay.into_iter().map(|d| d.id).collect();
             println!("new recovery code: {}", core.remove_device(device, keep)?);
         }
         DevicesCmd::KeepOnly { devices } => {
