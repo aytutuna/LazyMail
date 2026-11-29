@@ -57,6 +57,58 @@ impl<T: TokenSource> Graph<T> {
         Ok(())
     }
 
+    /// Makes a mail folder at the top of the mailbox and returns its row.
+    pub async fn create_folder(&self, store: &Store, name: &str) -> Result<i64> {
+        #[derive(Deserialize)]
+        struct Made {
+            id: String,
+        }
+        let url = self.url(&["me", "mailFolders"], &[]);
+        let body = json!({ "displayName": name });
+        let made: Made = self
+            .send(|c| c.post(url.clone()).json(&body))
+            .await?
+            .json()
+            .await
+            .map_err(|e| Error::BadResponse(e.to_string()))?;
+        Ok(store.upsert_remote_folder(&made.id, name, None)?.id)
+    }
+
+    /// Adds or removes one Outlook category, keeping the others the message has.
+    pub async fn set_category(
+        &self,
+        store: &Store,
+        message_id: i64,
+        category: &str,
+        on: bool,
+    ) -> Result<()> {
+        #[derive(Deserialize)]
+        struct Current {
+            #[serde(default)]
+            categories: Vec<String>,
+        }
+        let (_, graph_id) = message(store, message_id)?;
+        let url = self.url(
+            &["me", "messages", &graph_id],
+            &[("$select", "categories")],
+        );
+        let current: Current = self.get_json(url).await?;
+        let mut categories = current.categories;
+        categories.retain(|c| c != category);
+        if on {
+            categories.push(category.to_string());
+        }
+        let url = self.url(&["me", "messages", &graph_id], &[]);
+        let body = json!({ "categories": categories });
+        self.send(|c| c.patch(url.clone()).json(&body)).await?;
+        if on {
+            store.add_label(message_id, category)?;
+        } else {
+            store.remove_label(message_id, category)?;
+        }
+        Ok(())
+    }
+
     /// Moves the message to Deleted Items; one already there is deleted for good.
     pub async fn trash(&self, store: &Store, message_id: i64) -> Result<()> {
         let (m, graph_id) = message(store, message_id)?;
