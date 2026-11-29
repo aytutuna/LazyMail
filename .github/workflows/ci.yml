@@ -48,7 +48,7 @@ jobs:
           path: ${{ runner.temp }}/ai-models
           key: ai-test-model-1
       - name: Install Dovecot
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dovecot-core dovecot-imapd
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dovecot-core dovecot-imapd dovecot-sieve dovecot-managesieved
       - name: Test against the servers
         run: |
           testdata/servers/start.sh > "$RUNNER_TEMP/servers.env"

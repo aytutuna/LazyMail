@@ -1215,3 +1215,82 @@ async fn the_certificate_probe_gives_up_on_an_endless_line() {
         .unwrap_err();
     assert!(matches!(err, Error::Protocol(_)), "{err:?}");
 }
+
+#[tokio::test]
+#[ignore]
+async fn labels_are_keywords_on_the_server() {
+    servers!(env);
+    let dir = TempDir::new().unwrap();
+    let store = new_store(&dir);
+    let mut conn = env.open().await;
+    let name = unique("lab");
+    create(&mut conn, &name).await;
+    let appended = conn
+        .append_message(
+            &name,
+            &plain("lab", "lab1@example.com", "Tue, 03 Jan 2023 10:00:00 +0000"),
+            Flags::default(),
+        )
+        .await
+        .unwrap()
+        .expect("APPENDUID");
+    sync_named(&mut conn, &store, &name, &Policy::default()).await;
+    let msg = rows(&store, &folder_of(&store, &name)).remove(0);
+
+    conn.add_label(&store, msg.id, "Bills 2026").await.unwrap();
+    assert_eq!(
+        store.lock().unwrap().labels(msg.id).unwrap(),
+        ["Bills 2026"]
+    );
+    let mut check = env.open().await;
+    check.select(&name).await.unwrap();
+    assert_eq!(
+        check.uid_search("KEYWORD Bills_2026").await.unwrap(),
+        [appended.uid]
+    );
+
+    conn.remove_label(&store, msg.id, "Bills 2026")
+        .await
+        .unwrap();
+    let mut again = env.open().await;
+    again.select(&name).await.unwrap();
+    assert!(again
+        .uid_search("KEYWORD Bills_2026")
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(store.lock().unwrap().labels(msg.id).unwrap().is_empty());
+}
+
+#[tokio::test]
+#[ignore]
+async fn a_message_is_deleted_by_its_message_id() {
+    servers!(env);
+    let mut conn = env.open().await;
+    let name = unique("del");
+    create(&mut conn, &name).await;
+    for id in ["keep@example.com", "drop@example.com"] {
+        let raw = plain("d", id, "Tue, 03 Jan 2023 10:00:00 +0000");
+        conn.append_message(&name, &raw, Flags::default())
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        conn.delete_by_message_id(&name, "<drop@example.com>")
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(conn
+        .find_by_message_id(&name, "drop@example.com")
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        conn.find_by_message_id(&name, "keep@example.com")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}

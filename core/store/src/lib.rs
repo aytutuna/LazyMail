@@ -8,6 +8,7 @@ mod logs;
 mod messages;
 mod organize;
 mod outbox;
+mod rules;
 mod schema;
 mod search;
 mod secrets;

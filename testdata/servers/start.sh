@@ -16,6 +16,7 @@ imaps_port=${LAZYMAIL_IMAPS_PORT:-$((base + 1))}
 smtp_port=${LAZYMAIL_SMTP_PORT:-$((base + 2))}
 smtps_port=${LAZYMAIL_SMTPS_PORT:-$((base + 3))}
 smtp_plain_port=${LAZYMAIL_SMTP_PLAIN_PORT:-$((base + 4))}
+sieve_port=${LAZYMAIL_SIEVE_PORT:-$((base + 5))}
 
 root=${DOVECOT_ROOT:-}
 if [ -z "$root" ] && [ -x "$HOME/tools/dovecot/usr/sbin/dovecot" ]; then
@@ -35,7 +36,7 @@ esac
 
 "$here/stop.sh" >/dev/null 2>&1 || true
 rm -rf "$state"
-mkdir -p "$state/run" "$state/mail" "$state/smtp"
+mkdir -p "$state/run" "$state/mail" "$state/smtp" "$state/sieve"
 
 # CA:TRUE, as in the certificate Proton Bridge makes for itself.
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost \
@@ -47,7 +48,7 @@ sed \
   -e "s|@STATE@|$state|g" -e "s|@LIBEXEC@|$libexec|g" -e "s|@HERE@|$here|g" \
   -e "s|@USER@|$(id -un)|g" -e "s|@GROUP@|$(id -gn)|g" \
   -e "s|@UID@|$(id -u)|g" -e "s|@GID@|$(id -g)|g" \
-  -e "s|@IMAP_PORT@|$imap_port|g" -e "s|@IMAPS_PORT@|$imaps_port|g" \
+  -e "s|@IMAP_PORT@|$imap_port|g" -e "s|@IMAPS_PORT@|$imaps_port|g" -e "s|@SIEVE_PORT@|$sieve_port|g" \
   "$here/dovecot.conf.in" > "$state/dovecot.conf"
 
 # An unpacked package still looks for /usr/bin/doveconf and /usr/lib/dovecot/modules
@@ -66,6 +67,11 @@ if [ ! -x /usr/bin/doveconf ]; then
   ln -sfn "$libexec" /tmp/lm
   perl -0777 -pe 's|/usr/bin/doveconf|/tmp/lb/doveconf\x00|g; s|/usr/lib/dovecot/modules|/tmp/lm/modules\x00\x00\x00\x00\x00\x00\x00\x00\x00|g' \
     "$libexec/libdovecot.so.0" > "$state/lib/libdovecot.so.0"
+  # doveconf and the config service look for managesieve's settings under the same fixed paths.
+  # A name such as "sieve" points into the tail of one of these strings, so the new paths keep the
+  # old length and tail and are padded in front with slashes. The tree is patched in place, once.
+  perl -0777 -i -pe 's|/usr/lib/dovecot/modules/settings|//////////tmp/lm/modules/settings|g; s|/usr/lib/dovecot/modules/login|//////////tmp/lm/modules/login|g; s|/usr/lib/dovecot/managesieve|//////////tmp/lm/managesieve|g' \
+    "$root/usr/bin/doveconf" "$libexec/config" "$libexec/managesieve-login" "$libexec/modules/settings/libmanagesieve_login_settings.so"
   export LD_LIBRARY_PATH=$state/lib:$LD_LIBRARY_PATH
 fi
 
@@ -84,6 +90,7 @@ wait_port() {
 }
 wait_port "$imap_port"
 wait_port "$imaps_port"
+wait_port "$sieve_port"
 wait_port "$smtp_port"
 wait_port "$smtps_port"
 wait_port "$smtp_plain_port"
@@ -91,6 +98,9 @@ wait_port "$smtp_plain_port"
 cat <<ENV | tee "$state/env"
 export LAZYMAIL_TEST_IMAP=127.0.0.1:$imap_port
 export LAZYMAIL_TEST_IMAPS=127.0.0.1:$imaps_port
+export LAZYMAIL_TEST_SIEVE=127.0.0.1:$sieve_port
+export LAZYMAIL_TEST_LDA="$libexec/dovecot-lda -c $state/dovecot.conf"
+export LAZYMAIL_TEST_LDA_LIBS="$LD_LIBRARY_PATH"
 export LAZYMAIL_TEST_SMTP=127.0.0.1:$smtp_port
 export LAZYMAIL_TEST_SMTPS=127.0.0.1:$smtps_port
 export LAZYMAIL_TEST_SMTP_PLAIN=127.0.0.1:$smtp_plain_port

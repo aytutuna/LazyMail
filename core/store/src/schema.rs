@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::{Error, Result};
 
-const MIGRATIONS: &[&str] = &[V1, V2, V3, V4];
+const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5];
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     let current: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -227,4 +227,23 @@ CREATE TABLE organize_kv(
     key TEXT PRIMARY KEY,
     value BLOB NOT NULL
 ) WITHOUT ROWID;
+";
+
+// Where the rules runner has got to in new mail, and the daily newsletter digests.
+const V5: &str = "
+CREATE TABLE rules_state(
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    watermark INTEGER NOT NULL
+);
+-- A message row that is deleted last frees its number for the next message, so the mark never stays
+-- above the newest row.
+CREATE TRIGGER rules_watermark_clamp AFTER DELETE ON messages BEGIN
+    UPDATE rules_state SET watermark = min(watermark, coalesce((SELECT max(id) FROM messages), 0));
+END;
+CREATE TABLE digests(
+    id INTEGER PRIMARY KEY,
+    day TEXT NOT NULL UNIQUE,
+    created INTEGER NOT NULL,
+    payload BLOB NOT NULL
+);
 ";

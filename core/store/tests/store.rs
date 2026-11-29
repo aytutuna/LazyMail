@@ -1521,3 +1521,52 @@ fn sender_groups_and_organizer_queue() {
     store.organize_put("k", b"v").unwrap();
     assert_eq!(store.organize_get("k").unwrap().unwrap(), b"v");
 }
+
+#[test]
+fn rules_progress_new_mail_and_digests() {
+    let dir = TempDir::new().unwrap();
+    let (store, ..) = open(&dir);
+    let inbox = store.upsert_folder("INBOX", Some("inbox")).unwrap();
+    let other = store.upsert_folder("Other", None).unwrap();
+    assert_eq!(store.rules_watermark().unwrap(), None);
+    assert_eq!(store.last_message_row().unwrap(), 0);
+
+    let a = store.insert_message(&msg(inbox.id, "a", "x", 100)).unwrap();
+    let b = store.insert_message(&msg(inbox.id, "b", "x", 200)).unwrap();
+    let c = store.insert_message(&msg(other.id, "c", "x", 300)).unwrap();
+    let d = store.insert_message(&msg(inbox.id, "d", "x", 400)).unwrap();
+    assert_eq!(store.last_message_row().unwrap(), d);
+    assert_eq!(store.messages_after(a, inbox.id, 10).unwrap(), vec![b, d]);
+    assert_eq!(store.messages_after(0, inbox.id, 2).unwrap(), vec![a, b]);
+    store.set_rules_watermark(b).unwrap();
+    store.set_rules_watermark(d).unwrap();
+    assert_eq!(store.rules_watermark().unwrap(), Some(d));
+
+    // Deleting the newest message frees its row number for the next one, so the mark steps back.
+    store.delete_message(d).unwrap();
+    assert_eq!(store.rules_watermark().unwrap(), Some(c));
+    let reused = store.insert_message(&msg(inbox.id, "e", "x", 500)).unwrap();
+    assert_eq!(reused, d);
+    assert_eq!(store.messages_after(c, inbox.id, 10).unwrap(), vec![reused]);
+    store.set_rules_watermark(reused).unwrap();
+
+    assert_eq!(
+        store.messages_from("ANN@example.com", inbox.id).unwrap(),
+        vec![d, b, a]
+    );
+    assert!(store
+        .messages_from("nobody@example.com", inbox.id)
+        .unwrap()
+        .is_empty());
+    assert_eq!(store.messages_between(200, 400).unwrap(), vec![b, c]);
+
+    store.put_digest("2026-11-28", b"one", 10).unwrap();
+    store.put_digest("2026-11-29", b"two", 20).unwrap();
+    store.put_digest("2026-11-28", b"again", 30).unwrap();
+    assert_eq!(store.digest("2026-11-28").unwrap().unwrap(), b"again");
+    assert_eq!(store.digest("2026-01-01").unwrap(), None);
+    assert_eq!(
+        store.digest_days(10).unwrap(),
+        vec!["2026-11-29", "2026-11-28"]
+    );
+}

@@ -1,0 +1,213 @@
+mod common;
+
+use common::{Mailbox, NOW};
+use lazymail_rules::{Action, Conditions, Error, Rule, RuleSet, RunOn, Verdict};
+
+fn rule(c: Conditions) -> Rule {
+    Rule::new("r", c, vec![Action::Flag])
+}
+
+#[test]
+fn conditions_all_have_to_hold_and_a_list_needs_one_entry() {
+    let mb = Mailbox::new();
+    let id = mb.add_with(
+        mb.inbox,
+        "Ann Shop <ann@shop.example>",
+        "Your Order shipped",
+        "Parcel is on its way",
+        NOW,
+        "",
+    );
+    let m = mb.message(id);
+    let v = |c: Conditions| rule(c).verdict(&m, "acct");
+    let from = |s: &str| Conditions {
+        from: vec![s.into()],
+        ..Conditions::default()
+    };
+
+    assert_eq!(v(from("SHOP.EXAMPLE")), Verdict::Yes);
+    assert_eq!(v(from("ann shop")), Verdict::Yes);
+    assert_eq!(v(from("bob")), Verdict::No);
+    assert_eq!(
+        v(Conditions {
+            from: vec!["bob".into(), "ann@".into()],
+            ..Conditions::default()
+        }),
+        Verdict::Yes
+    );
+    assert_eq!(
+        v(Conditions {
+            to: vec!["me@example.test".into()],
+            ..Conditions::default()
+        }),
+        Verdict::Yes
+    );
+    assert_eq!(
+        v(Conditions {
+            subject: vec!["order".into()],
+            words: vec!["parcel".into()],
+            ..Conditions::default()
+        }),
+        Verdict::Yes
+    );
+    // One failing condition is enough.
+    assert_eq!(
+        v(Conditions {
+            subject: vec!["order".into()],
+            words: vec!["invoice".into()],
+            ..Conditions::default()
+        }),
+        Verdict::No
+    );
+    assert_eq!(
+        v(Conditions {
+            attachment: Some(true),
+            ..from("ann")
+        }),
+        Verdict::No
+    );
+    assert_eq!(
+        v(Conditions {
+            attachment: Some(false),
+            ..from("ann")
+        }),
+        Verdict::Yes
+    );
+    assert_eq!(
+        v(Conditions {
+            account: Some("other".into()),
+            ..from("ann")
+        }),
+        Verdict::No
+    );
+    assert_eq!(
+        v(Conditions {
+            account: Some("acct".into()),
+            ..from("ann")
+        }),
+        Verdict::Yes
+    );
+}
+
+#[test]
+fn words_are_read_from_html_when_there_is_no_text() {
+    let mb = Mailbox::new();
+    let id = mb.add(mb.inbox, "a@example.com", "Hi", "", NOW);
+    mb.store
+        .lock()
+        .unwrap()
+        .set_bodies(id, None, Some("<p>Your <b>invoice</b> is ready</p>"))
+        .unwrap();
+    let m = mb.message(id);
+    let words = |w: &str| {
+        rule(Conditions {
+            words: vec![w.into()],
+            ..Conditions::default()
+        })
+        .verdict(&m, "acct")
+    };
+    assert_eq!(words("invoice"), Verdict::Yes);
+    assert_eq!(words("<b>"), Verdict::No);
+}
+
+#[test]
+fn a_rule_has_to_say_something_and_do_something() {
+    let ok = rule(Conditions {
+        from: vec!["a".into()],
+        ..Conditions::default()
+    });
+    assert!(ok.validate().is_ok());
+
+    let mut r = ok.clone();
+    r.conditions = Conditions {
+        account: Some("acct".into()),
+        ..Conditions::default()
+    };
+    assert!(matches!(r.validate(), Err(Error::Invalid(_))));
+
+    let mut r = ok.clone();
+    r.actions.clear();
+    assert!(r.validate().is_err());
+
+    let mut r = ok.clone();
+    r.name = " ".into();
+    assert!(r.validate().is_err());
+
+    let mut r = ok.clone();
+    r.conditions.from = vec!["a\r\nBcc: x".into()];
+    assert!(r.validate().is_err());
+
+    for bad in [
+        "nobody",
+        "a@b",
+        "a b@c.d",
+        "a@b.c, d@e.f",
+        "<a@b.c>",
+        "a@b.c\r\nBcc: d@e.f",
+    ] {
+        let mut r = ok.clone();
+        r.actions = vec![Action::ForwardDraft { to: bad.into() }];
+        assert!(r.validate().is_err(), "{bad}");
+    }
+    let mut r = ok.clone();
+    r.actions = vec![Action::ForwardDraft {
+        to: "books@example.org".into(),
+    }];
+    assert!(r.validate().is_ok());
+}
+
+#[test]
+fn the_rule_set_round_trips_through_the_synced_setting() {
+    let mut set = RuleSet::default();
+    let mut a = rule(Conditions {
+        from: vec!["shop".into()],
+        ..Conditions::default()
+    });
+    a.actions = vec![
+        Action::Label {
+            name: "Bills".into(),
+        },
+        Action::Move {
+            folder: "Receipts".into(),
+        },
+        Action::Notify,
+    ];
+    let b = rule(Conditions {
+        words: vec!["invoice".into()],
+        attachment: Some(true),
+        ..Conditions::default()
+    });
+    set.save(a.clone()).unwrap();
+    set.save(b.clone()).unwrap();
+    let back = RuleSet::parse(&set.to_json()).unwrap();
+    assert_eq!(back, set);
+    assert_eq!(back.rules().len(), 2);
+
+    // Saving with the same id replaces; the order stays.
+    let mut changed = a.clone();
+    changed.enabled = false;
+    set.save(changed).unwrap();
+    assert_eq!(set.rules().len(), 2);
+    assert!(!set.get(&a.id).unwrap().enabled);
+    assert_eq!(set.rules()[0].id, a.id);
+
+    set.mark_on_server(&[a.id.clone()]);
+    assert_eq!(set.get(&a.id).unwrap().on, RunOn::Server);
+    set.mark_on_computer(&[a.id.clone()]);
+    assert_eq!(set.get(&a.id).unwrap().on, RunOn::Computer);
+    assert!(set.remove(&b.id));
+    assert!(!set.remove(&b.id));
+}
+
+#[test]
+fn rules_from_a_newer_version_or_with_nonsense_are_refused() {
+    assert!(RuleSet::parse(r#"{"version":2,"rules":[]}"#).is_err());
+    assert!(RuleSet::parse("not json").is_err());
+    let empty = r#"{"version":1,"rules":[{"id":"a1","name":"x","enabled":true,
+        "conditions":{},"actions":[{"do":"flag"}]}]}"#;
+    assert!(RuleSet::parse(empty).is_err());
+    assert!(RuleSet::parse(r#"{"version":1,"rules":[]}"#)
+        .unwrap()
+        .rules()
+        .is_empty());
+}
