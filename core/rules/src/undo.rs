@@ -98,7 +98,7 @@ pub async fn revert<O: MailOps>(
                     Reverted::Skipped("the message was moved since")
                 }
                 Some(m) => {
-                    ops.move_to(m.id, e.from_folder, now).await?;
+                    ops.move_back(m.id, e.from_folder).await?;
                     Reverted::Restored
                 }
             }
@@ -127,7 +127,7 @@ pub async fn revert<O: MailOps>(
                 }
                 Some(_) if !from_exists => Reverted::Skipped("the folder it came from is gone"),
                 Some(m) => {
-                    ops.move_to(m.id, e.from_folder, now).await?;
+                    ops.move_back(m.id, e.from_folder).await?;
                     Reverted::Restored
                 }
             }

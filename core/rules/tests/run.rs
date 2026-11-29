@@ -598,6 +598,8 @@ async fn an_imap_move_by_a_rule_is_in_the_rules_undo_list_and_goes_back() {
     assert!(results.iter().any(|r| matches!(r, Reverted::Skipped(_))));
     assert_eq!(mb.message(id).folder_id, mb.inbox);
     assert_eq!(mb.message(other).folder_id, mb.archive);
+    // Undoing leaves nothing in the list to undo again.
+    assert!(mb.store.lock().unwrap().undo_entries(NOW).unwrap().is_empty());
 }
 
 #[tokio::test]

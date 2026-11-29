@@ -48,6 +48,8 @@ pub enum DraftFate {
 pub trait MailOps {
     async fn set_flags(&mut self, message_id: i64, flags: Flags) -> Result<()>;
     async fn move_to(&mut self, message_id: i64, folder_id: i64, now: i64) -> Result<()>;
+    /// A move that undoes one, leaving no entry: Undo does not make Undo entries.
+    async fn move_back(&mut self, message_id: i64, folder_id: i64) -> Result<()>;
     /// A label is a Gmail label, an IMAP keyword or an Outlook category, as the account has them.
     async fn set_label(&mut self, message_id: i64, label: &str, on: bool) -> Result<()>;
     /// Saves the finished message in the account's Drafts without sending it. A message with
@@ -116,6 +118,13 @@ impl MailOps for ImapOps<'_> {
             .lock()
             .unwrap()
             .push_undo(UNDO_IMAP_MOVE, &payload, now)?;
+        Ok(())
+    }
+
+    async fn move_back(&mut self, message_id: i64, folder_id: i64) -> Result<()> {
+        self.conn
+            .move_unrecorded(self.store, message_id, folder_id)
+            .await?;
         Ok(())
     }
 
@@ -263,6 +272,13 @@ impl<T: TokenSource> MailOps for GraphOps<'_, T> {
         let payload = serde_json::to_vec(&undo)?;
         self.store.push_undo(UNDO_GRAPH_MOVE, &payload, now)?;
         Ok(())
+    }
+
+    async fn move_back(&mut self, message_id: i64, folder_id: i64) -> Result<()> {
+        Ok(self
+            .graph
+            .move_message(self.store, message_id, folder_id)
+            .await?)
     }
 
     async fn set_label(&mut self, message_id: i64, label: &str, on: bool) -> Result<()> {

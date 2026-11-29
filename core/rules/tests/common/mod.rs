@@ -185,6 +185,17 @@ impl MailOps for FakeOps {
         Ok(())
     }
 
+    async fn move_back(&mut self, message_id: i64, folder_id: i64) -> Result<()> {
+        let call = format!("move back {message_id} {folder_id}");
+        self.check(&call)?;
+        self.calls.push(call);
+        self.store
+            .lock()
+            .unwrap()
+            .move_message(message_id, folder_id, None)?;
+        Ok(())
+    }
+
     async fn set_label(&mut self, message_id: i64, label: &str, on: bool) -> Result<()> {
         let call = format!("label {message_id} {label} {on}");
         self.check(&call)?;
