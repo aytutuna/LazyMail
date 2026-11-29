@@ -132,6 +132,19 @@ impl Connection {
         to_folder: i64,
         now: i64,
     ) -> Result<Option<Placed>> {
+        let (moved, undo) = self.move_unrecorded(store, message_id, to_folder).await?;
+        let payload = serde_json::to_vec(&undo).expect("plain data serializes");
+        store.lock().unwrap().push_undo("imap-move", &payload, now)?;
+        Ok(moved)
+    }
+
+    /// The move of `move_message` without the undo entry, for callers that keep their own.
+    pub async fn move_unrecorded(
+        &mut self,
+        store: &Mutex<Store>,
+        message_id: i64,
+        to_folder: i64,
+    ) -> Result<(Option<Placed>, MoveUndo)> {
         let at = locate(store, message_id)?;
         let to = store
             .lock()
@@ -154,10 +167,12 @@ impl Connection {
                 uid,
             })
         });
-        let s = store.lock().unwrap();
         // Without a UID the row waits in the new folder and takes the UID the next sync of that
         // folder finds under the same Message-ID.
-        s.move_message(message_id, to_folder, moved.map(|m| m.uid))?;
+        store
+            .lock()
+            .unwrap()
+            .move_message(message_id, to_folder, moved.map(|m| m.uid))?;
         let undo = MoveUndo {
             message_id,
             rfc_message_id: at.rfc_message_id,
@@ -168,9 +183,69 @@ impl Connection {
             to_uidvalidity: moved.map(|m| m.uidvalidity),
             to_uid: moved.map(|m| m.uid),
         };
-        let payload = serde_json::to_vec(&undo).expect("plain data serializes");
-        s.push_undo("imap-move", &payload, now)?;
-        Ok(moved)
+        Ok((moved, undo))
+    }
+
+    /// Sets or clears a keyword (a custom IMAP flag) on a stored message.
+    pub async fn set_keyword(
+        &mut self,
+        store: &Mutex<Store>,
+        message_id: i64,
+        keyword: &str,
+        on: bool,
+    ) -> Result<()> {
+        if keyword.is_empty()
+            || !keyword
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_$.".contains(c))
+        {
+            return Err(Error::Protocol(format!("{keyword:?} is not a keyword")));
+        }
+        let at = locate(store, message_id)?;
+        self.ensure(&at.folder).await?;
+        let sign = if on { '+' } else { '-' };
+        self.exec(&format!("UID STORE {} {sign}FLAGS.SILENT ({keyword})", at.uid))
+            .await?;
+        Ok(())
+    }
+
+    /// Adds and removes Gmail labels of a message with X-GM-LABELS, then in the store. System
+    /// labels such as \Inbox are sent as they are.
+    pub async fn set_gmail_labels(
+        &mut self,
+        store: &Mutex<Store>,
+        message_id: i64,
+        add: &[String],
+        remove: &[String],
+    ) -> Result<()> {
+        let at = locate(store, message_id)?;
+        self.ensure(&at.folder).await?;
+        for (sign, labels) in [('+', add), ('-', remove)] {
+            if labels.is_empty() {
+                continue;
+            }
+            let list = labels
+                .iter()
+                .map(|l| gmail_label(l))
+                .collect::<Result<Vec<_>>>()?
+                .join(" ");
+            self.exec(&format!(
+                "UID STORE {} {sign}X-GM-LABELS.SILENT ({list})",
+                at.uid
+            ))
+            .await?;
+        }
+        let s = store.lock().unwrap();
+        s.atomic(|s| {
+            for l in remove {
+                s.remove_label(message_id, l)?;
+            }
+            for l in add {
+                s.add_label(message_id, l)?;
+            }
+            Ok(())
+        })?;
+        Ok(())
     }
 
     /// Deletes a message for good, on the server and in the store.
@@ -267,5 +342,16 @@ impl Connection {
             .unwrap()
             .put_attachment_data(attachment_id, &data)?;
         Ok(data)
+    }
+}
+
+fn gmail_label(label: &str) -> Result<String> {
+    let system = label.strip_prefix('\\').is_some_and(|rest| {
+        !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric())
+    });
+    if system {
+        Ok(label.to_string())
+    } else {
+        quote(&utf7::encode(label))
     }
 }

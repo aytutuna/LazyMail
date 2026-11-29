@@ -1103,3 +1103,76 @@ async fn gmails_download_limit_before_the_idle_go_ahead_is_not_a_plain_disconnec
     assert!(matches!(err, Error::DownloadLimit), "{err:?}");
     drop(replay);
 }
+
+#[tokio::test]
+async fn gmail_labels_are_added_and_removed_in_one_message_row() {
+    let script = old_server(
+        "C: <tag> UID STORE 38 +X-GM-LABELS.SILENT (\"Receipts\" \"Caf&AOk-\")\n\
+         S: <tag> OK STORE completed.\n\
+         C: <tag> UID STORE 38 -X-GM-LABELS.SILENT (\\Inbox)\n\
+         S: <tag> OK STORE completed.\n",
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Other, false).await.unwrap();
+    let (_dir, store) = store();
+    let (id, _) = with_message(&store, 38);
+    store.lock().unwrap().set_labels(id, &["\\Inbox".into()]).unwrap();
+    conn.set_gmail_labels(
+        &store,
+        id,
+        &["Receipts".into(), "Café".into()],
+        &["\\Inbox".into()],
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        store.lock().unwrap().labels(id).unwrap(),
+        vec!["Café".to_string(), "Receipts".to_string()]
+    );
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+#[tokio::test]
+async fn keywords_are_set_and_cleared_and_bad_ones_refused() {
+    let script = old_server(
+        "C: <tag> UID STORE 38 +FLAGS.SILENT (Alazy-Receipts)\n\
+         S: <tag> OK STORE completed.\n\
+         C: <tag> UID STORE 38 -FLAGS.SILENT (Alazy-Receipts)\n\
+         S: <tag> OK STORE completed.\n",
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Other, false).await.unwrap();
+    let (_dir, store) = store();
+    let (id, _) = with_message(&store, 38);
+    conn.set_keyword(&store, id, "Alazy-Receipts", true).await.unwrap();
+    conn.set_keyword(&store, id, "Alazy-Receipts", false).await.unwrap();
+    assert!(conn.set_keyword(&store, id, "has space", true).await.is_err());
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+#[tokio::test]
+async fn an_unrecorded_move_leaves_the_undo_log_alone() {
+    let script = old_server(
+        "C: <tag> UID SEARCH DELETED\n\
+         S: * SEARCH\n\
+         S: <tag> OK SEARCH completed.\n\
+         C: <tag> UID COPY 38 \"Archive\"\n\
+         S: <tag> OK COPY completed.\n\
+         C: <tag> UID STORE 38 +FLAGS.SILENT (\\Deleted)\n\
+         S: <tag> OK STORE completed.\n\
+         C: <tag> EXPUNGE\n\
+         S: * 3 EXPUNGE\n\
+         S: <tag> OK EXPUNGE completed.\n",
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Other, false).await.unwrap();
+    let (_dir, store) = store();
+    let (id, archive) = with_message(&store, 38);
+    let (_, undo) = conn.move_unrecorded(&store, id, archive).await.unwrap();
+    assert_eq!((undo.from_uid, undo.to_folder), (38, archive));
+    assert!(store.lock().unwrap().undo_entries(0).unwrap().is_empty());
+    drop(conn);
+    replay.finish().unwrap();
+}
