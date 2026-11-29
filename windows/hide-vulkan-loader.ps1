@@ -8,9 +8,9 @@ public static extern System.IntPtr LoadLibraryW(string name);
 '@
 
 $dirs = @((Join-Path $env:SystemRoot 'System32'), (Join-Path $env:SystemRoot 'SysWOW64')) + ($env:PATH -split ';' | Where-Object { $_ -and (Test-Path $_) })
-$found = @($dirs | Select-Object -Unique | ForEach-Object { Get-ChildItem $_ -Filter vulkan-1.dll -ErrorAction SilentlyContinue })
+$found = @($dirs | ForEach-Object { Get-ChildItem $_ -Filter vulkan-1.dll -ErrorAction SilentlyContinue })
 if (Test-Path 'C:\VulkanSDK') { $found += Get-ChildItem 'C:\VulkanSDK' -Filter vulkan-1.dll -Recurse -ErrorAction SilentlyContinue }
-foreach ($file in $found) {
+foreach ($file in ($found | Sort-Object FullName -Unique)) {
     try {
         Rename-Item $file.FullName "$($file.Name).off"
     } catch {

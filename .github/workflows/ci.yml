@@ -103,10 +103,7 @@ jobs:
       - name: Find the ggml libraries
         shell: pwsh
         run: |
-          $dll = Get-ChildItem "$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\build" -Recurse -Filter ggml-vulkan.dll |
-            Where-Object { $_.Directory.Name -eq 'backends' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-          if (-not $dll) { throw 'no ggml-vulkan.dll was built' }
-          "GGML_DIR=$($dll.Directory.Parent.FullName)\" >> $env:GITHUB_ENV
+          "GGML_DIR=$(./windows/find-ggml.ps1 -Root "$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\build")\" >> $env:GITHUB_ENV
       - name: Publish x64
         run: dotnet publish windows/LazyMail.App -c Release -r win-x64 -p:Platform=x64 -p:CoreDir=${{ env.CARGO_TARGET_DIR }}\x86_64-pc-windows-msvc\release\ -p:GgmlDir=$env:GGML_DIR -o "$env:RUNNER_TEMP/publish-x64"
       - name: Check that only the Vulkan backend imports the Vulkan loader
@@ -155,11 +152,16 @@ jobs:
           path: ${{ runner.temp }}/ai-models
           key: ai-test-model-1
       - name: Test with Vulkan
-        run: cargo test -p lazymail-ai --features vulkan
+        # The test program finds llama.dll and ggml.dll through PATH; cargo does not put them beside it.
+        run: |
+          cargo test -p lazymail-ai --features vulkan --no-run
+          $bin = Join-Path (./windows/find-ggml.ps1 -Root "$env:CARGO_TARGET_DIR\debug\build") 'bin'
+          $bin >> $env:GITHUB_PATH
+          $env:PATH = "$bin;$env:PATH"
+          cargo test -p lazymail-ai --features vulkan
       - name: Build the core with Vulkan
         run: cargo build -p lazymail-core --release --features vulkan
       - name: Test without a Vulkan loader
-        shell: powershell
         run: |
           ./windows/hide-vulkan-loader.ps1
           $env:LAZYMAIL_NO_VULKAN_LOADER = '1'
