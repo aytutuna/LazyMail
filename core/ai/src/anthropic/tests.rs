@@ -89,18 +89,73 @@ async fn haiku_5_5_request_has_the_documented_shape_and_no_sampling() {
     }
 }
 
-#[tokio::test]
-async fn models_that_reject_disabled_thinking_do_not_get_it() {
+async fn body_for(model: &str, schema: Option<Value>) -> Value {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .respond_with(text_reply("ok", "end_turn"))
         .mount(&server)
         .await;
-    engine(&server, "claude-opus-5-5")
-        .complete(&request(None), None)
+    engine(&server, model)
+        .complete(&request(schema), None)
         .await
         .unwrap();
-    assert!(sent(&server).await.get("thinking").is_none());
+    sent(&server).await
+}
+
+#[tokio::test]
+async fn thinking_is_set_per_model() {
+    for model in [
+        "claude-haiku-5-5",
+        "claude-haiku-5-5-20261001",
+        "claude-opus-5",
+        "claude-sonnet-5",
+        "claude-sonnet-5-20261001",
+    ] {
+        let body = body_for(model, None).await;
+        assert_eq!(body["thinking"], json!({"type": "disabled"}), "{model}");
+        assert!(body.get("output_config").is_none(), "{model}");
+    }
+    let body = body_for("claude-sonnet-5-5", None).await;
+    assert_eq!(body["thinking"], json!({"type": "between_tools"}));
+    assert!(body.get("output_config").is_none());
+}
+
+#[tokio::test]
+async fn models_that_keep_thinking_on_get_low_effort_instead() {
+    for model in [
+        "claude-opus-5-5",
+        "claude-opus-5-5-20261001",
+        "claude-fable-5",
+        "claude-fable-5-1",
+    ] {
+        let body = body_for(model, None).await;
+        assert!(body.get("thinking").is_none(), "{model}");
+        assert_eq!(body["output_config"], json!({"effort": "low"}), "{model}");
+    }
+}
+
+#[tokio::test]
+async fn effort_and_schema_share_one_output_config() {
+    let schema = json!({"type": "object"});
+    let body = body_for("claude-opus-5-5", Some(schema.clone())).await;
+    assert_eq!(body["output_config"]["effort"], "low");
+    assert_eq!(body["output_config"]["format"]["schema"], schema);
+    let body = body_for("claude-haiku-5-5", Some(schema)).await;
+    assert!(body["output_config"].get("effort").is_none());
+}
+
+#[tokio::test]
+async fn older_and_unknown_models_get_no_thinking_field() {
+    for model in [
+        "claude-haiku-4-5",
+        "claude-haiku-4-5-20251001",
+        "claude-future-9",
+        "claude-opus-5-6",
+    ] {
+        let body = body_for(model, None).await;
+        assert!(body.get("thinking").is_none(), "{model}");
+        assert!(body.get("output_config").is_none(), "{model}");
+    }
 }
 
 #[tokio::test]

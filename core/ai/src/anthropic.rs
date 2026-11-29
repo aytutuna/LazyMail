@@ -34,6 +34,36 @@ impl Anthropic {
     }
 }
 
+/// How a model is told to keep its thinking from spending the output limit on sorting and
+/// extraction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Thinking {
+    /// `thinking: {type: "disabled"}`, valid at effort high or below; no effort is sent.
+    Disabled,
+    /// Disabled is a 400 on these.
+    BetweenTools,
+    /// Thinking cannot be turned off, so the effort goes down instead.
+    LowEffort,
+    /// Older or unknown models: nothing is sent.
+    Untouched,
+}
+
+/// Matches the id exactly, or with a date suffix such as `-20261001`, so that `claude-opus-5` is
+/// not `claude-opus-5-5`.
+fn thinking_for(model: &str) -> Thinking {
+    let base = match model.rsplit_once('-') {
+        Some((head, tail)) if tail.len() == 8 && tail.bytes().all(|b| b.is_ascii_digit()) => head,
+        _ => model,
+    };
+    match base {
+        "claude-haiku-5-5" | "claude-opus-5" | "claude-sonnet-5" => Thinking::Disabled,
+        "claude-sonnet-5-5" => Thinking::BetweenTools,
+        "claude-opus-5-5" => Thinking::LowEffort,
+        b if b.starts_with("claude-fable-5") => Thinking::LowEffort,
+        _ => Thinking::Untouched,
+    }
+}
+
 /// The body of a Messages request, shared with nothing else: Alazy's server builds its own.
 pub(crate) fn messages_body(model: &str, request: &Request, stream: bool) -> Value {
     let messages: Vec<Value> = request
@@ -53,13 +83,18 @@ pub(crate) fn messages_body(model: &str, request: &Request, stream: bool) -> Val
         "system": request.system,
         "messages": messages,
     });
-    // Thinking is on by default on Haiku 5.5 and spends the output limit. Off is accepted at the
-    // default effort. Other models differ (Opus 5.5 rejects it), so they are left alone.
-    if model.starts_with("claude-haiku-5") {
-        body["thinking"] = json!({"type": "disabled"});
+    let mut output_config = json!({});
+    match thinking_for(model) {
+        Thinking::Disabled => body["thinking"] = json!({"type": "disabled"}),
+        Thinking::BetweenTools => body["thinking"] = json!({"type": "between_tools"}),
+        Thinking::LowEffort => output_config["effort"] = json!("low"),
+        Thinking::Untouched => {}
     }
     if let Some(schema) = &request.schema {
-        body["output_config"] = json!({"format": {"type": "json_schema", "schema": schema}});
+        output_config["format"] = json!({"type": "json_schema", "schema": schema});
+    }
+    if output_config.as_object().is_some_and(|o| !o.is_empty()) {
+        body["output_config"] = output_config;
     }
     if stream {
         body["stream"] = json!(true);
