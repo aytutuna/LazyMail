@@ -1,0 +1,273 @@
+//! Email HTML made safe to show or to edit: scripts, forms, embedded objects and every other tag
+//! outside the allowlist go, links keep only web, mail and phone addresses, and nothing that
+//! would load from the network is left in the markup. Images that would have loaded are counted.
+
+mod css;
+
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+
+use ammonia::{Builder, Url};
+
+use crate::types::LinkInfo;
+
+/// Images that arrive with the email, by content id in lower case, as data: URLs.
+pub(crate) type Cids = HashMap<String, String>;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Mode {
+    /// A whole email: its style blocks, classes and ids stay.
+    Email,
+    /// Something pasted into an editor, or quoted in a reply: the part may only style itself.
+    Fragment,
+}
+
+pub(crate) struct Cleaned {
+    pub html: String,
+    pub remote_images: u32,
+    pub links: Vec<LinkInfo>,
+}
+
+pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
+    let remote = Arc::new(AtomicU32::new(0));
+    let mut body = Builder::default();
+    body.url_schemes(["http", "https", "mailto", "tel", "cid", "data"].into())
+        .add_tags(["font", "big", "tfoot"])
+        .add_clean_content_tags(["title"])
+        .add_generic_attributes(["style", "dir"])
+        .add_tag_attributes("img", ["border", "srcset"])
+        .add_tag_attributes("font", ["color", "face", "size"])
+        .add_tag_attributes(
+            "table",
+            [
+                "background",
+                "bgcolor",
+                "border",
+                "cellpadding",
+                "cellspacing",
+                "width",
+                "height",
+            ],
+        )
+        .add_tag_attributes("tr", ["background", "bgcolor", "valign"])
+        .add_tag_attributes(
+            "td",
+            [
+                "background",
+                "bgcolor",
+                "valign",
+                "width",
+                "height",
+                "nowrap",
+            ],
+        )
+        .add_tag_attributes(
+            "th",
+            [
+                "background",
+                "bgcolor",
+                "valign",
+                "width",
+                "height",
+                "nowrap",
+            ],
+        );
+    if mode == Mode::Email {
+        body.add_generic_attributes(["class", "id"]);
+    }
+    let counter = remote.clone();
+    body.attribute_filter(move |tag, attr, value| match (tag, attr) {
+        ("img", "src") => image(value, &cids, &counter),
+        ("img", "srcset") => {
+            counter.fetch_add(1, Ordering::Relaxed);
+            None
+        }
+        (_, "background") => {
+            if !value.trim().is_empty() {
+                counter.fetch_add(1, Ordering::Relaxed);
+            }
+            None
+        }
+        ("a", "href") => link(value),
+        (_, "style") => {
+            let (style, n) = css::declarations(value);
+            counter.fetch_add(n, Ordering::Relaxed);
+            (!style.trim().is_empty()).then_some(Cow::Owned(style))
+        }
+        _ => Some(Cow::Borrowed(value)),
+    });
+    let mut html_out = String::new();
+    if mode == Mode::Email && html.to_ascii_lowercase().contains("<style") {
+        for sheet in style_blocks(html) {
+            let (sheet, n) = css::sheet(&sheet);
+            remote.fetch_add(n, Ordering::Relaxed);
+            html_out.push_str("<style>");
+            html_out.push_str(&sheet);
+            html_out.push_str("</style>");
+        }
+    }
+    html_out.push_str(&body.clean(html).to_string());
+    Cleaned {
+        links: links(&html_out),
+        html: html_out,
+        remote_images: remote.load(Ordering::Relaxed),
+    }
+}
+
+/// The text of every style element, found by a pass that keeps nothing else. The sanitizer
+/// itself, not a scan of the input, decides what is a style element and what is only text that
+/// looks like one.
+fn style_blocks(html: &str) -> Vec<String> {
+    let mut only_styles = Builder::empty();
+    only_styles
+        .rm_clean_content_tags(["style"])
+        .add_tags(["style"]);
+    let kept = only_styles.clean(html).to_string();
+    let mut out = Vec::new();
+    let mut rest = kept.as_str();
+    while let Some(i) = rest.find("<style>") {
+        rest = &rest[i + "<style>".len()..];
+        let end = rest.find("</style>").unwrap_or(rest.len());
+        out.push(rest[..end].to_string());
+        rest = &rest[(end + "</style>".len()).min(rest.len())..];
+    }
+    out
+}
+
+fn image<'a>(src: &'a str, cids: &Cids, remote: &AtomicU32) -> Option<Cow<'a, str>> {
+    let src = src.trim();
+    let lower = src.to_ascii_lowercase();
+    if let Some(id) = lower.strip_prefix("cid:") {
+        return cids.get(&cid_key(id)).map(|d| Cow::Owned(d.clone()));
+    }
+    if lower.starts_with("data:image/") {
+        return Some(Cow::Owned(src.to_string()));
+    }
+    if lower.starts_with("http:") || lower.starts_with("https:") || lower.starts_with("//") {
+        remote.fetch_add(1, Ordering::Relaxed);
+    }
+    None
+}
+
+/// Only web, mail and phone links stay; `data:`, `cid:`, `file:`, `javascript:` and relative
+/// addresses have no place in a link.
+fn link(href: &str) -> Option<Cow<'_, str>> {
+    let url = Url::parse(href).ok()?;
+    matches!(url.scheme(), "http" | "https" | "mailto" | "tel").then_some(Cow::Borrowed(href))
+}
+
+/// The content ids the HTML points at with `cid:` addresses, as `cid_key` writes them.
+pub(crate) fn cid_references(html: &str) -> HashSet<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut out = HashSet::new();
+    let mut rest = lower.as_str();
+    while let Some(i) = rest.find("cid:") {
+        rest = &rest[i + 4..];
+        let end = rest
+            .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ')' | '>' | '<' | ','))
+            .unwrap_or(rest.len());
+        out.insert(cid_key(&rest[..end]));
+    }
+    out
+}
+
+/// The key of a content id: percent escapes undone, lower case.
+pub(crate) fn cid_key(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = |c: u8| (c as char).to_digit(16);
+        match (
+            b[i],
+            b.get(i + 1).and_then(|c| hex(*c)),
+            b.get(i + 2).and_then(|c| hex(*c)),
+        ) {
+            (b'%', Some(h), Some(l)) => {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+            }
+            (c, _, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).to_lowercase()
+}
+
+/// The links of cleaned markup. The sanitizer writes every attribute value in double quotes,
+/// so reading it back needs no more than quotes and tags.
+fn links(html: &str) -> Vec<LinkInfo> {
+    let mut out: Vec<LinkInfo> = Vec::new();
+    let mut open: Option<(String, String)> = None;
+    let mut rest = html;
+    while let Some(i) = rest.find('<') {
+        if let Some((_, text)) = &mut open {
+            text.push_str(&unescape(&rest[..i]));
+        }
+        rest = &rest[i + 1..];
+        let (closing, tag_end) = (rest.starts_with('/'), tag_end(rest));
+        let tag = rest[..tag_end].trim_start_matches('/');
+        let name_end = tag
+            .find(|c: char| c.is_whitespace() || c == '/')
+            .unwrap_or(tag.len());
+        let name = &tag[..name_end];
+        if closing {
+            if name == "a" {
+                if let Some((url, text)) = open.take() {
+                    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    if !out.iter().any(|l| l.url == url && l.text == text) {
+                        out.push(LinkInfo { url, text });
+                    }
+                }
+            }
+        } else if name == "a" {
+            open = attribute(&tag[name_end..], "href").map(|h| (h, String::new()));
+        }
+        rest = &rest[(tag_end + 1).min(rest.len())..];
+        if !closing && name == "style" {
+            rest = &rest[rest.find("</style>").unwrap_or(rest.len())..];
+        }
+    }
+    out
+}
+
+/// Where the tag at the start of `s` ends: its `>` outside quoted values.
+fn tag_end(s: &str) -> usize {
+    let mut quoted = false;
+    for (i, c) in s.char_indices() {
+        match c {
+            '"' => quoted = !quoted,
+            '>' if !quoted => return i,
+            _ => {}
+        }
+    }
+    s.len()
+}
+
+fn attribute(attrs: &str, name: &str) -> Option<String> {
+    let mut rest = attrs;
+    while let Some(eq) = rest.find("=\"") {
+        let key = rest[..eq].rsplit(char::is_whitespace).next().unwrap_or("");
+        let value_end = rest[eq + 2..].find('"')? + eq + 2;
+        if key == name {
+            return Some(unescape(&rest[eq + 2..value_end]));
+        }
+        rest = &rest[value_end + 1..];
+    }
+    None
+}
+
+fn unescape(s: &str) -> String {
+    s.replace("&nbsp;", "\u{a0}")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&amp;", "&")
+}
+
+#[cfg(test)]
+mod tests;
