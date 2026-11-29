@@ -15,6 +15,17 @@ use crate::http::{self, Endpoint};
 
 pub const HOSTED_MODEL: &str = "claude-haiku-5-5";
 pub const HOSTED_ADDRESS: &str = "https://alazy.ai/api";
+/// The server's own limits; a request outside them is refused here, before it is sent.
+pub const HOSTED_MAX_OUTPUT_TOKENS: u32 = 8192;
+pub const HOSTED_MAX_TASK_NAME: usize = 32;
+
+/// Task names are a lowercase letter, then lowercase letters, digits and underscores.
+pub fn valid_task_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    name.len() <= HOSTED_MAX_TASK_NAME
+        && chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
 
 /// POST {address}/ai/complete with `Authorization: Bearer <account token>`.
 ///
@@ -40,9 +51,10 @@ pub struct HostedResponse {
 
 /// The body of every non-200 answer.
 ///
-/// Status and code pairs: 401 `signed_out`, 402 `allowance_used`, 403 `plan_required`, 422
-/// `refused` (Anthropic's safeguards declined; `message` carries the category), 429
-/// `rate_limited`, and any 5xx for an engine that is down.
+/// Status and code pairs: 400 `bad_request` (`message` is a fixed reason that never repeats the
+/// input), 401 `signed_out`, 402 `allowance_used`, 403 `plan_required`, 422 `refused`
+/// (Anthropic's safeguards declined; `message` carries the category), 422 `cut_off` (the answer
+/// hit `max_output_tokens`), 429 `rate_limited`, and any 5xx for an engine that is down.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HostedError {
     pub error: HostedErrorBody,
@@ -85,6 +97,10 @@ fn typed_error(status: u16, body: &str) -> Error {
         Some("plan_required") => Error::PlanRequired,
         Some("refused") => Error::Refused(parsed.map(|e| e.error.message).unwrap_or_default()),
         Some("rate_limited") => Error::RateLimited,
+        Some("cut_off") => Error::CutOff,
+        Some("bad_request") => {
+            Error::BadRequest(parsed.map(|e| e.error.message).unwrap_or_default())
+        }
         _ => match status {
             401 => Error::SignedOut,
             402 => Error::AllowanceUsed,
@@ -107,6 +123,16 @@ impl Engine for Hosted {
     /// The server answers whole; a sink gets the text in one piece.
     // TODO: stream hosted answers once the server's stream format is decided.
     async fn complete(&self, request: &Request, mut sink: Option<TextSink<'_>>) -> Result<Answer> {
+        if !valid_task_name(&request.task) {
+            return Err(Error::BadRequest(
+                "the task name is not a short lowercase name".into(),
+            ));
+        }
+        if request.max_output_tokens == 0 || request.max_output_tokens > HOSTED_MAX_OUTPUT_TOKENS {
+            return Err(Error::BadRequest(format!(
+                "max_output_tokens must be 1 to {HOSTED_MAX_OUTPUT_TOKENS}"
+            )));
+        }
         let body = HostedRequest {
             task: request.task.clone(),
             system: request.system.clone(),
@@ -251,6 +277,53 @@ mod tests {
             .await,
             Error::Refused("cyber".into())
         );
+    }
+
+    #[tokio::test]
+    async fn cut_off_and_bad_request_have_their_own_errors() {
+        assert_eq!(failing(422, err_body("cut_off")).await, Error::CutOff);
+        assert_eq!(
+            failing(
+                400,
+                json!({"error": {"code": "bad_request", "message": "why"}})
+            )
+            .await,
+            Error::BadRequest("why".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn requests_the_server_would_refuse_are_not_sent() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(200))
+            .expect(0)
+            .mount(&server)
+            .await;
+        let engine = hosted(&server).await;
+        for task in ["Sort", "1sort", "", "sort-it", &"a".repeat(33)] {
+            let mut r = request();
+            r.task = task.to_string();
+            assert!(
+                matches!(engine.complete(&r, None).await, Err(Error::BadRequest(_))),
+                "{task}"
+            );
+        }
+        for tokens in [0, 8193] {
+            let mut r = request();
+            r.max_output_tokens = tokens;
+            assert!(matches!(
+                engine.complete(&r, None).await,
+                Err(Error::BadRequest(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn task_names_at_the_limits() {
+        assert!(valid_task_name("a"));
+        assert!(valid_task_name(&format!("a{}", "_".repeat(31))));
+        assert!(!valid_task_name("é"));
     }
 
     #[tokio::test]

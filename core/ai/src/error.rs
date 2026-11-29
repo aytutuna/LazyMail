@@ -16,6 +16,8 @@ pub enum Error {
     BadKey,
     #[error("too many requests, try again later")]
     RateLimited,
+    #[error("the request is not one the engine accepts: {0}")]
+    BadRequest(String),
     #[error("the engine answered with status {status}: {message}")]
     Api { status: u16, message: String },
     #[error("the engine's answer could not be read: {0}")]
@@ -61,6 +63,7 @@ impl Error {
             Error::PlanRequired => "plan_required",
             Error::BadKey => "bad_key",
             Error::RateLimited => "rate_limited",
+            Error::BadRequest(_) => "bad_request",
             Error::Api { .. } => "api_error",
             Error::BadResponse(_) => "bad_response",
             Error::CutOff => "cut_off",
