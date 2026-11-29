@@ -82,8 +82,9 @@ pub struct Report {
 ///
 /// Only the lease holder on the main computer runs; the rest of the devices return at once.
 /// Each message is marked done before the next one starts, so a rule never runs twice on a
-/// message, even when a run stops half way. The lease is checked again every 20 messages. An action that fails is reported and not tried
-/// again. Rules on the server (`RunOn::Server`) are skipped: the server runs them.
+/// message, even when a run stops half way. The lease is checked again every 20 messages. An
+/// action that fails is reported and not tried again. Rules on the server (`RunOn::Server`) are
+/// skipped: the server runs them.
 pub async fn run_new_mail<O: MailOps, L: Lease>(
     cx: &Context<'_>,
     store: &Mutex<Store>,
@@ -120,9 +121,10 @@ pub async fn run_new_mail<O: MailOps, L: Lease>(
         .collect();
     if mine.is_empty() {
         // Nothing to run: the mark only moves on.
-        if let Some(last) = ids.iter().take(BATCH).last() {
+        let taken = &ids[..ids.len().min(BATCH)];
+        if let Some(last) = taken.last() {
             store.lock().unwrap().set_rules_watermark(*last)?;
-            report.processed = ids.len().min(BATCH);
+            report.processed = taken.len();
         }
         return Ok(report);
     }
