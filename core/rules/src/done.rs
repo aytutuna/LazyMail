@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::Result;
 
 /// Messages kept in the record; older ones fall into the floor.
-const KEEP: usize = 2000;
+const KEEP: usize = 300;
 
 /// The mail the rules have been through, kept in the synced settings so another computer that
 /// takes over does not run them again. A device's own marker counts rows of its own store; this

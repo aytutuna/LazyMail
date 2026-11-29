@@ -223,6 +223,62 @@ async fn a_lease_lost_half_way_stops_the_run_and_the_next_device_takes_the_rest(
     assert_eq!(ops.calls.len(), 25);
 }
 
+/// The synced settings as one device sees them, with a count of what was written.
+#[derive(Default)]
+struct Settings {
+    values: std::collections::HashMap<String, String>,
+    writes: usize,
+}
+
+impl Lease for Settings {
+    async fn held(&mut self) -> lazymail_rules::Result<bool> {
+        Ok(true)
+    }
+}
+
+impl Journal for Settings {
+    async fn read(&mut self, key: &str) -> lazymail_rules::Result<Option<String>> {
+        Ok(self.values.get(key).cloned())
+    }
+
+    async fn write(&mut self, key: &str, value: &str) -> lazymail_rules::Result<()> {
+        self.values.insert(key.to_string(), value.to_string());
+        self.writes += 1;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn the_synced_record_of_what_ran_stays_small_and_is_not_written_for_nothing() {
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new("r", from("shop@"), vec![Action::MarkRead])]);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    let mut settings = Settings::default();
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut settings)
+        .await
+        .unwrap();
+    for i in 0..1200 {
+        mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW + i);
+    }
+    let mut processed = 0;
+    while processed < 1200 {
+        let run = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut settings)
+            .await
+            .unwrap();
+        processed += run.processed;
+    }
+    let record = &settings.values["rules.done.me@example.test"];
+    assert!(record.len() < 40_000, "{} bytes", record.len());
+
+    let writes = settings.writes;
+    let run = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut settings)
+        .await
+        .unwrap();
+    assert_eq!(run.processed, 0);
+    assert_eq!(settings.writes, writes);
+}
+
 #[tokio::test]
 async fn a_failed_action_is_reported_and_not_tried_again() {
     let mb = Mailbox::new();
