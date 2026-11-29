@@ -1,5 +1,7 @@
 mod ai;
 mod engine_check;
+mod organize;
+mod rules;
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -117,6 +119,15 @@ enum Command {
     /// AI engines, models, account boundaries and the log
     #[command(subcommand)]
     Ai(ai::AiCmd),
+    /// Sort an account's Inbox into folders: look, plan, label, move, undo
+    Organize {
+        account: String,
+        #[command(subcommand)]
+        action: organize::OrganizeCmd,
+    },
+    /// Rules, rules on the server, unsubscribing, archiving and the digest
+    #[command(subcommand)]
+    Rules(rules::RulesCmd),
 }
 
 #[derive(Subcommand)]
@@ -337,6 +348,15 @@ impl EventListener for Printer {
             CoreEvent::UsesGraph { account_id } => {
                 eprintln!("  {account_id} now reads its mail through Graph")
             }
+            CoreEvent::OrganizeProgress {
+                phase, done, total, ..
+            } => eprintln!("  {phase:?}: {done}/{total}"),
+            CoreEvent::RuleNotice {
+                rule_name,
+                from,
+                subject,
+                ..
+            } => eprintln!("  {rule_name}: {from}: {subject}"),
             CoreEvent::AiSignedOut => eprintln!("  sign in to the Lazy account to use hosted AI"),
             CoreEvent::AiDownload {
                 file, done, total, ..
@@ -454,6 +474,8 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
         Command::Devices(c) => devices(&core, c),
         Command::Settings(c) => settings(&core, c),
         Command::Ai(c) => ai::ai(&core, c),
+        Command::Organize { account, action } => organize::organize(&core, account, action),
+        Command::Rules(c) => rules::rules(&core, c),
         Command::EngineCheck { .. } => unreachable!("handled before the core opens"),
     }
 }
