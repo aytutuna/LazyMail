@@ -11,7 +11,8 @@ export function fakeAccount(account: string, opts: { app?: string; alive?: boole
   return {
     session: async (authorization) => (opts.signedOut || !authorization ? undefined : checked),
     alive: async () => opts.alive ?? true,
-    entitlements: async () => opts.entitlements ?? {},
+    // Like the real service, leave out a plan whose time has run out.
+    entitlements: async () => Object.fromEntries(Object.entries(opts.entitlements ?? {}).filter(([, until]) => until > NOW)),
   };
 }
 

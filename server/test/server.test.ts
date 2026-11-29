@@ -131,13 +131,13 @@ describe("the free allowance", () => {
     expect((await res.json<any>()).allowance).toEqual({ remaining_microusd: null, resets_at: null });
   });
 
-  it("asks for the plan again when it has ended", async () => {
+  it("falls back to the free allowance when the plan has ended", async () => {
     fakeAnthropic(() => message("x", 3_000_000, 0));
     const a = newAccount();
     await run(a);
     const res = await run(a, { entitlements: { alazy: NOW - 1000 } });
-    expect(res.status).toBe(403);
-    expect((await res.json<any>()).error.code).toBe("plan_required");
+    expect(res.status).toBe(402);
+    expect((await res.json<any>()).error.code).toBe("allowance_used");
   });
 
   it("lets in parallel requests only while spent plus reserved money is under the cap", async () => {

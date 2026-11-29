@@ -26,15 +26,13 @@ const meter = (env: Env, account: string) => (env.METER as DurableObjectNamespac
 export async function complete(request: Request, env: Env, ctx: Pick<ExecutionContext, "waitUntil">, now = Date.now()): Promise<Response> {
   const accounts = env.ACCOUNT as unknown as AccountPort;
   let paid: boolean;
-  let lapsed: boolean;
   let account: string;
   try {
     const checked = await accounts.session(request.headers.get("Authorization"));
     if (!checked || checked.app !== APP) return fail(401, "signed_out", "sign in to your Alazy account");
     if (!(await accounts.alive(checked.account, checked.session))) return fail(401, "signed_out", "sign in to your Alazy account");
-    const until = (await accounts.entitlements(checked.account)).alazy ?? 0;
-    paid = until > now;
-    lapsed = until > 0 && !paid;
+    // The account service leaves out a plan that has ended, so that case reads as the free allowance.
+    paid = ((await accounts.entitlements(checked.account)).alazy ?? 0) > now;
     account = checked.account;
   } catch {
     return fail(503, "engine_down", "the account service is not reachable");
@@ -52,7 +50,7 @@ export async function complete(request: Request, env: Env, ctx: Pick<ExecutionCo
   if (!taken.ok) {
     if (taken.why === "rate") return fail(429, "rate_limited", "too many requests, try again in a minute", { "Retry-After": "60" });
     // TODO: a paid plan has no fair-use limit yet.
-    return lapsed ? fail(403, "plan_required", "the Alazy plan has ended") : fail(402, "allowance_used", "the free allowance for this month is used up");
+    return fail(402, "allowance_used", "the free allowance for this month is used up");
   }
 
   // Runs to the end even if the device hangs up, so what Anthropic billed is always metered.
@@ -117,6 +115,8 @@ export default {
 // Bound by the account service as APPDATA_ALAZY: what this Worker keeps about an account, and its erasure.
 // erase is retried after a failed delete and a throw blocks the delete for good, so it never throws:
 // an id that cannot be an account has nothing here.
+// TODO: the account service erases app data before it signs the account out, so a request from another
+// device in that window can write a usage row after this runs.
 export class AppData extends WorkerEntrypoint<Env> {
   async export(account: string) {
     return { app: APP, months: valid(account) ? await meter(this.env, account).export() : {} };
