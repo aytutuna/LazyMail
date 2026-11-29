@@ -147,26 +147,51 @@ impl Shared {
         let mut rule = Rule::from(rule);
         rule.on = RunOn::Computer;
         let mut set = self.rule_set().await?;
-        Self::not_on_server(&set, &rule.id)?;
+        self.not_on_server(&set, &rule.id)?;
         self.rules_result(set.save(rule.clone()))?;
         self.save_rule_set(&set).await?;
         Ok((&rule).into())
     }
 
     /// A rule the server runs cannot be changed, turned off or removed here: the copy on the
-    /// server would go on running it. The server plan without the rule takes it off first.
-    fn not_on_server(set: &RuleSet, id: &str) -> Result<()> {
+    /// server would go on running it. The server plan without the rule takes it off first, or
+    /// `rule_release_here` when that cannot be written. A rule of an account this device does
+    /// not have cannot be written to its server from here at all, so it is free.
+    fn not_on_server(&self, set: &RuleSet, id: &str) -> Result<()> {
+        let accounts = self.accounts.lock().unwrap();
         match set.get(id) {
-            Some(r) if r.on == RunOn::Server => Err(invalid(
-                "this rule runs on the server: write the server plan without it first",
-            )),
+            Some(r)
+                if r.on == RunOn::Server && accounts.iter().any(|a| r.only_for(&a.address())) =>
+            {
+                Err(invalid(
+                    "this rule runs on the server: write the server plan without it first",
+                ))
+            }
             _ => Ok(()),
         }
     }
 
+    /// Takes a rule off the server in the rules only, when the server's copy cannot be
+    /// rewritten (the script was edited there, another script is active, the sign-in is gone).
+    /// The rule runs on the computer from now on and can be changed or removed. Returns what the
+    /// person has to remove on the server by hand, or the copy runs twice.
+    pub(crate) async fn rule_release_here(&self, id: &str) -> Result<String> {
+        let mut set = self.rule_set().await?;
+        let name = match set.get(id) {
+            Some(r) if r.on == RunOn::Server => r.name.clone(),
+            _ => return Err(invalid("this rule does not run on the server")),
+        };
+        set.mark_on_computer(&[id.to_string()]);
+        self.save_rule_set(&set).await?;
+        Ok(format!(
+            "Remove it on the server yourself: the Sieve script \"{}\" or the Outlook rule \"Alazy: {name}\".",
+            lazymail_rules::SCRIPT_NAME
+        ))
+    }
+
     pub(crate) async fn rule_remove(&self, id: &str) -> Result<bool> {
         let mut set = self.rule_set().await?;
-        Self::not_on_server(&set, id)?;
+        self.not_on_server(&set, id)?;
         let removed = set.remove(id);
         if removed {
             self.save_rule_set(&set).await?;
@@ -176,7 +201,7 @@ impl Shared {
 
     pub(crate) async fn rule_set_enabled(&self, id: &str, enabled: bool) -> Result<()> {
         let mut set = self.rule_set().await?;
-        Self::not_on_server(&set, id)?;
+        self.not_on_server(&set, id)?;
         set.set_enabled(id, enabled);
         self.save_rule_set(&set).await
     }

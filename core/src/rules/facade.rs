@@ -98,6 +98,13 @@ impl Core {
         )
     }
 
+    /// For a rule the server runs when the server plan cannot be written (the script was edited
+    /// on the server, another script is active, the sign-in is gone): puts the rule back on the
+    /// computer without touching the server. Returns what the person must remove there by hand.
+    pub fn rule_release_here(&self, rule_id: String) -> Result<String, CoreError> {
+        self.run(self.shared.rule_release_here(&rule_id))
+    }
+
     /// The filters already on the server, read only.
     pub fn rules_server_filters(
         &self,

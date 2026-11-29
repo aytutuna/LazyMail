@@ -816,35 +816,103 @@ fn rules_are_written_to_the_server_after_a_plan_and_listed_read_only() {
     clean_sieve(port, &s);
 }
 
+#[test]
+#[ignore]
+fn a_rule_stuck_on_a_server_that_was_edited_can_be_released_here() {
+    let s = servers();
+    let Some(port) = s.sieve else {
+        eprintln!("no ManageSieve server; skipped");
+        return;
+    };
+    let env = Env::new(Model {
+        senders: vec![],
+        rule: json!({}),
+        delay: Duration::ZERO,
+    });
+    let core = env.core();
+    core.set_sieve_port_override(Some(port));
+    let id = start(&s, &core, &[], false);
+    let saved = core
+        .rule_save(rule(
+            "Brief",
+            "news@brief.example",
+            Some("alice@example.test"),
+            vec![RuleAction::MarkRead],
+        ))
+        .unwrap();
+    core.sync_now(id.clone()).unwrap();
+    core.rules_server_apply(id.clone(), vec![saved.id.clone()], vec![])
+        .unwrap();
+    edit_sieve(port, &s);
+
+    // The script is not Alazy's any more, so the server plan cannot let the rule go.
+    assert!(core
+        .rules_server_apply(id.clone(), vec![], vec![saved.id.clone()])
+        .is_err());
+    assert!(core.rule_remove(saved.id.clone()).is_err());
+
+    let note = core.rule_release_here(saved.id.clone()).unwrap();
+    assert!(
+        note.contains("alazy") && note.contains("Alazy: Brief"),
+        "{note}"
+    );
+    assert!(!core.rules().unwrap()[0].on_server);
+    assert!(core.rule_release_here(saved.id.clone()).is_err());
+    assert!(core.rule_remove(saved.id).unwrap());
+    clean_sieve(port, &s);
+}
+
+/// A ManageSieve sign-in like the core's.
+async fn sieve_session(port: u16, s: &Servers) -> lazymail_rules::ManageSieve {
+    use lazymail_rules::{ManageSieve, Transport};
+    let tls = Arc::new(
+        rustls::ClientConfig::builder_with_provider(
+            rustls::crypto::aws_lc_rs::default_provider().into(),
+        )
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .dangerous()
+        .with_custom_certificate_verifier(Arc::new(AnyCert))
+        .with_no_client_auth(),
+    );
+    ManageSieve::connect(
+        &s.imap.0,
+        port,
+        Transport::StartTls,
+        &tls,
+        "alice",
+        "alice-pass",
+    )
+    .await
+    .unwrap()
+}
+
 /// Removes the script the test wrote, with the same sign-in the core used.
 fn clean_sieve(port: u16, s: &Servers) {
-    use lazymail_rules::{ManageSieve, Transport};
     let rt = Runtime::new().unwrap();
     rt.block_on(async {
-        let tls = Arc::new(
-            rustls::ClientConfig::builder_with_provider(
-                rustls::crypto::aws_lc_rs::default_provider().into(),
-            )
-            .with_safe_default_protocol_versions()
-            .unwrap()
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(AnyCert))
-            .with_no_client_auth(),
-        );
-        let mut c = ManageSieve::connect(
-            &s.imap.0,
-            port,
-            Transport::StartTls,
-            &tls,
-            "alice",
-            "alice-pass",
-        )
-        .await
-        .unwrap();
+        let mut c = sieve_session(port, s).await;
         let _ = c.set_active("").await;
         for script in c.list().await.unwrap() {
             c.delete(&script.name).await.unwrap();
         }
+        c.logout().await;
+    });
+}
+
+/// Changes Alazy's script on the server the way the person's own edit in a web page would.
+fn edit_sieve(port: u16, s: &Servers) {
+    let rt = Runtime::new().unwrap();
+    rt.block_on(async {
+        let mut c = sieve_session(port, s).await;
+        c.put(
+            "alazy",
+            "# edited by hand
+keep;
+",
+        )
+        .await
+        .unwrap();
         c.logout().await;
     });
 }

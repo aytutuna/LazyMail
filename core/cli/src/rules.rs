@@ -40,6 +40,10 @@ pub enum RulesCmd {
     Remove {
         rule: String,
     },
+    /// Take a rule off the server in the rules only, when the server's copy cannot be rewritten.
+    Release {
+        rule: String,
+    },
     Enable {
         rule: String,
     },
@@ -186,6 +190,7 @@ pub fn rules(core: &Core, cmd: RulesCmd) -> Result<(), Failure> {
                 return Err("no such rule".into());
             }
         }
+        RulesCmd::Release { rule } => println!("{}", core.rule_release_here(rule)?),
         RulesCmd::Enable { rule } => core.rule_set_enabled(rule, true)?,
         RulesCmd::Disable { rule } => core.rule_set_enabled(rule, false)?,
         RulesCmd::Run { account } => {
