@@ -726,6 +726,8 @@ impl Shared {
             config.accounts.remove(account);
             Ok(())
         })?;
+        // A plan prepared between the first drop and the config change still holds the account.
+        self.ai_drop_plans();
         self.ai_store()?
             .lock()
             .unwrap()

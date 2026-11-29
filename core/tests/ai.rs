@@ -204,10 +204,6 @@ fn a_boundary_changed_while_preparing_keeps_nothing_and_sends_nothing() {
         .unwrap_err();
     assert_eq!(code(err), "boundary_changed");
     core.set_ai_prepare_hook(None);
-    assert!(matches!(
-        core.ai_run(1, None).unwrap_err(),
-        CoreError::NotFound { .. }
-    ));
     assert!(env.requests().is_empty());
 
     // Prepared again after the change, the account is out of the request.
@@ -215,6 +211,41 @@ fn a_boundary_changed_while_preparing_keeps_nothing_and_sends_nothing() {
         .ai_prepare(task(vec![mail(Some("a1"), "A1MAIL")], Some(&engine.id)))
         .unwrap_err();
     assert_eq!(code(err), "nothing_allowed");
+}
+
+#[test]
+fn a_kept_plan_does_not_outlive_a_boundary_change() {
+    let env = Env::new();
+    env.mock("/v1/messages", answer("done"));
+    let core = env.core();
+    let engine = core.ai_add_engine(anthropic()).unwrap();
+    core.ai_set_account_allows_cloud("a1".into(), true).unwrap();
+    let plan = core
+        .ai_prepare(task(vec![mail(Some("a1"), "A1MAIL")], Some(&engine.id)))
+        .unwrap();
+    core.ai_set_account_allows_cloud("a1".into(), false)
+        .unwrap();
+    assert!(matches!(
+        core.ai_run(plan.plan_id, None).unwrap_err(),
+        CoreError::NotFound { .. }
+    ));
+    assert!(env.requests().is_empty());
+}
+
+#[test]
+fn a_run_checks_the_boundary_again_even_when_the_plan_was_kept() {
+    let env = Env::new();
+    env.mock("/v1/messages", answer("done"));
+    let core = env.core();
+    let engine = core.ai_add_engine(anthropic()).unwrap();
+    core.ai_set_account_allows_cloud("a1".into(), true).unwrap();
+    let plan = core
+        .ai_prepare(task(vec![mail(Some("a1"), "A1MAIL")], Some(&engine.id)))
+        .unwrap();
+    core.ai_revoke_cloud_keeping_plans("a1".into()).unwrap();
+    let err = core.ai_run(plan.plan_id, None).unwrap_err();
+    assert_eq!(code(err), "boundary_changed");
+    assert!(env.requests().is_empty());
 }
 
 #[test]

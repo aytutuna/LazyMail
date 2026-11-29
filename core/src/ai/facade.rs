@@ -20,6 +20,18 @@ impl Core {
     pub fn set_ai_prepare_hook(&self, hook: Option<Arc<dyn Fn() + Send + Sync>>) {
         self.shared.ai.set_prepare_hook(hook);
     }
+
+    /// Turns an account's cloud permission off without dropping the kept plans, so a test can
+    /// reach the check `ai_run` makes on its own.
+    #[doc(hidden)]
+    #[cfg(feature = "dev-key")]
+    pub fn ai_revoke_cloud_keeping_plans(&self, account: String) -> Result<(), CoreError> {
+        self.shared.ai_update(|config| {
+            config.accounts.insert(account, false);
+            Ok(())
+        })?;
+        Ok(())
+    }
 }
 
 #[uniffi::export]
