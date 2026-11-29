@@ -436,6 +436,82 @@ async fn undo_puts_back_what_the_rules_changed_unless_it_changed_since() {
 }
 
 #[tokio::test]
+async fn a_run_that_starts_over_after_a_crash_does_not_save_the_forward_twice() {
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new(
+        "r",
+        from("shop@"),
+        vec![Action::ForwardDraft {
+            to: "books@example.org".into(),
+        }],
+    )]);
+    started(&mb, &set).await;
+    mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    let mark = mb.store.lock().unwrap().rules_watermark().unwrap().unwrap();
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert_eq!(ops.drafts.len(), 1);
+
+    // The process died after the draft was saved and before the mark moved.
+    mb.store.lock().unwrap().set_rules_watermark(mark).unwrap();
+    let again = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert_eq!(again.processed, 1);
+    assert_eq!(ops.drafts.len(), 1, "{:?}", ops.draft_ids);
+    // The draft is the same message both times, dated as the mail it forwards.
+    assert_eq!(
+        ops.calls.iter().filter(|c| c.starts_with("draft ")).count(),
+        2
+    );
+    assert_eq!(
+        ops.calls
+            .iter()
+            .filter(|c| c.starts_with("draft "))
+            .collect::<std::collections::HashSet<_>>()
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn an_action_that_fails_leaves_no_undo_entry_behind() {
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new(
+        "r",
+        from("shop@"),
+        vec![
+            Action::Label {
+                name: "Bills".into(),
+            },
+            Action::Flag,
+        ],
+    )]);
+    started(&mb, &set).await;
+    mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    ops.fail = Some("flags");
+    let report = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert!(matches!(report.outcomes[1].effect, Effect::Failed(_)));
+    let kinds: Vec<String> = mb
+        .store
+        .lock()
+        .unwrap()
+        .undo_entries(NOW)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.kind)
+        .collect();
+    assert_eq!(kinds, ["rule-label"]);
+}
+
+#[tokio::test]
 async fn undoing_a_forward_draft_that_was_edited_or_sent_leaves_it_alone() {
     let mb = Mailbox::new();
     let set = rules(vec![Rule::new(
@@ -522,6 +598,29 @@ async fn an_imap_move_by_a_rule_is_in_the_rules_undo_list_and_goes_back() {
     assert!(results.iter().any(|r| matches!(r, Reverted::Skipped(_))));
     assert_eq!(mb.message(id).folder_id, mb.inbox);
     assert_eq!(mb.message(other).folder_id, mb.archive);
+}
+
+#[tokio::test]
+async fn mail_from_the_second_of_the_first_run_is_new_but_older_mail_is_not() {
+    let (mut a, _, _) = two_devices().await;
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new("r", from("shop@"), vec![Action::Flag])]);
+    let there = mb.add(mb.inbox, "shop@example.com", "There", "x", NOW);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    let first = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut a)
+        .await
+        .unwrap();
+    assert!(first.first_run);
+    let same = mb.add(mb.inbox, "shop@example.com", "Same second", "x", NOW);
+    let older = mb.add(mb.inbox, "shop@example.com", "Older", "x", NOW - 5);
+    let report = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut a)
+        .await
+        .unwrap();
+    assert_eq!(report.processed, 1, "{report:?}");
+    assert!(!mb.message(there).flags.flagged);
+    assert!(mb.message(same).flags.flagged);
+    assert!(!mb.message(older).flags.flagged);
 }
 
 // Two devices of one person, sharing the settings folder.
@@ -771,79 +870,3 @@ async fn without_rules_the_mark_moves_on_and_a_new_rule_does_not_reach_back() {
     assert!(!mb.message(before).flags.flagged);
     assert!(mb.message(after).flags.flagged);
 }
-#[tokio::test]
-async fn a_run_that_starts_over_after_a_crash_does_not_save_the_forward_twice() {
-    let mb = Mailbox::new();
-    let set = rules(vec![Rule::new(
-        "r",
-        from("shop@"),
-        vec![Action::ForwardDraft {
-            to: "books@example.org".into(),
-        }],
-    )]);
-    started(&mb, &set).await;
-    mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW);
-    let me = me();
-    let mut ops = FakeOps::new(&mb);
-    let mark = mb.store.lock().unwrap().rules_watermark().unwrap().unwrap();
-    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
-        .await
-        .unwrap();
-    assert_eq!(ops.drafts.len(), 1);
-
-    // The process died after the draft was saved and before the mark moved.
-    mb.store.lock().unwrap().set_rules_watermark(mark).unwrap();
-    let again = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
-        .await
-        .unwrap();
-    assert_eq!(again.processed, 1);
-    assert_eq!(ops.drafts.len(), 1, "{:?}", ops.draft_ids);
-    // The draft is the same message both times, dated as the mail it forwards.
-    assert_eq!(
-        ops.calls.iter().filter(|c| c.starts_with("draft ")).count(),
-        2
-    );
-    assert_eq!(
-        ops.calls
-            .iter()
-            .filter(|c| c.starts_with("draft "))
-            .collect::<std::collections::HashSet<_>>()
-            .len(),
-        1
-    );
-}
-
-#[tokio::test]
-async fn an_action_that_fails_leaves_no_undo_entry_behind() {
-    let mb = Mailbox::new();
-    let set = rules(vec![Rule::new(
-        "r",
-        from("shop@"),
-        vec![
-            Action::Label {
-                name: "Bills".into(),
-            },
-            Action::Flag,
-        ],
-    )]);
-    started(&mb, &set).await;
-    mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW);
-    let me = me();
-    let mut ops = FakeOps::new(&mb);
-    ops.fail = Some("flags");
-    let report = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
-        .await
-        .unwrap();
-    assert!(matches!(report.outcomes[1].effect, Effect::Failed(_)));
-    let kinds: Vec<String> = mb
-        .store
-        .lock()
-        .unwrap()
-        .undo_entries(NOW)
-        .unwrap()
-        .into_iter()
-        .map(|e| e.kind)
-        .collect();
-    assert_eq!(kinds, ["rule-label"]);
-}
-
