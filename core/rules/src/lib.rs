@@ -35,7 +35,7 @@ pub use propose::{propose_rule, Proposal, ProposalRequest};
 pub use run::{run_new_mail, Context, Effect, Notice, Outcome, Report, Stopped};
 pub use server::{
     apply_graph, apply_sieve, graph_filters, plan_server, sieve_filters, ServerFilter, ServerKind,
-    ServerPlan,
+    ServerPlan, Written,
 };
 pub use sieve::SCRIPT_NAME;
 pub use undo::{revert, DraftUndo, FlagsUndo, LabelUndo, Reverted};

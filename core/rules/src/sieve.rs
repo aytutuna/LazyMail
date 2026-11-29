@@ -9,6 +9,11 @@ pub const SCRIPT_NAME: &str = "alazy";
 const HEADER: &str =
     "# Written by Alazy. Alazy replaces this script when it writes its rules again.\r\n";
 
+/// Whether a script on the server starts as one of Alazy's does.
+pub(crate) fn is_ours(script: &str) -> bool {
+    script.starts_with("# Written by Alazy.")
+}
+
 /// Why a rule cannot run in a Sieve script, if it cannot.
 pub fn unsupported(rule: &Rule) -> Option<&'static str> {
     if rule.conditions.attachment.is_some() {

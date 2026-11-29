@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use lazymail_rules::{
     apply_sieve, plan_server, sieve_filters, Action, Conditions, Error, ManageSieve, Rule, RuleSet,
-    ServerKind, Transport, SCRIPT_NAME,
+    ServerKind, Transport, Written, SCRIPT_NAME,
 };
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
@@ -296,7 +296,9 @@ async fn a_planned_rule_runs_on_the_server() {
     // Planning writes nothing.
     let mut c = env.open(Transport::StartTls).await;
     assert!(c.list().await.unwrap().is_empty());
-    apply_sieve(&p, &mut c).await.unwrap();
+    let mut written = Written::default();
+    apply_sieve(&p, &mut c, &mut written).await.unwrap();
+    assert_eq!(written.sieve.as_deref(), Some(script.as_str()));
     let on_server = c.get(SCRIPT_NAME).await.unwrap();
     assert_eq!(
         on_server.replace("\r\n", "\n"),
@@ -341,8 +343,9 @@ async fn a_planned_rule_runs_on_the_server() {
     set.mark_on_computer(&["shop1".to_string()]);
     let none = plan_server(ServerKind::Sieve, "acct", &set, &[], &[]);
     assert!(none.rules.is_empty());
-    apply_sieve(&none, &mut c).await.unwrap();
+    apply_sieve(&none, &mut c, &mut written).await.unwrap();
     assert!(c.list().await.unwrap().is_empty());
+    assert_eq!(written.sieve, None);
     c.logout().await;
     reset(&env).await;
 }
@@ -360,7 +363,9 @@ async fn a_script_that_is_not_alazys_is_never_replaced() {
     let mut set = RuleSet::default();
     set.save(shop_rule("Receipts")).unwrap();
     let p = plan_server(ServerKind::Sieve, "acct", &set, &["shop1".to_string()], &[]);
-    let err = apply_sieve(&p, &mut c).await.unwrap_err();
+    let err = apply_sieve(&p, &mut c, &mut Written::default())
+        .await
+        .unwrap_err();
     assert!(
         matches!(err, Error::OtherScriptActive(ref n) if n == "mine"),
         "{err}"
@@ -377,6 +382,29 @@ async fn a_script_that_is_not_alazys_is_never_replaced() {
     let filters = sieve_filters(&mut c).await.unwrap();
     assert_eq!(filters.len(), 1);
     assert!(!filters[0].ours && filters[0].enabled);
+    c.logout().await;
+    reset(&env).await;
+}
+
+#[tokio::test]
+#[ignore]
+async fn alazys_script_is_not_replaced_after_it_was_edited_on_the_server() {
+    let Some(env) = env() else { return };
+    reset(&env).await;
+    let mut c = env.open(Transport::StartTls).await;
+    let mut set = RuleSet::default();
+    set.save(shop_rule("Receipts")).unwrap();
+    let p = plan_server(ServerKind::Sieve, "acct", &set, &["shop1".to_string()], &[]);
+    let mut written = Written::default();
+    apply_sieve(&p, &mut c, &mut written).await.unwrap();
+
+    // The person adds a line of their own in the provider's editor.
+    let edited = format!("{}# my own note\r\n", c.get(SCRIPT_NAME).await.unwrap());
+    c.put(SCRIPT_NAME, &edited).await.unwrap();
+    let err = apply_sieve(&p, &mut c, &mut written).await.unwrap_err();
+    assert!(matches!(err, Error::ScriptChanged(_)), "{err}");
+    assert_eq!(c.get(SCRIPT_NAME).await.unwrap(), edited);
+
     c.logout().await;
     reset(&env).await;
 }

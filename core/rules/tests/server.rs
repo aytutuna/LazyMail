@@ -2,6 +2,7 @@ use lazymail_accounts::{Resource, StaticTokens};
 use lazymail_graph::Graph;
 use lazymail_rules::{
     apply_graph, graph_filters, plan_server, Action, Conditions, Rule, RuleSet, RunOn, ServerKind,
+    Written,
 };
 use lazymail_store::{Folder, SyncState};
 use serde_json::json;
@@ -194,7 +195,9 @@ async fn graph_rules_are_created_first_and_only_alazys_old_ones_are_removed() {
                 { "id": "mine", "displayName": "From the boss", "sequence": 1, "isEnabled": true,
                   "isReadOnly": false, "conditions": {}, "actions": { "markAsRead": true } },
                 { "id": "old", "displayName": "Alazy: Old", "sequence": 2, "isEnabled": true,
-                  "conditions": {}, "actions": {} }
+                  "conditions": {}, "actions": {} },
+                { "id": "lookalike", "displayName": "Alazy: Mine too", "sequence": 3,
+                  "isEnabled": true, "conditions": {}, "actions": {} }
             ]})
             .to_string(),
             "application/json",
@@ -204,7 +207,7 @@ async fn graph_rules_are_created_first_and_only_alazys_old_ones_are_removed() {
     Mock::given(method("POST"))
         .and(path(rules))
         .and(body_json(json!({
-            "displayName": "Alazy: Bills", "sequence": 3, "isEnabled": true,
+            "displayName": "Alazy: Bills", "sequence": 4, "isEnabled": true,
             "conditions": { "senderContains": ["bank@example.com"], "bodyContains": ["statement"] },
             "actions": {
                 "assignCategories": ["Bills"], "markAsRead": true,
@@ -230,6 +233,13 @@ async fn graph_rules_are_created_first_and_only_alazys_old_ones_are_removed() {
         .expect(0)
         .mount(&server)
         .await;
+    // A rule the person named like Alazy's is not Alazy's.
+    Mock::given(method("DELETE"))
+        .and(path(format!("{rules}/lookalike")))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&server)
+        .await;
 
     let folders = [folder(2, "Receipts", Some("receipts-id"))];
     let p = plan_server(
@@ -239,10 +249,15 @@ async fn graph_rules_are_created_first_and_only_alazys_old_ones_are_removed() {
         &["bills".to_string()],
         &folders,
     );
-    apply_graph(&p, &graph).await.unwrap();
+    let mut written = Written {
+        graph: vec!["old".into()],
+        sieve: None,
+    };
+    apply_graph(&p, &graph, &mut written).await.unwrap();
+    assert_eq!(written.graph, ["new"]);
 
     let filters = graph_filters(&graph).await.unwrap();
-    assert_eq!(filters.len(), 2);
+    assert_eq!(filters.len(), 3);
     assert!(!filters[0].ours && filters[1].ours);
     assert!(filters[0].detail.contains("markAsRead"));
 }
@@ -260,4 +275,122 @@ fn a_device_with_another_account_id_plans_the_same_server_rules() {
     assert!(p.back_to_computer.is_empty());
     let other = plan_server(ServerKind::Sieve, "you@example.test", &set, &[], &[]);
     assert!(other.rules.is_empty());
+}
+
+#[tokio::test]
+async fn a_graph_apply_that_fails_part_way_takes_back_what_it_made_and_keeps_the_old_rules() {
+    let server = MockServer::start().await;
+    let tokens = StaticTokens::default();
+    tokens.set("acct", Resource::Graph, Ok("tok".into()));
+    let graph = Graph::with_base_url("acct", tokens, &server.uri());
+    let rules = "/me/mailFolders/inbox/messageRules";
+    Mock::given(method("GET"))
+        .and(path(rules))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_raw(
+                json!({ "value": [
+                    { "id": "old", "displayName": "Alazy: Old", "sequence": 1, "isEnabled": true,
+                      "conditions": {}, "actions": {} }
+                ]})
+                .to_string(),
+                "application/json",
+            ),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(rules))
+        .respond_with(
+            ResponseTemplate::new(201)
+                .set_body_raw(json!({ "id": "n1" }).to_string(), "application/json"),
+        )
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(rules))
+        .respond_with(ResponseTemplate::new(400).set_body_raw(
+            json!({ "error": { "code": "ErrorInvalidRule" } }).to_string(),
+            "application/json",
+        ))
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("{rules}/n1")))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("{rules}/old")))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    let folders = [folder(2, "Receipts", Some("receipts-id"))];
+    let p = plan_server(ServerKind::Graph, "acct", &set(), &chosen(), &folders);
+    assert_eq!(p.graph.len(), 2);
+    let mut written = Written {
+        graph: vec!["old".into()],
+        sieve: None,
+    };
+    assert!(apply_graph(&p, &graph, &mut written).await.is_err());
+    assert_eq!(written.graph, ["old"]);
+}
+
+#[tokio::test]
+async fn an_old_rule_that_cannot_be_removed_is_kept_in_the_record_for_the_next_apply() {
+    let server = MockServer::start().await;
+    let tokens = StaticTokens::default();
+    tokens.set("acct", Resource::Graph, Ok("tok".into()));
+    let graph = Graph::with_base_url("acct", tokens, &server.uri());
+    let rules = "/me/mailFolders/inbox/messageRules";
+    Mock::given(method("GET"))
+        .and(path(rules))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_raw(
+                json!({ "value": [
+                    { "id": "old1", "displayName": "Alazy: Old", "sequence": 1, "isEnabled": true,
+                      "conditions": {}, "actions": {} },
+                    { "id": "old2", "displayName": "Alazy: Older", "sequence": 2, "isEnabled": true,
+                      "conditions": {}, "actions": {} }
+                ]})
+                .to_string(),
+                "application/json",
+            ),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(rules))
+        .respond_with(
+            ResponseTemplate::new(201)
+                .set_body_raw(json!({ "id": "new" }).to_string(), "application/json"),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("{rules}/old1")))
+        .respond_with(ResponseTemplate::new(403).set_body_raw(
+            json!({ "error": { "code": "ErrorAccessDenied" } }).to_string(),
+            "application/json",
+        ))
+        .mount(&server)
+        .await;
+
+    let folders = [folder(2, "Receipts", Some("receipts-id"))];
+    let p = plan_server(
+        ServerKind::Graph,
+        "acct",
+        &set(),
+        &["bills".to_string()],
+        &folders,
+    );
+    let mut written = Written {
+        graph: vec!["old1".into(), "old2".into()],
+        sieve: None,
+    };
+    assert!(apply_graph(&p, &graph, &mut written).await.is_err());
+    assert_eq!(written.graph, ["new", "old1", "old2"]);
 }

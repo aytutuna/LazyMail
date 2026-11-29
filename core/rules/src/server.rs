@@ -8,6 +8,7 @@
 use lazymail_accounts::TokenSource;
 use lazymail_graph::{Graph, MessageRule};
 use lazymail_store::Folder;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::error::{Error, Result};
@@ -15,8 +16,36 @@ use crate::managesieve::ManageSieve;
 use crate::model::{Action, Rule, RuleSet, RunOn};
 use crate::sieve::{self, SCRIPT_NAME};
 
-/// What Alazy's rules in Outlook are called, so they can be told from the person's own.
+/// What Alazy's rules in Outlook are called, to show them apart from the person's own. A rule
+/// is Alazy's to replace only when `Written` lists it: the person may name theirs the same.
 const GRAPH_PREFIX: &str = "Alazy: ";
+
+/// What Alazy last wrote to an account's mail server, kept in the synced settings so that any
+/// device replaces exactly that and nothing the person made or edited there.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Written {
+    /// The ids of the Outlook rules Alazy made.
+    #[serde(default)]
+    pub graph: Vec<String>,
+    /// The Sieve script Alazy put on the server.
+    #[serde(default)]
+    pub sieve: Option<String>,
+}
+
+impl Written {
+    /// The synced setting for the account with this address.
+    pub fn setting_key(address: &str) -> String {
+        format!("rules.server.{}", address.to_lowercase())
+    }
+
+    pub fn parse(json: &str) -> Result<Written> {
+        Ok(serde_json::from_str(json)?)
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).expect("plain data")
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServerKind {
@@ -111,20 +140,36 @@ pub fn plan_server(
 }
 
 /// Writes the plan's script and makes it the active one. Stops with `OtherScriptActive`
-/// instead of replacing a script the person or the provider has made active.
+/// instead of replacing a script the person or the provider has made active, and with
+/// `ScriptChanged` instead of replacing Alazy's own script after it was edited on the server.
 // TODO: plan section 36 does not say what to do on a server whose active script is not
 // Alazy's; this leaves it alone and keeps the rules on the computer.
-pub async fn apply_sieve(plan: &ServerPlan, client: &mut ManageSieve) -> Result<()> {
+pub async fn apply_sieve(
+    plan: &ServerPlan,
+    client: &mut ManageSieve,
+    written: &mut Written,
+) -> Result<()> {
     let scripts = client.list().await?;
     if let Some(other) = scripts.iter().find(|s| s.active && s.name != SCRIPT_NAME) {
         return Err(Error::OtherScriptActive(other.name.clone()));
     }
     let ours = scripts.iter().any(|s| s.name == SCRIPT_NAME);
+    if ours {
+        let current = client.get(SCRIPT_NAME).await?;
+        let unchanged = match &written.sieve {
+            Some(last) => lines(&current) == lines(last),
+            None => sieve::is_ours(&current),
+        };
+        if !unchanged {
+            return Err(Error::ScriptChanged(SCRIPT_NAME.to_string()));
+        }
+    }
     if plan.rules.is_empty() {
         if ours {
             client.set_active("").await?;
             client.delete(SCRIPT_NAME).await?;
         }
+        written.sieve = None;
         return Ok(());
     }
     let script = plan
@@ -133,25 +178,58 @@ pub async fn apply_sieve(plan: &ServerPlan, client: &mut ManageSieve) -> Result<
         .ok_or_else(|| Error::Invalid("the plan has no script".into()))?;
     client.check(script).await?;
     client.put(SCRIPT_NAME, script).await?;
-    client.set_active(SCRIPT_NAME).await
+    client.set_active(SCRIPT_NAME).await?;
+    written.sieve = Some(script.to_string());
+    Ok(())
 }
 
-/// Creates the plan's rules in the Inbox and then removes the ones Alazy wrote before.
-pub async fn apply_graph<T: TokenSource>(plan: &ServerPlan, graph: &Graph<T>) -> Result<()> {
+fn lines(script: &str) -> Vec<&str> {
+    script.lines().collect()
+}
+
+/// Creates the plan's rules in the Inbox and then removes the ones Alazy made before, which
+/// `written` lists. When one cannot be made the ones made in this call are taken away again and
+/// the old ones stay; when an old one cannot be removed, `written` keeps it for the next call.
+pub async fn apply_graph<T: TokenSource>(
+    plan: &ServerPlan,
+    graph: &Graph<T>,
+    written: &mut Written,
+) -> Result<()> {
     let before = graph.message_rules().await?;
     let first = before.iter().map(|r| r.sequence).max().unwrap_or(0) + 1;
+    let mut made = Vec::new();
     for rule in &plan.graph {
         let mut rule = rule.clone();
         rule.sequence += first;
-        graph.create_message_rule(&rule).await?;
+        match graph.create_message_rule(&rule).await {
+            Ok(id) => made.push(id),
+            Err(e) => {
+                for id in &made {
+                    let _ = graph.delete_message_rule(id).await;
+                }
+                return Err(e.into());
+            }
+        }
     }
-    for old in before
-        .iter()
-        .filter(|r| r.display_name.starts_with(GRAPH_PREFIX))
-    {
-        graph.delete_message_rule(&old.id).await?;
+    let mut left = Vec::new();
+    let mut failed = None;
+    for old in &written.graph {
+        if !before.iter().any(|r| r.id == *old) {
+            continue;
+        }
+        if failed.is_some() {
+            left.push(old.clone());
+        } else if let Err(e) = graph.delete_message_rule(old).await {
+            left.push(old.clone());
+            failed = Some(e);
+        }
     }
-    Ok(())
+    made.extend(left);
+    written.graph = made;
+    match failed {
+        Some(e) => Err(e.into()),
+        None => Ok(()),
+    }
 }
 
 /// Why a rule cannot be an Outlook rule, or the rule. `sequence` is its place among Alazy's.

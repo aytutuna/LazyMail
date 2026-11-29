@@ -11,7 +11,7 @@ use lazymail_accounts::{tls_config, MailAccess, Provider};
 use lazymail_imap::Server;
 use lazymail_rules::{
     plan_server, run_new_mail, Context, Effect, GraphOps, ImapOps, Journal, Lease, ManageSieve,
-    Rule, RuleSet, RunOn, ServerKind, Transport, MANAGESIEVE_PORT, SETTING_KEY,
+    Rule, RuleSet, RunOn, ServerKind, Transport, Written, MANAGESIEVE_PORT, SETTING_KEY,
 };
 use lazymail_smtp::Address;
 
@@ -85,6 +85,9 @@ impl Shared {
             E::NoFolder(name) => crate::error::not_found(format!("folder {name}")),
             E::OtherScriptActive(name) => CoreError::Unsupported {
                 detail: format!("another Sieve script is active on the server: {name}"),
+            },
+            E::ScriptChanged(name) => CoreError::Unsupported {
+                detail: format!("the script {name} on the server was changed since Alazy wrote it"),
             },
             E::Sieve(detail) | E::Http(detail) => CoreError::Network { detail },
             E::Store(e) => e.into(),
@@ -189,6 +192,7 @@ impl Shared {
     /// runs; the others return at once with `NotMainComputer`. Call it after each sync.
     pub(crate) async fn rules_run(&self, account_id: &str) -> Result<RulesRunReport> {
         let acc = self.account(account_id)?;
+        let _job = self.begin_job(&acc.id)?;
         let set = self.rule_set().await?;
         let me = Self::own_address(&acc);
         let address = acc.address();
@@ -277,6 +281,7 @@ impl Shared {
     ) -> Result<crate::organize::UndoResult> {
         use crate::organize::UndoResult;
         let acc = self.account(account_id)?;
+        let _job = self.begin_job(&acc.id)?;
         let now = self.now();
         let entry = acc
             .store
@@ -423,18 +428,28 @@ impl Shared {
         let kind = self.rules_server_kind(&acc).await?;
         let mut set = self.rule_set().await?;
         let plan = self.server_plan(&acc, kind, &set, chosen, release)?;
-        match kind {
+        let key = Written::setting_key(&acc.address());
+        let mut written = match self.setting(&key).await? {
+            Some(json) => self.rules_result(Written::parse(&json))?,
+            None => Written::default(),
+        };
+        let before = written.clone();
+        let done = match kind {
             ServerKind::Sieve => {
                 let mut client = self.sieve_client(&acc).await?;
-                let done = lazymail_rules::apply_sieve(&plan, &mut client).await;
+                let done = lazymail_rules::apply_sieve(&plan, &mut client, &mut written).await;
                 client.logout().await;
-                self.rules_result(done)?;
+                done
             }
             ServerKind::Graph => {
-                let done = lazymail_rules::apply_graph(&plan, &*acc.graph).await;
-                self.rules_result(done)?;
+                lazymail_rules::apply_graph(&plan, &*acc.graph, &mut written).await
             }
+        };
+        // What was made is kept even when the call failed part way, so the next one cleans up.
+        if written != before {
+            self.set_setting(&key, Some(&written.to_json())).await?;
         }
+        self.rules_result(done)?;
         plan.commit(&mut set);
         set.mark_on_computer(release);
         self.save_rule_set(&set).await
@@ -595,6 +610,7 @@ impl Shared {
         sender: &str,
     ) -> Result<ArchiveResult> {
         let acc = self.account(account_id)?;
+        let _job = self.begin_job(&acc.id)?;
         let gmail = acc.account.lock().unwrap().provider == Provider::Gmail;
         let plan = self.rules_result(lazymail_rules::plan_archive(
             &acc.store.lock().unwrap(),
@@ -675,6 +691,3 @@ impl Shared {
         Ok(days)
     }
 }
-        let _job = self.begin_job(&acc.id)?;
-        let _job = self.begin_job(&acc.id)?;
-        let _job = self.begin_job(&acc.id)?;

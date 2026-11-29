@@ -8,6 +8,8 @@ pub enum Error {
     Sieve(String),
     #[error("another Sieve script is active on the server: {0}")]
     OtherScriptActive(String),
+    #[error("the script {0} on the server was changed since Alazy wrote it")]
+    ScriptChanged(String),
     #[error("the unsubscribe request failed: {0}")]
     Http(String),
     #[error("not a link that can be used: {0}")]
