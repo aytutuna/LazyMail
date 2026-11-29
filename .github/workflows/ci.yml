@@ -127,6 +127,21 @@ jobs:
         shell: pwsh
         run: |
           "GGML_DIR=$(./windows/find-ggml.ps1 -Root "$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\build")\" >> $env:GITHUB_ENV
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the web part
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Test the shell
+        run: dotnet test windows/LazyMail.Tests -c Release
+      - name: Build the web view check
+        # Built but not run: it shows that the sandboxed frame's requests are not always seen (see windows/LazyMail.WebCheck).
+        run: dotnet build windows/LazyMail.WebCheck -c Release -p:Platform=x64
       - name: Publish x64
         run: dotnet publish windows/LazyMail.App -c Release -r win-x64 -p:Platform=x64 -p:CoreDir=${{ env.CARGO_TARGET_DIR }}\x86_64-pc-windows-msvc\release\ -p:GgmlDir=$env:GGML_DIR -o "$env:RUNNER_TEMP/publish-x64"
       - name: Check that only the Vulkan backend imports the Vulkan loader
