@@ -11,7 +11,7 @@ use lazymail_accounts::{tls_config, MailAccess, Provider};
 use lazymail_imap::Server;
 use lazymail_rules::{
     plan_server, run_new_mail, Context, Effect, GraphOps, ImapOps, Journal, Lease, ManageSieve,
-    Rule, RuleSet, ServerKind, Transport, MANAGESIEVE_PORT, SETTING_KEY,
+    Rule, RuleSet, RunOn, ServerKind, Transport, MANAGESIEVE_PORT, SETTING_KEY,
 };
 use lazymail_smtp::Address;
 
@@ -138,17 +138,32 @@ impl Shared {
             .collect())
     }
 
-    /// Saves a rule, or replaces the one with its id. Returns it with its id.
+    /// Saves a rule, or replaces the one with its id. Returns it with its id. A rule is put on
+    /// the server only by `rules_server_apply`, so `on_server` of the rule given is ignored.
     pub(crate) async fn rule_save(&self, rule: RuleInfo) -> Result<RuleInfo> {
-        let rule = Rule::from(rule);
+        let mut rule = Rule::from(rule);
+        rule.on = RunOn::Computer;
         let mut set = self.rule_set().await?;
+        Self::not_on_server(&set, &rule.id)?;
         self.rules_result(set.save(rule.clone()))?;
         self.save_rule_set(&set).await?;
         Ok((&rule).into())
     }
 
+    /// A rule the server runs cannot be changed, turned off or removed here: the copy on the
+    /// server would go on running it. The server plan without the rule takes it off first.
+    fn not_on_server(set: &RuleSet, id: &str) -> Result<()> {
+        match set.get(id) {
+            Some(r) if r.on == RunOn::Server => Err(invalid(
+                "this rule runs on the server: write the server plan without it first",
+            )),
+            _ => Ok(()),
+        }
+    }
+
     pub(crate) async fn rule_remove(&self, id: &str) -> Result<bool> {
         let mut set = self.rule_set().await?;
+        Self::not_on_server(&set, id)?;
         let removed = set.remove(id);
         if removed {
             self.save_rule_set(&set).await?;
@@ -158,6 +173,7 @@ impl Shared {
 
     pub(crate) async fn rule_set_enabled(&self, id: &str, enabled: bool) -> Result<()> {
         let mut set = self.rule_set().await?;
+        Self::not_on_server(&set, id)?;
         set.set_enabled(id, enabled);
         self.save_rule_set(&set).await
     }
@@ -339,33 +355,51 @@ impl Shared {
         )
     }
 
+    /// The plan for the rules the server runs now, plus `chosen`, minus `release`: those go
+    /// back to the computer and are left out of what is written.
     fn server_plan(
         &self,
         acc: &AccountRt,
         kind: ServerKind,
         set: &RuleSet,
         chosen: &[String],
+        release: &[String],
     ) -> Result<lazymail_rules::ServerPlan> {
         let folders = acc.store.lock().unwrap().folders()?;
-        Ok(plan_server(kind, &acc.address(), set, chosen, &folders))
+        let mut kept = set.clone();
+        kept.mark_on_computer(release);
+        let chosen: Vec<String> = chosen
+            .iter()
+            .filter(|id| !release.contains(id))
+            .cloned()
+            .collect();
+        Ok(plan_server(kind, &acc.address(), &kept, &chosen, &folders))
     }
 
     pub(crate) async fn rules_server_plan(
         &self,
         account_id: &str,
         chosen: &[String],
+        release: &[String],
     ) -> Result<ServerRulesPlan> {
         let acc = self.account(account_id)?;
         let kind = self.rules_server_kind(&acc).await?;
         let set = self.rule_set().await?;
-        let plan = self.server_plan(&acc, kind, &set, chosen)?;
+        let plan = self.server_plan(&acc, kind, &set, chosen, release)?;
+        let mut back_to_computer = plan.back_to_computer;
+        back_to_computer.extend(
+            release
+                .iter()
+                .filter(|id| set.get(id).is_some_and(|r| r.on == RunOn::Server))
+                .cloned(),
+        );
         Ok(ServerRulesPlan {
             kind: match kind {
                 ServerKind::Sieve => ServerRulesKind::Sieve,
                 ServerKind::Graph => ServerRulesKind::Graph,
             },
             rules: plan.rules,
-            back_to_computer: plan.back_to_computer,
+            back_to_computer,
             script: plan.script,
             graph_rules: plan.graph.into_iter().map(|r| r.display_name).collect(),
             stays: plan
@@ -377,16 +411,18 @@ impl Shared {
     }
 
     /// Writes the plan for `chosen` to the server, after the person has seen
-    /// `rules_server_plan`, and notes in the rules which ones the server now runs.
+    /// `rules_server_plan`, and notes in the rules which ones the server now runs and which
+    /// came back to the computer.
     pub(crate) async fn rules_server_apply(
         &self,
         account_id: &str,
         chosen: &[String],
+        release: &[String],
     ) -> Result<()> {
         let acc = self.account(account_id)?;
         let kind = self.rules_server_kind(&acc).await?;
         let mut set = self.rule_set().await?;
-        let plan = self.server_plan(&acc, kind, &set, chosen)?;
+        let plan = self.server_plan(&acc, kind, &set, chosen, release)?;
         match kind {
             ServerKind::Sieve => {
                 let mut client = self.sieve_client(&acc).await?;
@@ -400,6 +436,7 @@ impl Shared {
             }
         }
         plan.commit(&mut set);
+        set.mark_on_computer(release);
         self.save_rule_set(&set).await
     }
 

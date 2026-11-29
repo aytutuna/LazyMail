@@ -14,7 +14,7 @@ use common::{open, Events, Time};
 use lazymail_core::{
     AccountSetup, AiEngineSpec, AiProvider, ConnectionSecurity, Core, CoreError, CoreEvent,
     DigestResult, OrganizePhase, PowerState, ProviderKind, RuleAction, RuleConditions, RuleInfo,
-    RulesStopped, ServerConfig, ServerRulesKind, UndoResult, UnsubscribeDone, UnsubscribeMethod,
+    ServerConfig, ServerRulesKind, UndoResult, UnsubscribeDone, UnsubscribeMethod,
 };
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -584,14 +584,14 @@ fn rules_run_on_new_mail_only_on_the_main_computer_and_can_be_undone() {
     let now = core.message(id.clone(), report.id).unwrap();
     assert!(!now.summary.flags.flagged && !now.summary.flags.seen);
 
-    // Another device holding the lease with a different main computer does not run them.
+    // A main computer that has never held the lease is off, so this device takes the work.
     core.set_main_computer(Some("0123456789abcdef0123456789abcdef".into()))
         .unwrap();
     s.deliver(mail("Boss <boss@work.example>", "Later", ""));
     core.sync_now(id.clone()).unwrap();
-    let skipped = core.rules_run(id.clone()).unwrap();
-    assert_eq!(skipped.stopped, Some(RulesStopped::NotMainComputer));
-    assert_eq!(skipped.processed, 0);
+    let taken = core.rules_run(id.clone()).unwrap();
+    assert_eq!(taken.stopped, None);
+    assert_eq!(taken.processed, 1, "{taken:?}");
     core.set_main_computer(None).unwrap();
 
     // A proposal is only shown; it is not a rule until it is saved.
@@ -654,14 +654,14 @@ fn unsubscribing_archiving_and_the_digest_work_through_the_facade() {
     assert_eq!((moved.moved, moved.failed.len()), (2, 0), "{moved:?}");
     core.sync_now(id.clone()).unwrap();
     assert_eq!(in_folder(&core, &id, "Archive").len(), 2);
-    let undo = core.organize_undo_rows(id.clone()).unwrap();
+    // Archiving is the rules' work: its moves are in their Undo list, not the organizer's.
+    assert!(core.organize_undo_rows(id.clone()).unwrap().is_empty());
+    let undo = core.rules_undo_rows(id.clone()).unwrap();
     assert_eq!(undo.len(), 2);
     assert_eq!(
-        core.organize_undo_one(id.clone(), undo[0].entry_id)
-            .unwrap(),
+        core.rules_undo(id.clone(), undo[0].entry_id).unwrap(),
         UndoResult::Restored
     );
-
     // The account does not allow the engine, so the newsletter is listed without a summary and
     // the model is never asked.
     let (start, end) = (1_672_704_000, 1_672_704_000 + 86_400);
@@ -733,14 +733,14 @@ fn rules_are_written_to_the_server_after_a_plan_and_listed_read_only() {
     core.sync_now(id.clone()).unwrap();
 
     let plan = core
-        .rules_server_plan(id.clone(), vec![saved.id.clone()])
+        .rules_server_plan(id.clone(), vec![saved.id.clone()], vec![])
         .unwrap();
     assert_eq!(plan.kind, ServerRulesKind::Sieve);
     assert_eq!(plan.rules, vec![saved.id.clone()]);
     assert!(plan.script.unwrap().contains("fileinto"));
     assert!(core.rules_server_filters(id.clone()).unwrap().is_empty());
 
-    core.rules_server_apply(id.clone(), vec![saved.id.clone()])
+    core.rules_server_apply(id.clone(), vec![saved.id.clone()], vec![])
         .unwrap();
     let filters = core.rules_server_filters(id.clone()).unwrap();
     assert_eq!(filters.len(), 1);
@@ -748,8 +748,33 @@ fn rules_are_written_to_the_server_after_a_plan_and_listed_read_only() {
     assert!(core.rules().unwrap()[0].on_server);
 
     // The server runs it now, so the computer leaves it alone: the next plan keeps it there.
-    let plan = core.rules_server_plan(id.clone(), vec![]).unwrap();
-    assert_eq!(plan.rules, vec![saved.id]);
+    let plan = core.rules_server_plan(id.clone(), vec![], vec![]).unwrap();
+    assert_eq!(plan.rules, vec![saved.id.clone()]);
+
+    // The server's copy would go on running a rule that is changed, turned off or removed here,
+    // so none of that is done until the server plan has let it go.
+    assert!(core.rule_remove(saved.id.clone()).is_err());
+    assert!(core.rule_set_enabled(saved.id.clone(), false).is_err());
+    let mut edited = core.rules().unwrap().remove(0);
+    edited.name = "Brief again".into();
+    assert!(core.rule_save(edited.clone()).is_err());
+    // A new rule cannot claim to be on the server either.
+    let mut claimed = rule("Claim", "x@example.test", None, vec![RuleAction::Flag]);
+    claimed.on_server = true;
+    assert!(!core.rule_save(claimed).unwrap().on_server);
+
+    let release = core
+        .rules_server_plan(id.clone(), vec![], vec![saved.id.clone()])
+        .unwrap();
+    assert!(release.rules.is_empty());
+    assert_eq!(release.back_to_computer, vec![saved.id.clone()]);
+    core.rules_server_apply(id.clone(), vec![], vec![saved.id.clone()])
+        .unwrap();
+    assert!(core.rules_server_filters(id.clone()).unwrap().is_empty());
+    assert!(!core.rules().unwrap()[0].on_server);
+    edited.on_server = false;
+    assert_eq!(core.rule_save(edited).unwrap().name, "Brief again");
+    assert!(core.rule_remove(saved.id).unwrap());
 
     clean_sieve(port, &s);
 }

@@ -70,10 +70,15 @@ pub enum RulesCmd {
     ServerPlan {
         account: String,
         rules: Vec<String>,
+        /// Rules the server runs that go back to this computer
+        #[arg(long)]
+        release: Vec<String>,
     },
     ServerApply {
         account: String,
         rules: Vec<String>,
+        #[arg(long)]
+        release: Vec<String>,
     },
     /// The filters already on the server
     Filters {
@@ -219,8 +224,12 @@ pub fn rules(core: &Core, cmd: RulesCmd) -> Result<(), Failure> {
             }
             println!("not saved; the person saves it with rule_save");
         }
-        RulesCmd::ServerPlan { account, rules } => {
-            let p = core.rules_server_plan(account, rules)?;
+        RulesCmd::ServerPlan {
+            account,
+            rules,
+            release,
+        } => {
+            let p = core.rules_server_plan(account, rules, release)?;
             println!("{:?}: {} rule(s) on the server", p.kind, p.rules.len());
             if let Some(script) = p.script {
                 println!("{script}");
@@ -232,7 +241,11 @@ pub fn rules(core: &Core, cmd: RulesCmd) -> Result<(), Failure> {
                 println!("stays on the computer: {} ({})", s.rule_id, s.reason);
             }
         }
-        RulesCmd::ServerApply { account, rules } => core.rules_server_apply(account, rules)?,
+        RulesCmd::ServerApply {
+            account,
+            rules,
+            release,
+        } => core.rules_server_apply(account, rules, release)?,
         RulesCmd::Filters { account } => {
             for f in core.rules_server_filters(account)? {
                 println!(
