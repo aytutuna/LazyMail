@@ -143,7 +143,7 @@ impl Store {
         args.push(Value::Text(addr.to_lowercase()));
         args.push(Value::Integer(limit as i64));
         let mut st = self.conn.prepare(&format!(
-            "SELECT {BRIEF} FROM messages m
+            "SELECT {BRIEF} FROM messages m INDEXED BY messages_from
              WHERE {clause} AND lower(m.from_addr) = ? AND (m.flags & 8) = 0
              ORDER BY m.date DESC, m.id DESC LIMIT ?"
         ))?;

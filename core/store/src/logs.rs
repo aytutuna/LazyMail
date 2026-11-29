@@ -85,6 +85,18 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// One entry that has not expired.
+    pub fn undo_entry(&self, id: i64, now: i64) -> Result<Option<UndoEntry>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT id, kind, payload, created, expires FROM undo_log WHERE id = ?1 AND expires > ?2",
+                params![id, now],
+                undo,
+            )
+            .optional()?)
+    }
+
     /// Removes and returns an entry that is being undone.
     pub fn take_undo(&self, id: i64, now: i64) -> Result<Option<UndoEntry>> {
         self.atomic(|s| {
