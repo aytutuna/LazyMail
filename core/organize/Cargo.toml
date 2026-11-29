@@ -1,0 +1,26 @@
+[package]
+name = "lazymail-organize"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+
+[dependencies]
+async-trait = "0.1"
+lazymail-accounts = { path = "../accounts" }
+lazymail-ai = { path = "../ai", default-features = false }
+lazymail-graph = { path = "../graph" }
+lazymail-imap = { path = "../imap" }
+lazymail-store = { path = "../store" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+lazymail-store = { path = "../store", features = ["test-wrapper"] }
+lazymail-testserver = { path = "../testserver" }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
+wiremock = "0.6"
