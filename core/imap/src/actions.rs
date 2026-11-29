@@ -122,6 +122,66 @@ impl Connection {
         Ok(())
     }
 
+    /// Adds a label to a stored message: a Gmail label on Gmail, an IMAP keyword elsewhere
+    /// (spaces and other characters a keyword cannot hold become underscores).
+    pub async fn add_label(
+        &mut self,
+        store: &Mutex<Store>,
+        message_id: i64,
+        label: &str,
+    ) -> Result<()> {
+        self.change_label(store, message_id, label, true).await
+    }
+
+    pub async fn remove_label(
+        &mut self,
+        store: &Mutex<Store>,
+        message_id: i64,
+        label: &str,
+    ) -> Result<()> {
+        self.change_label(store, message_id, label, false).await
+    }
+
+    async fn change_label(
+        &mut self,
+        store: &Mutex<Store>,
+        message_id: i64,
+        label: &str,
+        on: bool,
+    ) -> Result<()> {
+        let at = locate(store, message_id)?;
+        let sign = if on { '+' } else { '-' };
+        let command = if self.is_gmail() && self.caps.gmail {
+            let name = quote(&utf7::encode(label))?;
+            format!("UID STORE {} {sign}X-GM-LABELS ({name})", at.uid)
+        } else {
+            let keyword: String = label
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || "-_.$".contains(c) {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            if keyword.is_empty() {
+                return Err(Error::Protocol("a label cannot be empty".into()));
+            }
+            format!("UID STORE {} {sign}FLAGS.SILENT ({keyword})", at.uid)
+        };
+        self.ensure(&at.folder).await?;
+        self.exec(&command).await?;
+        let s = store.lock().unwrap();
+        let mut labels = s.labels(message_id)?;
+        labels.retain(|l| l != label);
+        if on {
+            labels.push(label.to_string());
+        }
+        s.set_labels(message_id, &labels)?;
+        Ok(())
+    }
+
     /// Moves a message to another stored folder, with MOVE when the server has it and COPY,
     /// \Deleted and EXPUNGE otherwise. The row keeps its id, thread and attachments, and the
     /// move goes to the undo log, with the new UID when the server reports it.
