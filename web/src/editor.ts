@@ -1,2 +1,177 @@
-const editor = document.getElementById("editor");
-if (editor) editor.contentEditable = "true";
+import { listen, MAX_TEXT, send, type Format, type ToPage } from "./host.ts";
+import { linkTarget } from "./links.ts";
+import { buildQuote, buildQuotePlain, stripActive } from "./quote.ts";
+import { htmlToText, plainToHtml } from "./text.ts";
+
+type SetContent = Extract<ToPage, { type: "set-content" }>;
+
+// Visible words; they move to the host's string files with the shell.
+const words = {
+  bold: "Bold",
+  italic: "Italic",
+  underline: "Underline",
+  bullets: "Bulleted list",
+  numbers: "Numbered list",
+  link: "Link",
+  address: "Link address",
+};
+
+const commands: [string, string, string][] = [
+  ["B", words.bold, "bold"],
+  ["I", words.italic, "italic"],
+  ["U", words.underline, "underline"],
+  ["•", words.bullets, "insertUnorderedList"],
+  ["1.", words.numbers, "insertOrderedList"],
+];
+
+function start(root: HTMLElement): void {
+  let format: Format = "rich";
+  let pasteAsText = false;
+  let dirty = false;
+  let saved: Range | null = null;
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "toolbar";
+  const body = document.createElement("div");
+  body.id = "body";
+  body.spellcheck = true;
+  body.contentEditable = "true";
+  body.setAttribute("role", "textbox");
+  body.setAttribute("aria-multiline", "true");
+  const signature = document.createElement("div");
+  signature.id = "signature";
+  signature.hidden = true;
+  signature.contentEditable = "false";
+  root.append(toolbar, body, signature);
+
+  for (const [label, name, command] of commands) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.title = name;
+    b.setAttribute("aria-label", name);
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", () => document.execCommand(command));
+    toolbar.append(b);
+  }
+
+  const address = document.createElement("input");
+  address.type = "text";
+  address.setAttribute("aria-label", words.address);
+  const link = document.createElement("button");
+  link.type = "button";
+  link.textContent = words.link;
+  const applyLink = () => {
+    const href = linkTarget(address.value);
+    address.setAttribute("aria-invalid", String(href === null));
+    if (href === null) return;
+    body.focus();
+    const sel = document.getSelection();
+    if (saved && sel) {
+      sel.removeAllRanges();
+      sel.addRange(saved);
+    }
+    document.execCommand("createLink", false, href);
+    address.value = "";
+  };
+  link.addEventListener("click", applyLink);
+  address.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      applyLink();
+    }
+  });
+  toolbar.append(address, link);
+
+  document.addEventListener("selectionchange", () => {
+    const sel = document.getSelection();
+    if (sel && sel.rangeCount > 0 && body.contains(sel.anchorNode)) saved = sel.getRangeAt(0).cloneRange();
+  });
+
+  body.addEventListener("input", () => {
+    if (dirty) return;
+    dirty = true;
+    send({ type: "changed" });
+  });
+
+  // Pasted and dropped HTML goes to the host to be cleaned, never in as it is.
+  const take = (data: DataTransfer | null) => {
+    if (!data) return;
+    const html = data.getData("text/html");
+    if (html && format === "rich" && !pasteAsText) {
+      if (html.length <= MAX_TEXT) send({ type: "paste-html", html });
+      return;
+    }
+    const text = data.getData("text/plain");
+    if (text) document.execCommand("insertText", false, text);
+  };
+  body.addEventListener("paste", (e) => {
+    e.preventDefault();
+    take(e.clipboardData);
+  });
+  body.addEventListener("drop", (e) => {
+    e.preventDefault();
+    take(e.dataTransfer);
+  });
+
+  const setContent = (msg: SetContent) => {
+    format = msg.format;
+    pasteAsText = msg.pasteAsText;
+    const plain = format === "plain";
+    toolbar.hidden = plain;
+    body.contentEditable = plain ? "plaintext-only" : "true";
+    body.classList.toggle("plain", plain);
+    if (plain) {
+      const text = msg.text !== "" ? msg.text : htmlToText(msg.html);
+      body.textContent = text + (msg.quote ? buildQuotePlain(msg.quote.kind, msg.quote) : "");
+    } else {
+      body.innerHTML = stripActive(msg.html) + (msg.quote ? buildQuote(msg.quote.kind, msg.quote) : "");
+    }
+    signature.innerHTML = stripActive(msg.signature);
+    signature.hidden = msg.signature === "";
+    dirty = false;
+    const sel = document.getSelection();
+    if (sel) {
+      sel.removeAllRanges();
+      const start = document.createRange();
+      start.setStart(body, 0);
+      start.collapse(true);
+      sel.addRange(start);
+    }
+  };
+
+  const content = (id: string) => {
+    dirty = false;
+    const sig = signature.hidden ? "" : stripActive(signature.innerHTML);
+    if (format === "plain") {
+      const text = body.innerText.replace(/\r\n?/g, "\n").replace(/ /g, " ");
+      const withSig = sig ? `${text}\n-- \n${htmlToText(sig)}` : text;
+      send({ type: "content", id, format, html: plainToHtml(withSig), text: withSig });
+    } else {
+      const html = stripActive(body.innerHTML) + sig;
+      send({ type: "content", id, format, html, text: htmlToText(html) });
+    }
+  };
+
+  listen((msg) => {
+    switch (msg.type) {
+      case "set-content":
+        setContent(msg);
+        break;
+      case "get-content":
+        content(msg.id);
+        break;
+      case "insert-html":
+        body.focus();
+        if (format === "plain") document.execCommand("insertText", false, htmlToText(msg.html));
+        else document.execCommand("insertHTML", false, stripActive(msg.html));
+        break;
+      case "focus":
+        body.focus();
+        break;
+    }
+  });
+}
+
+const root = document.getElementById("editor");
+if (root) start(root);

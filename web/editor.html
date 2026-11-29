@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; img-src data:; style-src 'unsafe-inline'">
 <title>Lazy Mail</title>
+<style>
+html, body { height: 100%; margin: 0; font: 14px system-ui, sans-serif; }
+#editor { display: flex; flex-direction: column; height: 100%; }
+.toolbar { display: flex; gap: 4px; padding: 4px; }
+#body { flex: 1; overflow: auto; padding: 8px; outline: none; }
+#body.plain { white-space: pre-wrap; font-family: ui-monospace, monospace; }
+#signature { padding: 0 8px 8px; }
+</style>
 </head>
 <body>
 <div id="editor"></div>
