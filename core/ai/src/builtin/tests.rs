@@ -97,6 +97,31 @@ async fn a_plain_answer_streams_and_counts_tokens() {
 }
 
 #[tokio::test]
+async fn two_calls_on_one_model_run_one_after_the_other() {
+    use std::sync::Mutex;
+
+    let engine = load(512).await;
+    let order = Mutex::new(Vec::new());
+    let call = |who: u8| {
+        let engine = engine.clone();
+        let order = &order;
+        async move {
+            let mut sink = |_: &str| order.lock().unwrap().push(who);
+            engine
+                .complete(&request("Once upon a time", None, 24), Some(&mut sink))
+                .await
+                .unwrap()
+        }
+    };
+    let (a, b) = tokio::join!(call(1), call(2));
+    assert!(a.usage.output_tokens > 1 && b.usage.output_tokens > 1);
+    let order = order.into_inner().unwrap();
+    // Whichever started first finishes before the other writes a piece.
+    let switches = order.windows(2).filter(|w| w[0] != w[1]).count();
+    assert_eq!(switches, 1, "{order:?}");
+}
+
+#[tokio::test]
 async fn temperature_zero_gives_the_same_answer_twice() {
     let engine = load(512).await;
     let a = engine

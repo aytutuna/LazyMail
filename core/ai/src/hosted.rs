@@ -82,8 +82,9 @@ impl Hosted {
         }
     }
 
-    #[cfg(test)]
-    fn with_endpoint(mut self, endpoint: Endpoint) -> Hosted {
+    /// For tests that stand in for the provider; the core's integration tests use it too.
+    #[doc(hidden)]
+    pub fn with_endpoint(mut self, endpoint: Endpoint) -> Hosted {
         self.endpoint = endpoint;
         self
     }

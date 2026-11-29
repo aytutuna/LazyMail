@@ -23,8 +23,9 @@ impl Gemini {
         }
     }
 
-    #[cfg(test)]
-    fn with_endpoint(mut self, endpoint: Endpoint) -> Gemini {
+    /// For tests that stand in for the provider; the core's integration tests use it too.
+    #[doc(hidden)]
+    pub fn with_endpoint(mut self, endpoint: Endpoint) -> Gemini {
         self.endpoint = endpoint;
         self
     }

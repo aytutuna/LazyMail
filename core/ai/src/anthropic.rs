@@ -27,8 +27,9 @@ impl Anthropic {
         }
     }
 
-    #[cfg(test)]
-    fn with_endpoint(mut self, endpoint: Endpoint) -> Anthropic {
+    /// For tests that stand in for the provider; the core's integration tests use it too.
+    #[doc(hidden)]
+    pub fn with_endpoint(mut self, endpoint: Endpoint) -> Anthropic {
         self.endpoint = endpoint;
         self
     }

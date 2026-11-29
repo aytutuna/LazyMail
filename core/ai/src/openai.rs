@@ -102,6 +102,13 @@ impl OpenAiStyle {
         })
     }
 
+    /// For tests that stand in for the provider; the core's integration tests use it too.
+    #[doc(hidden)]
+    pub fn with_endpoint(mut self, endpoint: Endpoint) -> OpenAiStyle {
+        self.endpoint = endpoint;
+        self
+    }
+
     /// For a provider's address when it is not the usual one, such as an OpenRouter proxy.
     pub fn with_flavor(mut self, flavor: Flavor) -> OpenAiStyle {
         self.flavor = flavor;
