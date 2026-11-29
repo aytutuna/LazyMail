@@ -145,10 +145,15 @@ impl Core {
         self.shared.organize_sample(&account_id, &label, count)
     }
 
-    /// Queues the plan's moves as a run; nothing moves until `organize_run_moves`. None when
-    /// there is nothing to move.
-    pub fn organize_queue_moves(&self, account_id: String) -> Result<Option<i64>, CoreError> {
-        self.shared.organize_queue_moves(&account_id)
+    /// Queues the moves of the plan the person saw, given by its `through`, as a run; nothing
+    /// moves until `organize_run_moves`. Mail that arrived after that plan is not in it. None
+    /// when there is nothing to move.
+    pub fn organize_queue_moves(
+        &self,
+        account_id: String,
+        through: i64,
+    ) -> Result<Option<i64>, CoreError> {
+        self.shared.organize_queue_moves(&account_id, through)
     }
 
     /// Runs that still have moves waiting, after a restart or a stop.

@@ -214,6 +214,77 @@ async fn the_plan_counts_each_folder_and_leaves_protected_and_flagged_mail_out()
 }
 
 #[tokio::test]
+async fn the_queue_holds_the_plan_the_person_saw_and_not_mail_that_came_after() {
+    let s = shop();
+    let o = organizer(&s);
+    look(&s, &o, &sorting(by_sender, by_subject)).await;
+    let plan = o.plan(&scope(&s)).unwrap();
+    let shown = plan.items.iter().filter(|i| i.moves).count();
+
+    // More mail from a sorted sender arrives while the person reads the plan.
+    let late = s.env.add_with(
+        s.env.inbox,
+        "receipts@shopmart.example",
+        "Your order 1004",
+        "body text here",
+        2_000,
+        Flags::default(),
+    );
+    let again = o.plan_through(&scope(&s), Some(plan.through)).unwrap();
+    assert_eq!(again.items.len(), plan.items.len());
+    assert!(again.items.iter().all(|i| i.message_id != late));
+    assert!(o
+        .plan(&scope(&s))
+        .unwrap()
+        .items
+        .iter()
+        .any(|i| i.message_id == late));
+
+    let run = o.queue_moves(&again).unwrap().unwrap();
+    let mut mb = FakeMailbox::new(&s.env.store, LabelKind::Keyword);
+    let report = o
+        .run_moves(&mut mb, run, 200, &stop(), &mut |_| {})
+        .await
+        .unwrap();
+    assert_eq!(report.moved as usize, shown);
+    assert_eq!(s.env.folder_of(late), "INBOX");
+}
+
+#[tokio::test]
+async fn a_queued_message_that_left_the_inbox_is_not_moved() {
+    let s = shop();
+    let o = organizer(&s);
+    look(&s, &o, &sorting(by_sender, by_subject)).await;
+    let plan = o.plan(&scope(&s)).unwrap();
+    let run = o.queue_moves(&plan).unwrap().unwrap();
+
+    // The person filed one of them by hand after confirming.
+    let taxes = s
+        .env
+        .store
+        .lock()
+        .unwrap()
+        .upsert_folder("Taxes", None)
+        .unwrap()
+        .id;
+    let filed = s.receipts[0];
+    s.env
+        .store
+        .lock()
+        .unwrap()
+        .move_message(filed, taxes, None)
+        .unwrap();
+
+    let mut mb = FakeMailbox::new(&s.env.store, LabelKind::Keyword);
+    let report = o
+        .run_moves(&mut mb, run, 200, &stop(), &mut |_| {})
+        .await
+        .unwrap();
+    assert_eq!((report.moved, report.skipped), (12, 1));
+    assert_eq!(s.env.folder_of(filed), "Taxes");
+}
+
+#[tokio::test]
 async fn nothing_moves_until_the_moves_are_queued_and_run_and_unread_stays_unread() {
     let s = shop();
     let o = organizer(&s);

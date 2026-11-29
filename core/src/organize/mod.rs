@@ -160,6 +160,7 @@ impl Shared {
 
     pub(crate) async fn organize_look(&self, account_id: &str) -> Result<OrganizeLookReport> {
         let acc = self.account(account_id)?;
+        let _job = self.begin_job(&acc.id)?;
         let org = self.organizer(&acc)?;
         let scope = self.org_scope(&acc)?;
         let tools = self.ai_tools(TASK).await?;
@@ -269,6 +270,7 @@ impl Shared {
         account_id: &str,
     ) -> Result<OrganizeLabelReport> {
         let acc = self.account(account_id)?;
+        let _job = self.begin_job(&acc.id)?;
         let org = self.organizer(&acc)?;
         let scope = self.org_scope(&acc)?;
         let plan = self.org_result(&acc, org.plan(&scope))?;
@@ -313,11 +315,15 @@ impl Shared {
         Ok(self.org_result(&acc, org.adopt_labels(&labels))? as u32)
     }
 
-    pub(crate) fn organize_queue_moves(&self, account_id: &str) -> Result<Option<i64>> {
+    pub(crate) fn organize_queue_moves(
+        &self,
+        account_id: &str,
+        through: i64,
+    ) -> Result<Option<i64>> {
         let acc = self.account(account_id)?;
         let org = self.organizer(&acc)?;
         let scope = self.org_scope(&acc)?;
-        let plan = self.org_result(&acc, org.plan(&scope))?;
+        let plan = self.org_result(&acc, org.plan_through(&scope, Some(through)))?;
         self.org_result(&acc, org.queue_moves(&plan))
     }
 
@@ -337,6 +343,7 @@ impl Shared {
         run: i64,
     ) -> Result<OrganizeMoveReport> {
         let acc = self.account(account_id)?;
+        let _job = self.begin_job(&acc.id)?;
         let org = self.organizer(&acc)?;
         let stop = self.organize.start(account_id);
         let now = self.now();
@@ -385,6 +392,7 @@ impl Shared {
         entry_id: i64,
     ) -> Result<UndoResult> {
         let acc = self.account(account_id)?;
+        let _job = self.begin_job(&acc.id)?;
         let org = self.organizer(&acc)?;
         let now = self.now();
         let done = on_server!(self, acc, ImapMailbox, GraphMailbox, |mb| org
@@ -402,6 +410,7 @@ impl Shared {
         run: Option<i64>,
     ) -> Result<OrganizeUndoReport> {
         let acc = self.account(account_id)?;
+        let _job = self.begin_job(&acc.id)?;
         let org = self.organizer(&acc)?;
         let stop = self.organize.start(account_id);
         let now = self.now();
@@ -481,8 +490,3 @@ impl Shared {
         self.org_result(&acc, org.confirm_proposals(message_ids))
     }
 }
-        let _job = self.begin_job(&acc.id)?;
-        let _job = self.begin_job(&acc.id)?;
-        let _job = self.begin_job(&acc.id)?;
-        let _job = self.begin_job(&acc.id)?;
-        let _job = self.begin_job(&acc.id)?;

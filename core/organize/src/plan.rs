@@ -43,6 +43,9 @@ pub struct Plan {
     /// Messages whose sender has no decision yet, or a mixed sender's emails not yet read.
     pub undecided: u32,
     pub items: Vec<PlanItem>,
+    /// The plan covers the mail that had arrived by this arrival number (`last_arrival`). Mail
+    /// after it is new mail, which gets proposals and is not moved with this plan.
+    pub through: i64,
 }
 
 /// A sender whose mail never moves, for the protected list in Organize.
@@ -66,8 +69,19 @@ pub struct UnsureSender {
 impl Organizer<'_> {
     /// What would happen to the scope's mail, with a count for every folder. Nothing is changed.
     pub fn plan(&self, scope: &Scope) -> Result<Plan> {
+        self.plan_through(scope, None)
+    }
+
+    /// The plan for the mail that had arrived by `through`, as a plan made then showed it, or
+    /// for all of it.
+    pub fn plan_through(&self, scope: &Scope, through: Option<i64>) -> Result<Plan> {
         let s = self.st();
-        let messages = s.scope_messages(scope)?;
+        let through = through.map_or_else(|| s.last_arrival(), Ok)?;
+        let messages: Vec<_> = s
+            .scope_messages(scope)?
+            .into_iter()
+            .filter(|m| m.arrival <= through)
+            .collect();
         let senders: HashMap<String, SenderDecision> = s
             .organize_decisions()?
             .into_iter()
@@ -84,6 +98,7 @@ impl Organizer<'_> {
             flagged: 0,
             undecided: 0,
             items: Vec::new(),
+            through,
         };
         let mut in_place: HashMap<String, u32> = HashMap::new();
         for m in &messages {

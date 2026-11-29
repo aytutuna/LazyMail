@@ -107,6 +107,9 @@ pub struct OrganizePlan {
     pub flagged: u32,
     /// Messages not decided yet; a look decides them.
     pub undecided: u32,
+    /// Hand this to `organize_queue_moves` to move what this plan shows and nothing that
+    /// arrived after it: new mail gets proposals.
+    pub through: i64,
 }
 
 impl From<org::Plan> for OrganizePlan {
@@ -127,6 +130,7 @@ impl From<org::Plan> for OrganizePlan {
             protected: p.protected,
             flagged: p.flagged,
             undecided: p.undecided,
+            through: p.through,
         }
     }
 }

@@ -52,6 +52,8 @@ pub struct Brief {
     pub date: i64,
     pub flags: Flags,
     pub message_id: Option<String>,
+    /// When the message reached the store; see `Store::last_arrival`.
+    pub arrival: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,11 +97,13 @@ fn brief(r: &rusqlite::Row) -> rusqlite::Result<Brief> {
         date: r.get(5)?,
         flags: Flags::from_bits(r.get(6)?),
         message_id: r.get(7)?,
+        arrival: r.get(8)?,
     })
 }
 
 const BRIEF: &str =
-    "m.id, m.folder_id, lower(m.from_addr), m.subject, m.preview, m.date, m.flags, m.message_id";
+    "m.id, m.folder_id, lower(m.from_addr), m.subject, m.preview, m.date, m.flags, \
+     m.message_id, m.arrival";
 
 fn mv(r: &rusqlite::Row) -> rusqlite::Result<OrganizeMove> {
     Ok(OrganizeMove {

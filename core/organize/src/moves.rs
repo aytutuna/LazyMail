@@ -144,6 +144,13 @@ impl Organizer<'_> {
         if m.flags.flagged {
             return Ok(Moved::Skipped("the message was flagged since".into()));
         }
+        let in_inbox = if mailbox.kind() == LabelKind::Gmail {
+            m.labels.iter().any(|l| l == INBOX_LABEL)
+        } else {
+            self.st()
+                .folder(m.folder_id)?
+                .is_some_and(|f| f.role.as_deref() == Some("inbox"))
+        };
         if self.protected.covers(&m.from_addr).is_some() {
             return Ok(Moved::Skipped("the sender is protected".into()));
         }
@@ -164,6 +171,11 @@ impl Organizer<'_> {
                 .collect();
             if add.is_empty() && remove.is_empty() {
                 return Ok(Moved::Skipped("the message is already there".into()));
+            }
+            if !in_inbox {
+                return Ok(Moved::Skipped(
+                    "the message is no longer in the Inbox".into(),
+                ));
             }
             match mailbox.relabel(message_id, &add, &remove).await {
                 Ok(()) => {}
@@ -197,6 +209,11 @@ impl Organizer<'_> {
         };
         if m.folder_id == folder {
             return Ok(Moved::Skipped("the message is already there".into()));
+        }
+        if !in_inbox {
+            return Ok(Moved::Skipped(
+                "the message is no longer in the Inbox".into(),
+            ));
         }
         let uid = match mailbox.move_to_folder(message_id, folder).await {
             Ok(uid) => uid,

@@ -163,10 +163,13 @@ pub fn organize(core: &Core, account: String, cmd: OrganizeCmd) -> Result<(), Fa
                 println!("{:>6} {:<36} {}", s.message_id, s.address, s.subject);
             }
         }
-        OrganizeCmd::Queue => match core.organize_queue_moves(a)? {
-            Some(run) => println!("run {run}"),
-            None => println!("nothing to move"),
-        },
+        OrganizeCmd::Queue => {
+            let through = core.organize_plan(a.clone())?.through;
+            match core.organize_queue_moves(a, through)? {
+                Some(run) => println!("run {run}"),
+                None => println!("nothing to move"),
+            }
+        }
         OrganizeCmd::Runs => {
             for r in core.organize_unfinished_runs(a)? {
                 println!(
