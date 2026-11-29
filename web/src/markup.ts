@@ -103,7 +103,7 @@ export function tokenize(html: string): Token[] {
         i = end < 0 ? html.length : end + 1;
         out.push({ kind: "comment" });
       } else {
-        out.push({ kind: "text", text: "<" });
+        out.push({ kind: "text", text: "&lt;" });
         i = lt + 1;
       }
       continue;
@@ -114,7 +114,7 @@ export function tokenize(html: string): Token[] {
     out.push({ kind: "tag", name, closing, attrs });
     i = end;
     if (!closing && RAW_TEXT.has(name)) {
-      const closeTag = new RegExp(`</${name}`, "gi");
+      const closeTag = new RegExp(`</${name}(?=[\\s/>]|$)`, "gi");
       closeTag.lastIndex = i;
       const stop = closeTag.exec(html)?.index ?? html.length;
       out.push({ kind: "raw", name, text: html.slice(i, stop) });

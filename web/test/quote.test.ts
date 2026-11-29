@@ -82,3 +82,15 @@ test("a plain forward carries the header and the body unquoted", () => {
   assert.ok(text.startsWith("\n\n---------- Forwarded message ----------\nFrom: Ana <ana@example.com>\n"));
   assert.ok(text.endsWith("\n\nSee you at nine."));
 });
+
+test("a lone angle bracket cannot rebuild a dropped tag", () => {
+  assert.equal(stripActive("<<html>style>*{display:none}</style>"), "&lt;style>*{display:none}");
+  assert.equal(stripActive("<<!---->style>.t{}</style>"), "&lt;style>.t{}");
+  assert.equal(stripActive("<<html>base href=https://evil.example/>"), "&lt;base href=https://evil.example/>");
+});
+
+test("a style block ends only at a real end tag", () => {
+  const out = stripActive('<style>x</stylex><<html>meta http-equiv=refresh content="0;url=https://evil.example/"></style>ok');
+  assert.ok(!out.includes("<meta"));
+  assert.ok(out.endsWith("ok"));
+});
