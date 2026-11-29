@@ -498,7 +498,11 @@ fn engines_are_checked_when_added_and_tested_on_request() {
     ));
 }
 
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[cfg(not(any(
+    target_os = "ios",
+    target_os = "android",
+    all(windows, target_arch = "aarch64")
+)))]
 mod builtin {
     use super::*;
 

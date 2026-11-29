@@ -28,8 +28,9 @@ thiserror = "2"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "sync", "time"] }
 uniffi = "=0.32.0"
 
-# The built-in engine needs llama.cpp, which is not built for phones until M9.
-[target.'cfg(not(any(target_os = "ios", target_os = "android")))'.dependencies]
+# The built-in engine needs llama.cpp, which is not built for phones until M9, and which MSVC cannot
+# build for Windows on ARM (it needs clang there).
+[target.'cfg(not(any(target_os = "ios", target_os = "android", all(windows, target_arch = "aarch64"))))'.dependencies]
 lazymail-ai = { path = "ai", default-features = false, features = ["llama"] }
 
 [features]

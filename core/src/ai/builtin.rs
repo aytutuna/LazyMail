@@ -11,7 +11,11 @@ use super::*;
 
 const MODELS_DIR: &str = "models";
 
-#[cfg(not(any(target_os = "ios", target_os = "android")))]
+#[cfg(not(any(
+    target_os = "ios",
+    target_os = "android",
+    all(windows, target_arch = "aarch64")
+)))]
 mod loaded {
     use std::path::Path;
     use std::sync::Mutex;
@@ -106,7 +110,11 @@ mod loaded {
     }
 }
 
-#[cfg(any(target_os = "ios", target_os = "android"))]
+#[cfg(any(
+    target_os = "ios",
+    target_os = "android",
+    all(windows, target_arch = "aarch64")
+))]
 mod loaded {
     use std::path::Path;
 
