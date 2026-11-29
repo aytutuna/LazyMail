@@ -16,6 +16,9 @@ targets = [
 
 [advisories]
 version = 2
+ignore = [
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.x selects AVX-512 only on nightly; every build is stable" },
+]
 
 [licenses]
 private = { ignore = true }
