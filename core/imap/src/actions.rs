@@ -134,7 +134,10 @@ impl Connection {
     ) -> Result<Option<Placed>> {
         let (moved, undo) = self.move_unrecorded(store, message_id, to_folder).await?;
         let payload = serde_json::to_vec(&undo).expect("plain data serializes");
-        store.lock().unwrap().push_undo("imap-move", &payload, now)?;
+        store
+            .lock()
+            .unwrap()
+            .push_undo("imap-move", &payload, now)?;
         Ok(moved)
     }
 
@@ -204,8 +207,11 @@ impl Connection {
         let at = locate(store, message_id)?;
         self.ensure(&at.folder).await?;
         let sign = if on { '+' } else { '-' };
-        self.exec(&format!("UID STORE {} {sign}FLAGS.SILENT ({keyword})", at.uid))
-            .await?;
+        self.exec(&format!(
+            "UID STORE {} {sign}FLAGS.SILENT ({keyword})",
+            at.uid
+        ))
+        .await?;
         Ok(())
     }
 
@@ -346,9 +352,9 @@ impl Connection {
 }
 
 fn gmail_label(label: &str) -> Result<String> {
-    let system = label.strip_prefix('\\').is_some_and(|rest| {
-        !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric())
-    });
+    let system = label
+        .strip_prefix('\\')
+        .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_alphanumeric()));
     if system {
         Ok(label.to_string())
     } else {

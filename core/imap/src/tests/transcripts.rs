@@ -1116,7 +1116,11 @@ async fn gmail_labels_are_added_and_removed_in_one_message_row() {
     let mut conn = open(&replay, Provider::Other, false).await.unwrap();
     let (_dir, store) = store();
     let (id, _) = with_message(&store, 38);
-    store.lock().unwrap().set_labels(id, &["\\Inbox".into()]).unwrap();
+    store
+        .lock()
+        .unwrap()
+        .set_labels(id, &["\\Inbox".into()])
+        .unwrap();
     conn.set_gmail_labels(
         &store,
         id,
@@ -1145,9 +1149,16 @@ async fn keywords_are_set_and_cleared_and_bad_ones_refused() {
     let mut conn = open(&replay, Provider::Other, false).await.unwrap();
     let (_dir, store) = store();
     let (id, _) = with_message(&store, 38);
-    conn.set_keyword(&store, id, "Alazy-Receipts", true).await.unwrap();
-    conn.set_keyword(&store, id, "Alazy-Receipts", false).await.unwrap();
-    assert!(conn.set_keyword(&store, id, "has space", true).await.is_err());
+    conn.set_keyword(&store, id, "Alazy-Receipts", true)
+        .await
+        .unwrap();
+    conn.set_keyword(&store, id, "Alazy-Receipts", false)
+        .await
+        .unwrap();
+    assert!(conn
+        .set_keyword(&store, id, "has space", true)
+        .await
+        .is_err());
     drop(conn);
     replay.finish().unwrap();
 }

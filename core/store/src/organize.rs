@@ -175,11 +175,11 @@ impl Store {
     }
 
     pub fn max_message_id(&self) -> Result<i64> {
-        Ok(self.conn.query_row(
-            "SELECT coalesce(max(id), 0) FROM messages",
-            [],
-            |r| r.get(0),
-        )?)
+        Ok(self
+            .conn
+            .query_row("SELECT coalesce(max(id), 0) FROM messages", [], |r| {
+                r.get(0)
+            })?)
     }
 
     /// The To and Cc texts of everything the person has sent: the Sent folders, and for Gmail the
@@ -205,6 +205,26 @@ impl Store {
                 |r| r.get(0),
             )
             .optional()?)
+    }
+
+    /// Rows with this Message-ID header, in any folder.
+    pub fn find_by_rfc_id(&self, message_id: &str) -> Result<Vec<i64>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id FROM messages WHERE message_id = ?1")?;
+        let rows = st.query_map([message_id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Every message the organizer labelled, with the label and the Message-ID header.
+    pub fn organize_labelled_all(&self) -> Result<Vec<(String, String)>> {
+        let mut st = self.conn.prepare(
+            "SELECT m.message_id, o.label FROM organize_labelled o
+             JOIN messages m ON m.id = o.message_id WHERE m.message_id IS NOT NULL
+             ORDER BY o.message_id",
+        )?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn add_label(&self, id: i64, label: &str) -> Result<()> {
@@ -277,7 +297,8 @@ impl Store {
         Ok(())
     }
 
-    /// Renames a category in the decisions and in the record of applied labels.
+    /// Renames a category in the decisions. The record of applied labels keeps the old name, as the
+    /// server still carries it.
     pub fn organize_rename_category(&self, old: &str, new: &str) -> Result<()> {
         self.atomic(|s| {
             s.conn.execute(
@@ -286,10 +307,6 @@ impl Store {
             )?;
             s.conn.execute(
                 "UPDATE organize_emails SET category = ?2 WHERE category = ?1",
-                params![old, new],
-            )?;
-            s.conn.execute(
-                "UPDATE organize_labelled SET label = ?2 WHERE label = ?1",
                 params![old, new],
             )?;
             Ok(())

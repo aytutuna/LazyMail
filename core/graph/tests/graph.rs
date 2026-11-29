@@ -1076,8 +1076,7 @@ async fn a_new_folder_gets_a_row_and_a_category_keeps_the_others() {
         .and(path("/me/mailFolders"))
         .and(body_json(serde_json::json!({ "displayName": "Receipts" })))
         .respond_with(
-            ResponseTemplate::new(201)
-                .set_body_raw(r#"{"id":"receipts-id"}"#, "application/json"),
+            ResponseTemplate::new(201).set_body_raw(r#"{"id":"receipts-id"}"#, "application/json"),
         )
         .expect(1)
         .mount(&e.server)

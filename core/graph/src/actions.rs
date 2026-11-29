@@ -88,10 +88,7 @@ impl<T: TokenSource> Graph<T> {
             categories: Vec<String>,
         }
         let (_, graph_id) = message(store, message_id)?;
-        let url = self.url(
-            &["me", "messages", &graph_id],
-            &[("$select", "categories")],
-        );
+        let url = self.url(&["me", "messages", &graph_id], &[("$select", "categories")]);
         let current: Current = self.get_json(url).await?;
         let mut categories = current.categories;
         categories.retain(|c| c != category);

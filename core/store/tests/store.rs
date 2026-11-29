@@ -1453,7 +1453,9 @@ fn sender_groups_and_organizer_queue() {
     c.from_name = "Shop Team".into();
     c.flags.seen = true;
     store.insert_message(&c).unwrap();
-    store.insert_message(&msg(other, "elsewhere", "body", 5)).unwrap();
+    store
+        .insert_message(&msg(other, "elsewhere", "body", 5))
+        .unwrap();
     let mut d = msg(sent, "out", "body", 40);
     d.to = "Carol <carol@example.com>".into();
     store.insert_message(&d).unwrap();
@@ -1466,14 +1468,18 @@ fn sender_groups_and_organizer_queue() {
     assert_eq!(groups[0].addr, "shop@example.com");
     assert_eq!((groups[0].count, groups[0].unread), (2, 1));
     assert_eq!(groups[0].name, "Shop Team");
-    let recent = store.sender_messages(&scope, "SHOP@example.com", 1).unwrap();
+    let recent = store
+        .sender_messages(&scope, "SHOP@example.com", 1)
+        .unwrap();
     assert_eq!(recent[0].subject, "three");
     assert_eq!(store.scope_messages(&scope).unwrap().len(), 3);
     assert_eq!(store.scope_messages_after(&scope, a).unwrap().len(), 2);
     assert!(store.sent_recipients().unwrap()[0].contains("carol@example.com"));
 
     store.add_label(a, "Receipts").unwrap();
-    let by_label = store.sender_groups(&Scope::Label("Receipts".into())).unwrap();
+    let by_label = store
+        .sender_groups(&Scope::Label("Receipts".into()))
+        .unwrap();
     assert_eq!(by_label.len(), 1);
     store.remove_label(a, "Receipts").unwrap();
     assert!(store
@@ -1493,7 +1499,10 @@ fn sender_groups_and_organizer_queue() {
     assert_eq!(store.organize_new_run().unwrap(), batch + 1);
     store.organize_set_labelled(a, Some("Bills")).unwrap();
     store.organize_rename_category("Bills", "Invoices").unwrap();
-    assert_eq!(store.organize_labelled(a).unwrap().as_deref(), Some("Invoices"));
+    assert_eq!(
+        store.organize_labelled(a).unwrap().as_deref(),
+        Some("Bills")
+    );
 
     store
         .organize_set_decision(&SenderDecision {
