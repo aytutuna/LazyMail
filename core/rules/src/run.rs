@@ -258,7 +258,7 @@ async fn act<O: MailOps>(
                 return Ok(Effect::Unchanged);
             }
             // Only a label this rule put on is taken off again by Undo.
-            let to = Some(folder.as_str()).filter(|_| !has);
+            let to = (!has).then_some(folder.as_str());
             ops.leave_inbox(m.id, to, cx.now).await?;
             Ok(Effect::Done)
         }
