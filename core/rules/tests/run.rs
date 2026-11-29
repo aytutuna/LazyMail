@@ -1,0 +1,499 @@
+mod common;
+
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+
+use common::{FakeOps, Held, Mailbox, NOW};
+use lazymail_rules::{
+    revert, run_new_mail, Action, Conditions, Context, Effect, Lease, Reverted, Rule, RuleSet,
+    RunOn, Stopped,
+};
+use lazymail_smtp::Address;
+use lazymail_sync::{Clock, Identity, MemoryFolder, Replica, MAIN_DEVICE};
+
+fn me() -> Address {
+    Address::named("Me", "me@example.test")
+}
+
+fn cx(me: &Address) -> Context<'_> {
+    Context {
+        account: "acct",
+        me,
+        now: NOW,
+    }
+}
+
+fn from(who: &str) -> Conditions {
+    Conditions {
+        from: vec![who.into()],
+        ..Conditions::default()
+    }
+}
+
+fn rules(list: Vec<Rule>) -> RuleSet {
+    let mut set = RuleSet::default();
+    for r in list {
+        set.save(r).unwrap();
+    }
+    set
+}
+
+/// A mailbox that has had its first run, so only new mail counts.
+async fn started(mb: &Mailbox, set: &RuleSet) {
+    let me = me();
+    let mut ops = FakeOps::new(mb);
+    let report = run_new_mail(&cx(&me), &mb.store, set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert!(report.first_run);
+}
+
+#[tokio::test]
+async fn mail_that_was_already_there_is_left_alone() {
+    let mb = Mailbox::new();
+    let old = mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW - 100);
+    let set = rules(vec![Rule::new(
+        "shop",
+        from("shop@"),
+        vec![Action::MarkRead],
+    )]);
+    started(&mb, &set).await;
+    assert!(!mb.message(old).flags.seen);
+}
+
+#[tokio::test]
+async fn new_mail_gets_every_action_and_each_goes_in_the_undo_list() {
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new(
+        "receipts",
+        from("shop@"),
+        vec![
+            Action::Label {
+                name: "Bills".into(),
+            },
+            Action::Flag,
+            Action::MarkRead,
+            Action::Notify,
+            Action::ForwardDraft {
+                to: "books@example.org".into(),
+            },
+            Action::Move {
+                folder: "Receipts".into(),
+            },
+        ],
+    )]);
+    started(&mb, &set).await;
+    let id = mb.add(
+        mb.inbox,
+        "Shop <shop@example.com>",
+        "Your order",
+        "Thanks",
+        NOW,
+    );
+    let other = mb.add(mb.inbox, "friend@example.com", "Hi", "x", NOW);
+
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    let report = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert_eq!(report.processed, 2);
+    assert!(report.outcomes.iter().all(|o| o.effect == Effect::Done));
+    assert_eq!(report.outcomes.len(), 6);
+    assert_eq!(report.notices.len(), 1);
+    assert_eq!(report.notices[0].subject, "Your order");
+    assert_eq!(report.notices[0].from, "Shop <shop@example.com>");
+
+    let m = mb.message(id);
+    assert_eq!(m.folder_id, mb.receipts);
+    assert!(m.flags.seen && m.flags.flagged);
+    assert_eq!(m.labels, ["Bills"]);
+    assert!(!mb.message(other).flags.seen);
+
+    // The forward is a draft to the address in the rule, quoting the message.
+    assert_eq!(ops.drafts.len(), 1);
+    let draft = String::from_utf8(ops.drafts[0].clone()).unwrap();
+    assert!(draft.contains("books@example.org"), "{draft}");
+    assert!(draft.contains("Fwd: Your order"), "{draft}");
+    assert!(draft.contains("Forwarded message"), "{draft}");
+
+    let kinds: Vec<String> = mb
+        .store
+        .lock()
+        .unwrap()
+        .undo_entries(NOW)
+        .unwrap()
+        .into_iter()
+        .map(|e| e.kind)
+        .collect();
+    for kind in ["rule-label", "rule-flags", "rule-draft", "imap-move"] {
+        assert!(kinds.iter().any(|k| k == kind), "{kind} in {kinds:?}");
+    }
+    // Flag and mark read are two changes and two entries.
+    assert_eq!(kinds.iter().filter(|k| *k == "rule-flags").count(), 2);
+}
+
+#[tokio::test]
+async fn a_message_is_never_run_twice() {
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new(
+        "label",
+        from("shop@"),
+        vec![Action::ForwardDraft {
+            to: "books@example.org".into(),
+        }],
+    )]);
+    started(&mb, &set).await;
+    mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    for _ in 0..3 {
+        run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+            .await
+            .unwrap();
+    }
+    assert_eq!(ops.drafts.len(), 1);
+}
+
+#[tokio::test]
+async fn only_the_main_computer_runs() {
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new("r", from("shop@"), vec![Action::Flag])]);
+    started(&mb, &set).await;
+    let id = mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    let report = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(false))
+        .await
+        .unwrap();
+    assert_eq!(report.stopped, Some(Stopped::NotMainComputer));
+    assert_eq!(report.processed, 0);
+    assert!(ops.calls.is_empty());
+    assert!(!mb.message(id).flags.flagged);
+
+    // The mail is still waiting when this device becomes the main computer.
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert!(mb.message(id).flags.flagged);
+}
+
+struct LosesTheLease(u32);
+
+impl Lease for LosesTheLease {
+    async fn held(&mut self) -> lazymail_rules::Result<bool> {
+        self.0 = self.0.saturating_sub(1);
+        Ok(self.0 > 0)
+    }
+}
+
+#[tokio::test]
+async fn a_lease_lost_half_way_stops_the_run_and_the_next_device_takes_the_rest() {
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new("r", from("shop@"), vec![Action::Flag])]);
+    started(&mb, &set).await;
+    let a = mb.add(mb.inbox, "shop@example.com", "One", "x", NOW);
+    let b = mb.add(mb.inbox, "shop@example.com", "Two", "x", NOW + 1);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    // Held at the start and before the first message, gone before the second.
+    let report = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut LosesTheLease(3))
+        .await
+        .unwrap();
+    assert_eq!(report.stopped, Some(Stopped::LeaseLost));
+    assert_eq!(report.processed, 1);
+    assert!(mb.message(a).flags.flagged && !mb.message(b).flags.flagged);
+
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert!(mb.message(b).flags.flagged);
+    assert_eq!(ops.calls.len(), 2);
+}
+
+#[tokio::test]
+async fn a_failed_action_is_reported_and_not_tried_again() {
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new(
+        "r",
+        from("shop@"),
+        vec![
+            Action::Move {
+                folder: "Nowhere".into(),
+            },
+            Action::Flag,
+        ],
+    )]);
+    started(&mb, &set).await;
+    let id = mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    let report = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert_eq!(report.outcomes.len(), 2);
+    assert!(matches!(&report.outcomes[0].effect, Effect::Failed(why) if why.contains("Nowhere")));
+    assert_eq!(report.outcomes[1].effect, Effect::Done);
+    assert!(mb.message(id).flags.flagged);
+
+    ops.fail = Some("flags");
+    let again = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert_eq!(again.processed, 0);
+}
+
+#[tokio::test]
+async fn a_rule_that_moves_ends_the_rules_for_that_message() {
+    let mb = Mailbox::new();
+    let set = rules(vec![
+        Rule::new(
+            "to receipts",
+            from("shop@"),
+            vec![Action::Move {
+                folder: "Receipts".into(),
+            }],
+        ),
+        Rule::new(
+            "to archive",
+            from("shop@"),
+            vec![Action::Move {
+                folder: "Archive".into(),
+            }],
+        ),
+        Rule::new("flag", from("shop@"), vec![Action::Flag]),
+    ]);
+    started(&mb, &set).await;
+    let id = mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    let m = mb.message(id);
+    assert_eq!(m.folder_id, mb.receipts);
+    assert!(!m.flags.flagged);
+}
+
+#[tokio::test]
+async fn disabled_server_and_other_account_rules_do_not_run_here() {
+    let mb = Mailbox::new();
+    let mut off = Rule::new("off", from("shop@"), vec![Action::Flag]);
+    off.enabled = false;
+    let mut server = Rule::new("server", from("shop@"), vec![Action::Flag]);
+    server.on = RunOn::Server;
+    let mut elsewhere = Rule::new("elsewhere", from("shop@"), vec![Action::Flag]);
+    elsewhere.conditions.account = Some("other".into());
+    let set = rules(vec![off, server, elsewhere]);
+    started(&mb, &set).await;
+    let id = mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    let report = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert_eq!(report.processed, 1);
+    assert!(report.outcomes.is_empty());
+    assert!(!mb.message(id).flags.flagged);
+}
+
+#[tokio::test]
+async fn a_rule_about_words_waits_for_a_message_that_has_no_text_yet() {
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new(
+        "words",
+        Conditions {
+            words: vec!["invoice".into()],
+            ..Conditions::default()
+        },
+        vec![Action::Flag],
+    )]);
+    started(&mb, &set).await;
+    let id = mb.add(mb.inbox, "a@example.com", "Hello", "x", NOW - 60);
+    // The body has not arrived: only the header is stored.
+    {
+        let s = mb.store.lock().unwrap();
+        s.set_bodies(id, None, None).unwrap();
+    }
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    let report = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert_eq!(report.stopped, Some(Stopped::WaitingForBody));
+    assert_eq!(report.processed, 0);
+
+    // The text arrives and the rule applies.
+    mb.store
+        .lock()
+        .unwrap()
+        .set_bodies(id, Some("Your invoice is attached"), None)
+        .unwrap();
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert!(mb.message(id).flags.flagged);
+
+    // An hour on, a message that never got its text is let through.
+    let late = mb.add(mb.inbox, "a@example.com", "Hello", "x", NOW - 7200);
+    mb.store
+        .lock()
+        .unwrap()
+        .set_bodies(late, None, None)
+        .unwrap();
+    let report = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert_eq!(report.processed, 1);
+    assert!(!mb.message(late).flags.flagged);
+}
+
+#[tokio::test]
+async fn undo_puts_back_what_the_rules_changed_unless_it_changed_since() {
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new(
+        "r",
+        from("shop@"),
+        vec![
+            Action::Label {
+                name: "Bills".into(),
+            },
+            Action::MarkRead,
+            Action::ForwardDraft {
+                to: "books@example.org".into(),
+            },
+        ],
+    )]);
+    started(&mb, &set).await;
+    let id = mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+
+    let entries = mb.store.lock().unwrap().undo_entries(NOW).unwrap();
+    assert_eq!(entries.len(), 3);
+    let by = |kind: &str| entries.iter().find(|e| e.kind == kind).unwrap().clone();
+
+    // The person marked the message unread again themselves, so that entry is skipped.
+    mb.store
+        .lock()
+        .unwrap()
+        .set_flags(id, lazymail_store::Flags::default())
+        .unwrap();
+    assert_eq!(
+        revert(&mb.store, &mut ops, &by("rule-flags"), NOW)
+            .await
+            .unwrap(),
+        Reverted::Skipped("the message was changed since")
+    );
+    assert_eq!(
+        revert(&mb.store, &mut ops, &by("rule-label"), NOW)
+            .await
+            .unwrap(),
+        Reverted::Restored
+    );
+    assert!(mb.message(id).labels.is_empty());
+    assert_eq!(
+        revert(&mb.store, &mut ops, &by("rule-draft"), NOW)
+            .await
+            .unwrap(),
+        Reverted::Restored
+    );
+    assert!(ops.drafts.is_empty());
+    assert!(mb
+        .store
+        .lock()
+        .unwrap()
+        .undo_entries(NOW)
+        .unwrap()
+        .is_empty());
+
+    let other = lazymail_store::UndoEntry {
+        id: 1,
+        kind: "imap-move".into(),
+        payload: Vec::new(),
+        created: NOW,
+        expires: NOW + 1,
+    };
+    assert_eq!(
+        revert(&mb.store, &mut ops, &other, NOW).await.unwrap(),
+        Reverted::NotMine
+    );
+}
+
+// Two devices of one person, sharing the settings folder.
+
+#[derive(Clone)]
+struct Time(Arc<AtomicU64>);
+
+impl Time {
+    fn clock(&self) -> Clock {
+        let t = self.0.clone();
+        Arc::new(move || t.load(Ordering::SeqCst))
+    }
+}
+
+async fn two_devices() -> (Replica<MemoryFolder>, Replica<MemoryFolder>) {
+    let time = Time(Arc::new(AtomicU64::new(1_800_000_000_000)));
+    let folder = MemoryFolder::new();
+    let (mut host, _) = Replica::create(folder.clone(), Identity::generate("laptop"), time.clock())
+        .await
+        .unwrap();
+    let mut new = Replica::new(folder.clone(), Identity::generate("desktop"), time.clock());
+    new.request_join().await.unwrap();
+    host.pull().await.unwrap();
+    let req = host.join_requests().pop().unwrap();
+    host.offer_join(req.nonce).await.unwrap();
+    new.pull().await.unwrap();
+    let offer = new.join_offers().pop().unwrap();
+    host.pull().await.unwrap();
+    let shown = host.join_code(req.nonce).unwrap();
+    host.approve_join(req.nonce, &offer.code).await.unwrap();
+    new.pull().await.unwrap();
+    new.finish_join(offer.device, &shown).await.unwrap();
+    host.pull().await.unwrap();
+    (host, new)
+}
+
+#[tokio::test]
+async fn of_two_computers_only_the_lease_holder_runs_the_rules() {
+    let (mut a, mut b) = two_devices().await;
+    let mut mailboxes = Vec::new();
+    for _ in 0..2 {
+        let mb = Mailbox::new();
+        mailboxes.push(mb);
+    }
+    let set = rules(vec![Rule::new(
+        "r",
+        from("shop@"),
+        vec![Action::ForwardDraft {
+            to: "books@example.org".into(),
+        }],
+    )]);
+    for mb in &mailboxes {
+        started(mb, &set).await;
+        mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW);
+    }
+    let me = me();
+    // Both ask; the lease went to whoever asked first.
+    let mut drafts = 0;
+    for (mb, replica) in mailboxes.iter().zip([&mut a, &mut b]) {
+        let mut ops = FakeOps::new(mb);
+        run_new_mail(&cx(&me), &mb.store, &set, &mut ops, replica)
+            .await
+            .unwrap();
+        drafts += ops.drafts.len();
+    }
+    assert_eq!(drafts, 1);
+}
+
+#[tokio::test]
+async fn with_a_main_computer_set_the_other_device_never_runs_them() {
+    let (mut a, mut b) = two_devices().await;
+    a.set(MAIN_DEVICE, &a.id().to_string()).await.unwrap();
+    b.pull().await.unwrap();
+    assert!(a.held().await.unwrap());
+    assert!(!b.held().await.unwrap());
+}

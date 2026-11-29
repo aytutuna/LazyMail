@@ -1,0 +1,110 @@
+use std::sync::Mutex;
+
+use lazymail_store::{Store, UndoEntry};
+use serde::{Deserialize, Serialize};
+
+use crate::error::Result;
+use crate::ops::{DraftRef, GraphMoveUndo, MailOps, UNDO_GRAPH_MOVE};
+
+/// Kinds of Undo entry this crate writes. IMAP moves are entered by `lazymail-imap` as
+/// "imap-move"; `revert` leaves those to the code that knows them.
+pub const FLAGS: &str = "rule-flags";
+pub const LABEL: &str = "rule-label";
+pub const DRAFT: &str = "rule-draft";
+
+/// Read and flagged before and after a rule changed them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlagsUndo {
+    pub rule: String,
+    pub message_id: i64,
+    pub before: (bool, bool),
+    pub after: (bool, bool),
+}
+
+/// A label the rule added.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LabelUndo {
+    pub rule: String,
+    pub message_id: i64,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DraftUndo {
+    pub rule: String,
+    pub message_id: i64,
+    pub draft: DraftRef,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reverted {
+    Restored,
+    /// Left as it is: the person changed the message since, or it is gone.
+    Skipped(&'static str),
+    /// Not an entry of this crate.
+    NotMine,
+}
+
+/// Undoes one entry of the Undo list. An entry that is restored or skipped leaves the list; one
+/// that fails stays. Moves undone through `ops` make an entry of their own, as any move does.
+pub async fn revert<O: MailOps>(
+    store: &Mutex<Store>,
+    ops: &mut O,
+    entry: &UndoEntry,
+    now: i64,
+) -> Result<Reverted> {
+    let outcome = match entry.kind.as_str() {
+        FLAGS => {
+            let e: FlagsUndo = serde_json::from_slice(&entry.payload)?;
+            let current = store.lock().unwrap().message(e.message_id)?;
+            match current {
+                None => Reverted::Skipped("the message is gone"),
+                Some(m) if (m.flags.seen, m.flags.flagged) != e.after => {
+                    Reverted::Skipped("the message was changed since")
+                }
+                Some(m) => {
+                    let mut flags = m.flags;
+                    (flags.seen, flags.flagged) = e.before;
+                    ops.set_flags(m.id, flags).await?;
+                    Reverted::Restored
+                }
+            }
+        }
+        LABEL => {
+            let e: LabelUndo = serde_json::from_slice(&entry.payload)?;
+            let current = store.lock().unwrap().message(e.message_id)?;
+            match current {
+                None => Reverted::Skipped("the message is gone"),
+                Some(m) if !m.labels.contains(&e.label) => {
+                    Reverted::Skipped("the label was removed since")
+                }
+                Some(m) => {
+                    ops.set_label(m.id, &e.label, false).await?;
+                    Reverted::Restored
+                }
+            }
+        }
+        UNDO_GRAPH_MOVE => {
+            let e: GraphMoveUndo = serde_json::from_slice(&entry.payload)?;
+            let current = store.lock().unwrap().message(e.message_id)?;
+            match current {
+                None => Reverted::Skipped("the message is gone"),
+                Some(m) if m.folder_id != e.to_folder => {
+                    Reverted::Skipped("the message was moved since")
+                }
+                Some(m) => {
+                    ops.move_to(m.id, e.from_folder, now).await?;
+                    Reverted::Restored
+                }
+            }
+        }
+        DRAFT => {
+            let e: DraftUndo = serde_json::from_slice(&entry.payload)?;
+            ops.delete_draft(&e.draft).await?;
+            Reverted::Restored
+        }
+        _ => return Ok(Reverted::NotMine),
+    };
+    store.lock().unwrap().take_undo(entry.id, now)?;
+    Ok(outcome)
+}

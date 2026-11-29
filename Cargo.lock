@@ -1853,6 +1853,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "lazymail-rules"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "getrandom 0.4.3",
+ "lazymail-accounts",
+ "lazymail-ai",
+ "lazymail-graph",
+ "lazymail-imap",
+ "lazymail-smtp",
+ "lazymail-store",
+ "lazymail-sync",
+ "reqwest",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "url",
+ "wiremock",
+]
+
+[[package]]
 name = "lazymail-smtp"
 version = "0.1.0"
 dependencies = [
