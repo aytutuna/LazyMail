@@ -853,12 +853,63 @@ fn a_rule_stuck_on_a_server_that_was_edited_can_be_released_here() {
 
     let note = core.rule_release_here(saved.id.clone()).unwrap();
     assert!(
-        note.contains("alazy") && note.contains("Alazy: Brief"),
+        note.contains("alazy") && !note.contains("Outlook"),
         "{note}"
     );
     assert!(!core.rules().unwrap()[0].on_server);
     assert!(core.rule_release_here(saved.id.clone()).is_err());
     assert!(core.rule_remove(saved.id).unwrap());
+    clean_sieve(port, &s);
+}
+
+#[test]
+#[ignore]
+fn releasing_a_rule_of_a_sieve_account_releases_the_whole_script() {
+    let s = servers();
+    let Some(port) = s.sieve else {
+        eprintln!("no ManageSieve server; skipped");
+        return;
+    };
+    let env = Env::new(Model {
+        senders: vec![],
+        rule: json!({}),
+        delay: Duration::ZERO,
+    });
+    let core = env.core();
+    core.set_sieve_port_override(Some(port));
+    let id = start(&s, &core, &[], false);
+    let first = core
+        .rule_save(rule(
+            "Brief",
+            "news@brief.example",
+            Some("alice@example.test"),
+            vec![RuleAction::MarkRead],
+        ))
+        .unwrap();
+    let second = core
+        .rule_save(rule(
+            "Shop",
+            "shop@example.com",
+            Some("alice@example.test"),
+            vec![RuleAction::MarkRead],
+        ))
+        .unwrap();
+    core.sync_now(id.clone()).unwrap();
+    core.rules_server_apply(
+        id.clone(),
+        vec![first.id.clone(), second.id.clone()],
+        vec![],
+    )
+    .unwrap();
+    edit_sieve(port, &s);
+
+    let note = core.rule_release_here(first.id.clone()).unwrap();
+    assert!(
+        note.contains("Sieve") && !note.contains("Outlook"),
+        "{note}"
+    );
+    assert!(note.contains("Brief") && note.contains("Shop"), "{note}");
+    assert!(core.rules().unwrap().iter().all(|r| !r.on_server));
     clean_sieve(port, &s);
 }
 

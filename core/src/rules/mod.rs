@@ -155,18 +155,12 @@ impl Shared {
 
     /// A rule the server runs cannot be changed, turned off or removed here: the copy on the
     /// server would go on running it. The server plan without the rule takes it off first, or
-    /// `rule_release_here` when that cannot be written. A rule of an account this device does
-    /// not have cannot be written to its server from here at all, so it is free.
+    /// `rule_release_here` when that cannot be written, on any device.
     fn not_on_server(&self, set: &RuleSet, id: &str) -> Result<()> {
-        let accounts = self.accounts.lock().unwrap();
         match set.get(id) {
-            Some(r)
-                if r.on == RunOn::Server && accounts.iter().any(|a| r.only_for(&a.address())) =>
-            {
-                Err(invalid(
-                    "this rule runs on the server: write the server plan without it first",
-                ))
-            }
+            Some(r) if r.on == RunOn::Server => Err(invalid(
+                "this rule runs on the server: write the server plan without it first",
+            )),
             _ => Ok(()),
         }
     }
@@ -174,19 +168,58 @@ impl Shared {
     /// Takes a rule off the server in the rules only, when the server's copy cannot be
     /// rewritten (the script was edited there, another script is active, the sign-in is gone).
     /// The rule runs on the computer from now on and can be changed or removed. Returns what the
-    /// person has to remove on the server by hand, or the copy runs twice.
+    /// person has to remove on the server by hand, or the copy runs twice. A Sieve account's
+    /// rules are all in one script, so they are all released together.
     pub(crate) async fn rule_release_here(&self, id: &str) -> Result<String> {
         let mut set = self.rule_set().await?;
-        let name = match set.get(id) {
-            Some(r) if r.on == RunOn::Server => r.name.clone(),
+        let rule = match set.get(id) {
+            Some(r) if r.on == RunOn::Server => r.clone(),
             _ => return Err(invalid("this rule does not run on the server")),
         };
-        set.mark_on_computer(&[id.to_string()]);
+        let kind = {
+            let accounts = self.accounts.lock().unwrap();
+            accounts
+                .iter()
+                .find(|a| rule.only_for(&a.address()))
+                .map(|a| a.mode())
+        };
+        let (ids, note) = match kind {
+            Some(MailAccess::Graph) => (
+                vec![rule.id.clone()],
+                format!(
+                    "Remove the Outlook rule \"Alazy: {}\" on the server yourself.",
+                    rule.name
+                ),
+            ),
+            Some(MailAccess::Imap) => {
+                let account = rule.conditions.account.as_deref().unwrap_or_default();
+                let all: Vec<&Rule> = set
+                    .rules()
+                    .iter()
+                    .filter(|r| r.on == RunOn::Server && r.only_for(account))
+                    .collect();
+                let names: Vec<&str> = all.iter().map(|r| r.name.as_str()).collect();
+                (
+                    all.iter().map(|r| r.id.clone()).collect(),
+                    format!(
+                        "Remove the Sieve script \"{}\" on the server yourself. It held all of this account's server rules ({}), which run on the computer from now on.",
+                        lazymail_rules::SCRIPT_NAME,
+                        names.join(", ")
+                    ),
+                )
+            }
+            _ => (
+                vec![rule.id.clone()],
+                format!(
+                    "Remove it on the server yourself: the Sieve script \"{}\" or the Outlook rule \"Alazy: {}\".",
+                    lazymail_rules::SCRIPT_NAME,
+                    rule.name
+                ),
+            ),
+        };
+        set.mark_on_computer(&ids);
         self.save_rule_set(&set).await?;
-        Ok(format!(
-            "Remove it on the server yourself: the Sieve script \"{}\" or the Outlook rule \"Alazy: {name}\".",
-            lazymail_rules::SCRIPT_NAME
-        ))
+        Ok(note)
     }
 
     pub(crate) async fn rule_remove(&self, id: &str) -> Result<bool> {
