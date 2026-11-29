@@ -7,6 +7,7 @@ regenerate the same file (the seed is fixed).
 import json
 import random
 import sys
+from typing import cast
 
 rng = random.Random(20261129)
 
@@ -307,13 +308,13 @@ PER = 45
 
 for folder, spec in SPEC.items():
     for _ in range(PER):
-        name, local, domain = rng.choice(spec["brands"])
+        name, local, domain = rng.choice(cast(list[tuple[str, str, str]], spec["brands"]))
         v = values(name)
         rows.append(dict(
             from_name=name,
             from_addr=f"{local}@{domain}",
-            subject=rng.choice(spec["subjects"]).format(**v),
-            body=rng.choice(spec["bodies"]).format(**v),
+            subject=rng.choice(cast(list[str], spec["subjects"])).format(**v),
+            body=rng.choice(cast(list[str], spec["bodies"])).format(**v),
             folder=folder,
         ))
 
