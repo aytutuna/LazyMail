@@ -139,7 +139,8 @@ impl Core {
         self.run(self.shared.remove_account(&account_id))
     }
 
-    /// Makes another account the sync account and carries the settings over.
+    /// Makes another account the sync account and carries the settings over. Only `Created`
+    /// changes anything; for `MustJoin` and `Failed` the old account and key stay.
     pub fn set_sync_account(&self, account_id: String) -> Result<SettingsSetup, CoreError> {
         self.run(self.shared.change_sync_account(&account_id))
     }
@@ -372,13 +373,16 @@ impl Core {
         self.run(self.shared.recover(&recovery_code))
     }
 
-    /// Makes a new recovery code, for when the printed one is lost.
-    pub fn reissue_recovery(&self) -> Result<String, CoreError> {
-        self.run(self.shared.reissue_recovery())
+    /// Makes a new recovery code and a new key, for when the printed code is lost. `keep` is
+    /// every device id the person saw and agreed should stay, as for `remove_device`; a device
+    /// without a record in the settings folder is not on that list and loses access.
+    pub fn reissue_recovery(&self, keep: Vec<String>) -> Result<String, CoreError> {
+        self.run(self.shared.reissue_recovery(&keep))
     }
 
     /// Ends a device and gives the others a new key; returns the new recovery code. `keep` is
-    /// every device id the person saw and agreed should stay.
+    /// every device id the person saw and agreed should stay. Only devices with a record in the
+    /// settings folder can be on it, so one without a record loses access with the removed one.
     pub fn remove_device(&self, device_id: String, keep: Vec<String>) -> Result<String, CoreError> {
         self.run(self.shared.remove_device(&device_id, &keep))
     }

@@ -15,6 +15,10 @@ use crate::error::{Error, Result};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
+/// A server that answers a certificate probe slowly or at length is not worth waiting for.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
+const PROBE_LINE_MAX: usize = 4096;
+
 #[derive(Debug)]
 pub(crate) enum Stream {
     Plain(TcpStream),
@@ -59,39 +63,46 @@ pub(crate) async fn handshake(
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     let mut tcp = tcp(host, port).await?;
-    match transport {
-        crate::Transport::Plain => {
-            return Err(Error::Protocol(
-                "there is no certificate without TLS".into(),
-            ))
-        }
-        crate::Transport::Tls => {}
-        crate::Transport::StartTls => {
-            // Replies are read a byte at a time so nothing of the TLS handshake is taken.
-            async fn line(tcp: &mut TcpStream) -> Result<String> {
-                let mut out = Vec::new();
+    tokio::time::timeout(PROBE_TIMEOUT, async {
+        match transport {
+            crate::Transport::Plain => {
+                return Err(Error::Protocol(
+                    "there is no certificate without TLS".into(),
+                ))
+            }
+            crate::Transport::Tls => {}
+            crate::Transport::StartTls => {
+                // Replies are read a byte at a time so nothing of the TLS handshake is taken.
+                async fn line(tcp: &mut TcpStream) -> Result<String> {
+                    let mut out = Vec::new();
+                    loop {
+                        let b = tcp.read_u8().await?;
+                        if b == b'\n' {
+                            return Ok(String::from_utf8_lossy(&out).into_owned());
+                        }
+                        out.push(b);
+                        if out.len() > PROBE_LINE_MAX {
+                            return Err(Error::Protocol("the server's reply is too long".into()));
+                        }
+                    }
+                }
+                line(&mut tcp).await?;
+                tcp.write_all(b"cert STARTTLS\r\n").await?;
                 loop {
-                    let b = tcp.read_u8().await?;
-                    if b == b'\n' {
-                        return Ok(String::from_utf8_lossy(&out).into_owned());
+                    let reply = line(&mut tcp).await?;
+                    if let Some(rest) = reply.strip_prefix("cert ") {
+                        if rest.starts_with("OK") {
+                            break;
+                        }
+                        return Err(Error::Refused(rest.trim().to_string()));
                     }
-                    out.push(b);
-                }
-            }
-            line(&mut tcp).await?;
-            tcp.write_all(b"cert STARTTLS\r\n").await?;
-            loop {
-                let reply = line(&mut tcp).await?;
-                if let Some(rest) = reply.strip_prefix("cert ") {
-                    if rest.starts_with("OK") {
-                        break;
-                    }
-                    return Err(Error::Refused(rest.trim().to_string()));
                 }
             }
         }
-    }
-    upgrade(tcp, host, config).await.map(drop)
+        upgrade(tcp, host, config).await.map(drop)
+    })
+    .await
+    .map_err(|_| Error::Io(io::ErrorKind::TimedOut.into()))?
 }
 
 impl AsyncRead for Stream {

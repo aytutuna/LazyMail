@@ -10,7 +10,7 @@ use lazymail_accounts::{Account, AuthFailure, Event, MailAccess, SignIn};
 use lazymail_graph::Graph;
 use lazymail_imap::{Imap, Policy, Stop, Update};
 use lazymail_store::{load_or_create_key, Store, Wrapper};
-use lazymail_sync::{Clock, Identity, Replica, SettingsKey};
+use lazymail_sync::{saved_in_conflict, Clock, Identity, Replica, SettingsKey};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 use tokio::sync::Notify;
@@ -267,6 +267,11 @@ impl Shared {
         }
         let wrapper = Arc::new(wrapper);
         let device = DeviceState::load_or_create(dir, device_name, &wrapper)?;
+        let in_conflict = device
+            .replica
+            .as_ref()
+            .and_then(|s| STANDARD.decode(s).ok())
+            .is_some_and(|s| saved_in_conflict(&s));
         let shared = Arc::new(Shared {
             dir: dir.to_path_buf(),
             _lock: lock,
@@ -280,7 +285,7 @@ impl Shared {
             replica: tokio::sync::Mutex::new(None),
             lease_held: AtomicBool::new(false),
             needs_rejoin: AtomicBool::new(false),
-            key_conflict: AtomicBool::new(false),
+            key_conflict: AtomicBool::new(in_conflict),
             new_key: Mutex::new(None),
             settings_thread: Mutex::new(None),
         });
@@ -436,6 +441,33 @@ impl Shared {
         self.needs_rejoin.store(false, Ordering::Relaxed);
         self.key_conflict.store(false, Ordering::Relaxed);
         d.save(&self.dir, &self.wrapper)
+    }
+
+    /// Makes `id` the sync account with the key and state of its new replica, in one write.
+    pub(crate) fn switch_sync_account(
+        &self,
+        id: &str,
+        replica: &Replica<AccountFolder>,
+    ) -> Result<()> {
+        let mut d = self.device.lock().unwrap();
+        let before = (
+            d.sync_account.take(),
+            d.settings_key.take(),
+            d.replica.take(),
+        );
+        d.sync_account = Some(id.to_string());
+        d.settings_key = replica
+            .key()
+            .map(|k| STANDARD.encode(k.to_secret().as_slice()));
+        d.replica = Some(STANDARD.encode(replica.save()));
+        if let Err(e) = d.save(&self.dir, &self.wrapper) {
+            // What is in memory stays what is on disk.
+            (d.sync_account, d.settings_key, d.replica) = before;
+            return Err(e);
+        }
+        self.needs_rejoin.store(false, Ordering::Relaxed);
+        self.key_conflict.store(false, Ordering::Relaxed);
+        Ok(())
     }
 
     /// Tells the sign-in state about a failure and passes on what the person should hear.

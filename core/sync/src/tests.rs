@@ -805,3 +805,51 @@ async fn a_copy_of_an_old_lease_does_not_move_the_lease() {
     b.pull().await.unwrap();
     assert_eq!(b.lease_holder(), None);
 }
+
+#[tokio::test]
+async fn the_conflict_survives_a_restart_after_the_rival_is_gone() {
+    let folder = MemoryFolder::new();
+    let ida = Identity::generate("laptop");
+    let (mut a, _) = R::create(folder.clone(), ida.clone(), clock())
+        .await
+        .unwrap();
+    let mut b = join(&mut a, &folder, "phone").await;
+    let mut thief = join(&mut a, &folder, "tablet").await;
+    a.pull().await.unwrap();
+    b.pull().await.unwrap();
+    thief.pull().await.unwrap();
+
+    let keep = [a.id(), b.id()];
+    a.remove_device(thief.id(), &keep).await.unwrap();
+    take(&folder, |w| matches!(w, Wire::Rotation(_)).then_some(())).await;
+    let fake = rotation_for(&thief, &[&b, &thief]);
+    put_wire(&folder, &Wire::Rotation(fake)).await;
+    b.pull().await.unwrap();
+    assert!(a.pull().await.unwrap().conflict);
+    assert!(b.pull().await.unwrap().conflict);
+
+    // The rival is deleted, and both apps are closed and opened again.
+    let thief_id = thief.id();
+    take(&folder, |w| match w {
+        Wire::Rotation(r) if r.from == thief_id => Some(()),
+        _ => None,
+    })
+    .await;
+    let (saved_a, key_a) = (a.save(), a.key().unwrap().clone());
+    let (saved_b, key_b) = (b.save(), b.key().unwrap().clone());
+    assert!(crate::saved_in_conflict(&saved_a) && crate::saved_in_conflict(&saved_b));
+    assert!(!crate::saved_in_conflict(b"not a saved state"));
+    let idb = b.me.clone();
+    let mut a = R::with_key(folder.clone(), ida, clock(), key_a);
+    a.restore(&saved_a);
+    let mut b = R::with_key(folder.clone(), idb, clock(), key_b);
+    b.restore(&saved_b);
+    assert!(a.in_conflict() && b.in_conflict());
+    for r in [&mut a, &mut b] {
+        assert!(r.pull().await.unwrap().conflict);
+        assert!(matches!(
+            r.set("k", "v").await,
+            Err(crate::Error::KeyConflict)
+        ));
+    }
+}

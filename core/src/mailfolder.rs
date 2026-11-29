@@ -221,7 +221,12 @@ impl GraphFolder {
     async fn append(&self, body: &[u8]) -> Result<String> {
         let folder = self.folder().await?;
         self.graph
-            .append_blob(folder, SUBJECT, body)
+            .append_blob(
+                folder,
+                &format!("<{}@alazy.invalid>", random_hex()),
+                SUBJECT,
+                body,
+            )
             .await
             .map_err(folder_error)
     }

@@ -1122,7 +1122,7 @@ async fn blob_folder_keeps_binary_messages_in_order() {
     let data: Vec<Vec<u8>> = vec![vec![0, 1, 2, 255, 254], b"second".to_vec(), vec![7; 5000]];
     let mut refs = Vec::new();
     for (i, d) in data.iter().enumerate() {
-        let id = format!("<blob-{i}-{folder}@example.test>");
+        let id = format!("<blob-{i}-{folder}@alazy.invalid>");
         let raw = format!(
             "Subject: blob\r\nMessage-ID: {id}\r\nMIME-Version: 1.0\r\n\
              Content-Type: application/octet-stream\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n",
@@ -1145,16 +1145,73 @@ async fn blob_folder_keeps_binary_messages_in_order() {
     conn.delete_blob(&folder, refs[1]).await.unwrap();
     assert_eq!(conn.fetch_blob(&folder, refs[1]).await.unwrap(), None);
     assert_eq!(conn.list_blobs(&folder).await.unwrap(), [refs[0], refs[2]]);
+
+    // The person's own mail in the folder is not listed, and no call removes it.
+    let id = format!("<mine-{folder}@example.test>");
+    let raw = format!("Subject: mine\r\nMessage-ID: {id}\r\n\r\nhello\r\n");
+    let mine = conn
+        .append_blob(&folder, raw.as_bytes(), &id)
+        .await
+        .unwrap();
+    assert_eq!(conn.list_blobs(&folder).await.unwrap(), [refs[0], refs[2]]);
+    let id = format!("<lookalike-{folder}@alazy.invalid.example.test>");
+    let raw = format!("Subject: mine\r\nMessage-ID: {id}\r\n\r\nhello\r\n");
+    conn.append_blob(&folder, raw.as_bytes(), &id)
+        .await
+        .unwrap();
+    assert_eq!(conn.list_blobs(&folder).await.unwrap(), [refs[0], refs[2]]);
+    conn.delete_blob(&folder, mine).await.unwrap();
+    conn.select(&folder).await.unwrap();
+    assert_eq!(conn.uid_search("ALL").await.unwrap().len(), 4);
 }
 
 #[tokio::test]
 #[ignore]
-async fn the_settings_folder_is_not_mail() {
+async fn a_folder_of_settings_messages_syncs_only_the_persons_own_mail() {
     servers!(env);
     let mut conn = env.open().await;
-    conn.list_blobs(crate::SETTINGS_FOLDER).await.unwrap();
+    let folder = unique("Mixed");
+    let id = format!("<settings-{folder}@alazy.invalid>");
+    let raw = format!("Subject: settings\r\nMessage-ID: {id}\r\n\r\nx\r\n");
+    conn.append_blob(&folder, raw.as_bytes(), &id)
+        .await
+        .unwrap();
+    let mine = plain(
+        "my own",
+        "mine@example.test",
+        "Tue, 03 Jan 2023 10:00:00 +0000",
+    );
+    conn.append_blob(&folder, &mine, "<mine@example.test>")
+        .await
+        .unwrap();
     let dir = TempDir::new().unwrap();
     let store = new_store(&dir);
     let wanted = folders::refresh(&mut conn, &store).await.unwrap();
-    assert!(wanted.iter().all(|f| f.name != crate::SETTINGS_FOLDER));
+    assert!(wanted.iter().any(|f| f.name == folder));
+    sync_named(&mut conn, &store, &folder, &Policy::default()).await;
+    let f = store.lock().unwrap().upsert_folder(&folder, None).unwrap();
+    let got = rows(&store, &f);
+    assert_eq!(got.len(), 1);
+    assert_eq!(got[0].subject, "my own");
+}
+
+// A server that never ends its greeting line is not read without limit.
+#[tokio::test]
+async fn the_certificate_probe_gives_up_on_an_endless_line() {
+    use tokio::io::AsyncWriteExt;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        let (mut s, _) = listener.accept().await.unwrap();
+        let junk = [b'a'; 1024];
+        for _ in 0..64 {
+            if s.write_all(&junk).await.is_err() {
+                break;
+            }
+        }
+    });
+    let err = crate::probe_tls("127.0.0.1", port, Transport::StartTls, &trust_anything())
+        .await
+        .unwrap_err();
+    assert!(matches!(err, Error::Protocol(_)), "{err:?}");
 }

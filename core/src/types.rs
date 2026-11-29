@@ -539,4 +539,5 @@ pub struct PullResult {
     pub needs_rejoin: bool,
     pub key_replaced: bool,
     pub conflict: bool,
+    pub publish_failed: bool,
 }
