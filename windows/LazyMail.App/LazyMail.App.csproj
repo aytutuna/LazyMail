@@ -28,8 +28,8 @@
   </ItemGroup>
 
   <!-- The Vulkan build keeps llama.cpp and ggml in libraries of their own (bin), and the backends
-       (CPU variants, Vulkan) in backends, both under GgmlDir. ggml looks for the backends beside
-       the program. -->
+       (CPU variants, Vulkan) in backends, both under GgmlDir. The engine loads the backends from
+       the program's own folder and nowhere else, so they are copied beside it. -->
   <ItemGroup Condition="'$(GgmlDir)' != ''">
     <Content Include="$(GgmlDir)bin\*.dll;$(GgmlDir)backends\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

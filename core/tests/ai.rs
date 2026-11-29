@@ -214,6 +214,54 @@ fn a_boundary_changed_while_preparing_keeps_nothing_and_sends_nothing() {
 }
 
 #[test]
+fn removing_an_account_while_a_plan_is_being_prepared_sends_nothing() {
+    let env = Env::new();
+    env.mock("/v1/messages", answer("done"));
+    let core = std::sync::Arc::new(env.core());
+    let engine = core.ai_add_engine(anthropic()).unwrap();
+    let id = core
+        .add_account(AccountSetup {
+            address: "me@local.test".into(),
+            name: "Me".into(),
+            provider: Some(ProviderKind::Local),
+            password: None,
+            server: None,
+            pinned_certificate: None,
+            use_graph: false,
+        })
+        .unwrap()
+        .account
+        .id;
+    core.ai_set_account_allows_cloud(id.clone(), true).unwrap();
+
+    // The plan from before the removal stays kept until the removal's own drop.
+    let before = core
+        .ai_prepare(task(vec![mail(Some(&id), "ACCOUNTMAIL")], Some(&engine.id)))
+        .unwrap();
+
+    let other = core.clone();
+    let removed = id.clone();
+    core.set_ai_prepare_hook(Some(std::sync::Arc::new(move || {
+        // The hook runs inside the runtime, which remove_account cannot enter from here.
+        let (other, removed) = (other.clone(), removed.clone());
+        std::thread::spawn(move || other.remove_account(removed).unwrap())
+            .join()
+            .unwrap();
+    })));
+    let err = core
+        .ai_prepare(task(vec![mail(Some(&id), "ACCOUNTMAIL")], Some(&engine.id)))
+        .unwrap_err();
+    assert_eq!(code(err), "boundary_changed");
+    core.set_ai_prepare_hook(None);
+
+    assert!(matches!(
+        core.ai_run(before.plan_id, None).unwrap_err(),
+        CoreError::NotFound { .. }
+    ));
+    assert!(env.requests().is_empty());
+}
+
+#[test]
 fn a_kept_plan_does_not_outlive_a_boundary_change() {
     let env = Env::new();
     env.mock("/v1/messages", answer("done"));

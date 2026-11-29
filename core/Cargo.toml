@@ -41,6 +41,9 @@ lazymail-ai = { path = "ai", default-features = false, features = ["llama", "met
 # Vulkan for the built-in engine on Windows and Linux; the build needs the Vulkan SDK. Without it
 # the engine runs on the CPU and says so. The shipped Windows build turns it on and ships the
 # backend libraries beside the core.
+# TODO: on Linux this also makes libllama, libggml* and the backend .so files shared libraries, so
+# the packaging there has to ship them beside the binary (the engine loads backends from the
+# binary's folder only).
 vulkan = ["lazymail-ai/vulkan"]
 # A wrapping key kept in a plain file next to the data, for the command line tool and tests.
 # Anything that ships to people keeps the key in the platform's own store instead.
