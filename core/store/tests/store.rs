@@ -35,7 +35,7 @@ fn q(text: &str) -> SearchQuery {
 fn reopen_keeps_data_and_wrong_key_is_refused() {
     let dir = TempDir::new().unwrap();
     let (store, key, wrapper) = open(&dir);
-    assert_eq!(store.schema_version().unwrap(), 4);
+    assert_eq!(store.schema_version().unwrap(), 5);
     let f = store.upsert_folder("INBOX", Some("inbox")).unwrap();
     store
         .insert_message(&msg(f.id, "hello", "world", 1))

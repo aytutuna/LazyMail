@@ -128,6 +128,7 @@ async fn a_category_is_added_to_the_ones_the_message_has() {
             ..Default::default()
         })
         .unwrap();
+    e.store.add_label(id, "Red").unwrap();
     Mock::given(method("GET"))
         .and(path("/me/messages/M1"))
         .and(query_param("$select", "categories"))
