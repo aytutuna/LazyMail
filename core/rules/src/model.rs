@@ -301,6 +301,14 @@ impl RuleSet {
         &self.rules
     }
 
+    /// The rules the server runs for this account and no other.
+    pub fn server_rules_for(&self, address: &str) -> Vec<&Rule> {
+        self.rules
+            .iter()
+            .filter(|r| r.on == RunOn::Server && r.only_for(address))
+            .collect()
+    }
+
     pub fn get(&self, id: &str) -> Option<&Rule> {
         self.rules.iter().find(|r| r.id == id)
     }

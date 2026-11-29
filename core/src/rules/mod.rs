@@ -193,11 +193,7 @@ impl Shared {
             ),
             Some(MailAccess::Imap) => {
                 let account = rule.conditions.account.as_deref().unwrap_or_default();
-                let all: Vec<&Rule> = set
-                    .rules()
-                    .iter()
-                    .filter(|r| r.on == RunOn::Server && r.only_for(account))
-                    .collect();
+                let all = set.server_rules_for(account);
                 let names: Vec<&str> = all.iter().map(|r| r.name.as_str()).collect();
                 (
                     all.iter().map(|r| r.id.clone()).collect(),
@@ -212,11 +208,10 @@ impl Shared {
                 // The account is not on this device, so its kind is unknown: release all of its
                 // server rules, since removing the Sieve script would stop every one of them.
                 let account = rule.conditions.account.as_deref().unwrap_or_default();
-                let all: Vec<&Rule> = set
-                    .rules()
-                    .iter()
-                    .filter(|r| r.id == rule.id || (r.on == RunOn::Server && r.only_for(account)))
-                    .collect();
+                let mut all = set.server_rules_for(account);
+                if !all.iter().any(|r| r.id == rule.id) {
+                    all.push(&rule);
+                }
                 let names: Vec<&str> = all.iter().map(|r| r.name.as_str()).collect();
                 (
                     all.iter().map(|r| r.id.clone()).collect(),

@@ -250,3 +250,26 @@ fn named(who: &str) -> Conditions {
         ..Conditions::default()
     }
 }
+
+#[test]
+fn server_rules_for_lists_only_that_addresses_server_rules() {
+    let mut set = RuleSet::default();
+    let mut add = |id: &str, account: &str, on: RunOn| {
+        let mut r = rule(named("x"));
+        r.id = id.into();
+        r.conditions.account = Some(account.into());
+        r.on = on;
+        set.save(r).unwrap();
+    };
+    add("a1", "me@example.test", RunOn::Server);
+    add("a2", "Me@Example.test", RunOn::Server);
+    add("b1", "you@example.test", RunOn::Server);
+    add("c1", "me@example.test", RunOn::Computer);
+
+    let ids: Vec<&str> = set
+        .server_rules_for("me@example.test")
+        .iter()
+        .map(|r| r.id.as_str())
+        .collect();
+    assert_eq!(ids, ["a1", "a2"]);
+}
