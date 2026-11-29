@@ -33,6 +33,8 @@ pub(crate) const TEST_TASK: &str = "engine_test";
 
 const CONFIG_SECRET: &str = "ai.config";
 const MAX_PLANS: usize = 64;
+/// Room for a model that thinks before it answers; 16 tokens would end inside the thinking.
+const TEST_MAX_OUTPUT: u32 = 512;
 
 #[derive(Serialize, Deserialize)]
 struct EngineConf {
@@ -107,6 +109,8 @@ pub(crate) struct AiState {
     address_override: Mutex<Option<String>>,
     downloads: Mutex<HashMap<String, Arc<AtomicBool>>>,
     builtin: builtin::Slot,
+    /// Held while a model loads, so two first uses do not load it twice.
+    builtin_load: tokio::sync::Mutex<()>,
 }
 
 impl AiState {
@@ -115,6 +119,7 @@ impl AiState {
         self.signed_out.store(false, Ordering::Relaxed);
     }
 
+    #[cfg(feature = "dev-key")]
     pub(crate) fn set_address_override(&self, address: Option<String>) {
         *self.address_override.lock().unwrap() = address;
     }
@@ -397,7 +402,9 @@ impl Shared {
             }
             config.tasks.retain(|_, engine| engine != id);
             Ok(())
-        })
+        })?;
+        self.ai_drop_plans();
+        Ok(())
     }
 
     pub(crate) fn ai_set_task_engine(&self, task: &str, engine: Option<&str>) -> Result<()> {
@@ -444,7 +451,9 @@ impl Shared {
         self.ai_update(|config| {
             config.accounts.insert(account.to_string(), allowed);
             Ok(())
-        })
+        })?;
+        self.ai_drop_plans();
+        Ok(())
     }
 
     pub(crate) fn ai_local_items_to_cloud(&self) -> Result<Option<bool>> {
@@ -455,7 +464,9 @@ impl Shared {
         self.ai_update(|config| {
             config.local_items_cloud = Some(allowed);
             Ok(())
-        })
+        })?;
+        self.ai_drop_plans();
+        Ok(())
     }
 
     // Running tasks
@@ -474,6 +485,13 @@ impl Shared {
         if info.class == EngineClass::Hosted && !lazymail_ai::valid_task_name(&request.name) {
             return Err(self.ai_error(lazymail_ai::Error::BadRequest(
                 "the task name is not a short lowercase name".into(),
+            )));
+        }
+        if info.class == EngineClass::Hosted
+            && !(1..=lazymail_ai::HOSTED_MAX_OUTPUT_TOKENS).contains(&request.max_output_tokens)
+        {
+            return Err(self.ai_error(lazymail_ai::Error::BadRequest(
+                "the answer length is outside what the server takes".into(),
             )));
         }
         let schema = request
@@ -526,6 +544,12 @@ impl Shared {
             },
         );
         Ok(AiPlan { plan_id, ..plan })
+    }
+
+    /// A kept plan holds mail text and the boundary decision of the moment it was prepared, so
+    /// any change to the boundaries or the engines drops them all.
+    fn ai_drop_plans(&self) {
+        self.ai.plans.lock().unwrap().kept.clear();
     }
 
     pub(crate) fn ai_discard(&self, plan_id: u64) {
@@ -592,7 +616,7 @@ impl Shared {
             items: Vec::new(),
             schema_json: None,
             size_limit: 1000,
-            max_output_tokens: 16,
+            max_output_tokens: TEST_MAX_OUTPUT,
             engine_id: Some(engine_id.to_string()),
         };
         let outcome = match self.ai_prepare(request).await {
@@ -649,6 +673,7 @@ impl Shared {
 
     /// Part of removing an account: what the AI log holds about it goes too.
     pub(crate) fn ai_forget_account(&self, account: &str) -> Result<()> {
+        self.ai_drop_plans();
         if !self.dir.join("ai").join("mail.db").exists() {
             return Ok(());
         }

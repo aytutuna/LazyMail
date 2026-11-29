@@ -9,6 +9,7 @@ use super::*;
 impl Core {
     /// Points the hosted engine and the providers at a server of the test's own.
     #[doc(hidden)]
+    #[cfg(feature = "dev-key")]
     pub fn set_ai_address_override(&self, address: Option<String>) {
         self.shared.ai.set_address_override(address);
     }

@@ -41,6 +41,16 @@ fn backend() -> Result<&'static LlamaBackend> {
         .map_err(|e| Error::ModelLoad(e.clone()))
 }
 
+/// The hardware as the built-in engine can use it: a build without a GPU backend never offloads,
+/// so a big card must not raise the model size recommended to the person.
+pub fn usable_hardware() -> Hardware {
+    let mut hardware = Hardware::probe();
+    if !backend().is_ok_and(|b| b.supports_gpu_offload()) {
+        hardware.gpu = Gpu::None;
+    }
+    hardware
+}
+
 struct Loaded {
     model: LlamaModel,
     template: Option<LlamaChatTemplate>,

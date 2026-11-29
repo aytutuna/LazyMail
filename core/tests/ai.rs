@@ -400,11 +400,10 @@ fn the_hosted_engine_refuses_what_its_server_would_refuse() {
     assert_eq!(code(core.ai_prepare(bad_name).unwrap_err()), "bad_request");
     let mut too_long = task(vec![], None);
     too_long.max_output_tokens = 9000;
-    let plan = core.ai_prepare(too_long).unwrap();
-    assert_eq!(
-        code(core.ai_run(plan.plan_id, None).unwrap_err()),
-        "bad_request"
-    );
+    assert_eq!(code(core.ai_prepare(too_long).unwrap_err()), "bad_request");
+    let mut none = task(vec![], None);
+    none.max_output_tokens = 0;
+    assert_eq!(code(core.ai_prepare(none).unwrap_err()), "bad_request");
     assert!(env.requests().is_empty());
 }
 
@@ -579,4 +578,68 @@ mod builtin {
         let plan = core.ai_prepare(task(vec![], Some("builtin"))).unwrap();
         assert!(core.ai_run(plan.plan_id, None).is_ok());
     }
+}
+
+#[test]
+fn a_plan_made_before_a_boundary_changed_cannot_be_sent() {
+    let env = Env::new();
+    env.mock("/v1/messages", answer("done"));
+    let core = env.core();
+    let engine = core.ai_add_engine(anthropic()).unwrap();
+    core.ai_set_account_allows_cloud("a1".into(), true).unwrap();
+    core.ai_set_local_items_to_cloud(true).unwrap();
+    let prepare = |core: &Core| {
+        core.ai_prepare(task(
+            vec![mail(Some("a1"), "A1MAIL"), mail(None, "LOCALITEM")],
+            Some(&engine.id),
+        ))
+        .unwrap()
+    };
+
+    let plan = prepare(&core);
+    core.ai_set_account_allows_cloud("a1".into(), false)
+        .unwrap();
+    assert!(matches!(
+        core.ai_run(plan.plan_id, None).unwrap_err(),
+        CoreError::NotFound { .. }
+    ));
+
+    core.ai_set_account_allows_cloud("a1".into(), true).unwrap();
+    let plan = prepare(&core);
+    core.ai_set_local_items_to_cloud(false).unwrap();
+    assert!(matches!(
+        core.ai_run(plan.plan_id, None).unwrap_err(),
+        CoreError::NotFound { .. }
+    ));
+
+    let added = core
+        .add_account(AccountSetup {
+            address: "me@local.test".into(),
+            name: "Me".into(),
+            provider: Some(ProviderKind::Local),
+            password: None,
+            server: None,
+            pinned_certificate: None,
+            use_graph: false,
+        })
+        .unwrap();
+    let id = added.account.id;
+    core.ai_set_account_allows_cloud(id.clone(), true).unwrap();
+    core.ai_set_local_items_to_cloud(true).unwrap();
+    let plan = core
+        .ai_prepare(task(vec![mail(Some(&id), "ACCOUNTMAIL")], Some(&engine.id)))
+        .unwrap();
+    core.remove_account(id).unwrap();
+    assert!(matches!(
+        core.ai_run(plan.plan_id, None).unwrap_err(),
+        CoreError::NotFound { .. }
+    ));
+
+    let plan = prepare(&core);
+    core.ai_remove_engine(engine.id.clone()).unwrap();
+    assert!(matches!(
+        core.ai_run(plan.plan_id, None).unwrap_err(),
+        CoreError::NotFound { .. }
+    ));
+    assert!(env.requests().is_empty());
 }

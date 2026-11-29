@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use lazymail_ai::{by_id, download, is_installed, Fetch, Gpu, Hardware, Progress, CATALOGUE};
+use lazymail_ai::{by_id, download, is_installed, Fetch, Gpu, Progress, CATALOGUE};
 
 use super::*;
 
@@ -38,6 +38,10 @@ mod loaded {
 
     pub(crate) type Slot = Mutex<Option<Loaded>>;
 
+    pub(crate) fn hardware() -> Hardware {
+        lazymail_ai::usable_hardware()
+    }
+
     impl Shared {
         pub(crate) fn builtin_available(&self) -> bool {
             true
@@ -50,7 +54,20 @@ mod loaded {
             label: &str,
             licence_is_theirs: bool,
         ) -> Result<AiLoadedModel> {
-            let hardware = Hardware::probe();
+            let _loading = self.ai.builtin_load.lock().await;
+            self.load_locked(path, label, licence_is_theirs).await
+        }
+
+        /// The caller holds `builtin_load`, so two loads never run at once. The old model is
+        /// dropped first so both are never in memory together.
+        async fn load_locked(
+            &self,
+            path: &Path,
+            label: &str,
+            licence_is_theirs: bool,
+        ) -> Result<AiLoadedModel> {
+            *self.ai.builtin.lock().unwrap() = None;
+            let hardware = lazymail_ai::usable_hardware();
             let (p, l) = (path.to_path_buf(), label.to_string());
             let engine = tokio::task::spawn_blocking(move || {
                 Builtin::load(&p, &l, &hardware, WANTED_CONTEXT)
@@ -84,12 +101,16 @@ mod loaded {
             if let Some(l) = &*self.ai.builtin.lock().unwrap() {
                 return Ok(Box::new(l.engine.clone()));
             }
+            let _loading = self.ai.builtin_load.lock().await;
+            if let Some(l) = &*self.ai.builtin.lock().unwrap() {
+                return Ok(Box::new(l.engine.clone()));
+            }
             let Some(choice) = self.ai_config()?.builtin else {
                 return Err(
                     self.ai_error(lazymail_ai::Error::ModelLoad("no model is loaded".into()))
                 );
             };
-            self.load_path(
+            self.load_locked(
                 Path::new(&choice.path),
                 &choice.label,
                 choice.licence_is_theirs,
@@ -126,6 +147,10 @@ mod loaded {
 
     pub(crate) type Slot = ();
 
+    pub(crate) fn hardware() -> lazymail_ai::Hardware {
+        lazymail_ai::Hardware::probe()
+    }
+
     fn unsupported() -> CoreError {
         CoreError::Unsupported {
             detail: "the built-in engine is not available on this device".into(),
@@ -149,7 +174,7 @@ mod loaded {
     }
 }
 
-pub(crate) use loaded::Slot;
+pub(crate) use loaded::{hardware, Slot};
 
 fn valid_file_name(name: &str) -> bool {
     !name.is_empty() && !name.contains(['/', '\\', ':']) && !name.starts_with('.')
@@ -193,7 +218,7 @@ impl Shared {
 
     pub(crate) fn ai_hardware(&self) -> Result<(AiHardware, AiTier)> {
         self.require_builtin()?;
-        let hw = Hardware::probe();
+        let hw = hardware();
         let (gpu_total, gpu_free, unified) = match hw.gpu {
             Gpu::None => (None, None, false),
             Gpu::Discrete { total, free } => (Some(total), Some(free), false),
@@ -215,7 +240,7 @@ impl Shared {
     pub(crate) async fn ai_models(&self) -> Result<Vec<AiModelInfo>> {
         self.require_builtin()?;
         let dir = self.models_dir();
-        let recommended = Hardware::probe().recommended_tier();
+        let recommended = hardware().recommended_tier();
         let chosen = self.ai_config()?.builtin.map(|b| b.path);
         let is_loaded =
             |name: &str| chosen.as_deref() == Some(dir.join(name).to_string_lossy().as_ref());
@@ -280,11 +305,22 @@ impl Shared {
         self.download_all(id, fetches).await
     }
 
-    /// Downloads one GGUF file from a Hugging Face link and returns its file name.
+    /// Downloads one GGUF file from a Hugging Face link and returns its file name, which is also
+    /// the key for `ai_cancel_download` and the `model` of the progress events.
     pub(crate) async fn ai_download_link(&self, link: &str) -> Result<String> {
         self.require_builtin()?;
         let fetch = Fetch::from_link(link)?;
         let name = fetch.file_name.clone();
+        // A catalogue file is checked against its checksum, and a link must not replace it.
+        if CATALOGUE
+            .iter()
+            .flat_map(|m| m.files)
+            .any(|f| f.name == name)
+        {
+            return Err(invalid(
+                "that file name belongs to a model in the catalogue",
+            ));
+        }
         self.download_all(&name.clone(), vec![fetch]).await?;
         Ok(name)
     }
