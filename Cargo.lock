@@ -1793,6 +1793,7 @@ dependencies = [
  "chacha20poly1305",
  "getrandom 0.4.3",
  "lazymail-accounts",
+ "lazymail-ai",
  "lazymail-core",
  "lazymail-graph",
  "lazymail-imap",
@@ -1807,6 +1808,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "uniffi",
+ "wiremock",
 ]
 
 [[package]]

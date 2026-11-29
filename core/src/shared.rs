@@ -234,6 +234,7 @@ pub(crate) struct Shared {
     /// What `new_key_warning` last showed, for `start_new_key` to act on.
     pub new_key: Mutex<Option<lazymail_sync::NewKeyWarning>>,
     pub settings_thread: Mutex<Option<(Stop, JoinHandle<()>)>>,
+    pub ai: crate::ai::AiState,
 }
 
 impl Shared {
@@ -288,6 +289,7 @@ impl Shared {
             key_conflict: AtomicBool::new(in_conflict),
             new_key: Mutex::new(None),
             settings_thread: Mutex::new(None),
+            ai: Default::default(),
         });
         let mut found = Vec::new();
         for entry in std::fs::read_dir(dir.join("accounts"))? {
@@ -301,7 +303,7 @@ impl Shared {
         Ok(shared)
     }
 
-    fn store_key(&self, dir: &Path) -> Result<lazymail_store::StoreKey> {
+    pub(crate) fn store_key(&self, dir: &Path) -> Result<lazymail_store::StoreKey> {
         Ok(load_or_create_key(
             &dir.join("store.key"),
             self.wrapper.as_ref(),

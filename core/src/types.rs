@@ -430,6 +430,20 @@ pub enum CoreEvent {
         account_id: String,
         report: OutboxReport,
     },
+    /// The hosted AI engine needs the person to sign in to their Lazy account.
+    AiSignedOut,
+    /// The hosted AI engine's allowance after its last answer.
+    AiAllowance {
+        remaining_microusd: Option<u64>,
+        resets_at: Option<u64>,
+    },
+    /// Progress of a model download; `done` and `total` are bytes of `file`.
+    AiDownload {
+        model: String,
+        file: String,
+        done: u64,
+        total: Option<u64>,
+    },
     /// Settings written by another device arrived.
     SettingsChanged {
         entries: u32,

@@ -62,6 +62,21 @@ pub trait TokenProvider: Send + Sync {
     ) -> Result<String, TokenFailure>;
 }
 
+/// The signed-in Lazy account's bearer token, for the hosted AI engine. Sign-in to the shared
+/// Lazy account is the app's; the core only asks for the current token before each hosted
+/// request.
+#[uniffi::export(callback_interface)]
+pub trait LazyAccountTokens: Send + Sync {
+    /// `InteractionRequired` means the person is signed out.
+    fn bearer_token(&self) -> Result<String, TokenFailure>;
+}
+
+/// Receives the text of an AI answer as it arrives, where the engine can stream.
+#[uniffi::export(callback_interface)]
+pub trait AiTextListener: Send + Sync {
+    fn on_text(&self, piece: String);
+}
+
 /// Receives what the core wants the app to show or act on. Called from a thread of the core's
 /// own, one event at a time, so the handler may call back into the core.
 #[uniffi::export(callback_interface)]

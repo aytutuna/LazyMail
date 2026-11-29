@@ -19,8 +19,8 @@ use crate::types::{
 /// blocks until it is done, so the apps call it from a background thread.
 #[derive(uniffi::Object)]
 pub struct Core {
-    rt: tokio::runtime::Runtime,
-    shared: Arc<Shared>,
+    pub(crate) rt: tokio::runtime::Runtime,
+    pub(crate) shared: Arc<Shared>,
 }
 
 impl Core {
@@ -53,7 +53,7 @@ impl Core {
         Ok(Core { rt, shared })
     }
 
-    fn run<T>(&self, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    pub(crate) fn run<T>(&self, work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
         self.rt.block_on(work)
     }
 }

@@ -18,6 +18,10 @@ pub enum CoreError {
     Sync { detail: String },
     #[error("{detail}")]
     Unsupported { detail: String },
+    /// An AI engine failed. `code` is a short stable word such as `signed_out`, `bad_key`,
+    /// `allowance_used` or `engine_down`; no engine is tried in its place.
+    #[error("{detail}")]
+    Ai { code: String, detail: String },
 }
 
 pub(crate) type Result<T, E = CoreError> = std::result::Result<T, E>;
@@ -99,6 +103,15 @@ impl From<lazymail_sync::Error> for CoreError {
 impl From<std::io::Error> for CoreError {
     fn from(e: std::io::Error) -> Self {
         CoreError::Storage {
+            detail: e.to_string(),
+        }
+    }
+}
+
+impl From<lazymail_ai::Error> for CoreError {
+    fn from(e: lazymail_ai::Error) -> Self {
+        CoreError::Ai {
+            code: e.code().to_string(),
             detail: e.to_string(),
         }
     }

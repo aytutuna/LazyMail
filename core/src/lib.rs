@@ -1,4 +1,5 @@
 mod accounts;
+mod ai;
 mod callbacks;
 #[cfg(feature = "dev-key")]
 mod devkey;
@@ -15,8 +16,10 @@ mod types;
 
 uniffi::setup_scaffolding!();
 
+pub use ai::*;
 pub use callbacks::{
-    EventListener, KeyError, TokenFailure, TokenProvider, TokenResource, WrappingKey,
+    AiTextListener, EventListener, KeyError, LazyAccountTokens, TokenFailure, TokenProvider,
+    TokenResource, WrappingKey,
 };
 #[cfg(feature = "dev-key")]
 pub use devkey::DevKey;

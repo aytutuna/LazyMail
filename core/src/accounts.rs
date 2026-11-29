@@ -295,6 +295,7 @@ impl Shared {
             }
         }
         self.finish_remove(acc)?;
+        self.ai_forget_account(id)?;
         Ok(moved)
     }
 
