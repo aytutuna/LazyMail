@@ -404,7 +404,7 @@ mod tests {
                 if b.etag && first_line.contains(" /m.gguf ") {
                     let _ = stream.write_all(
                         format!(
-                            "HTTP/1.1 302 Found\r\nlocation: /cdn.gguf\r\nx-linked-etag: \"{}\"\r\nx-linked-size: {}\r\ncontent-length: 0\r\n\r\n",
+                            "HTTP/1.1 302 Found\r\nconnection: close\r\nlocation: /cdn.gguf\r\nx-linked-etag: \"{}\"\r\nx-linked-size: {}\r\ncontent-length: 0\r\n\r\n",
                             sha(&body),
                             body.len()
                         )
@@ -424,7 +424,7 @@ mod tests {
                 let (status, start) = match from {
                     Some(s) if s >= body.len() => {
                         let _ = stream.write_all(
-                            b"HTTP/1.1 416 Range Not Satisfiable\r\ncontent-length: 0\r\n\r\n",
+                            b"HTTP/1.1 416 Range Not Satisfiable\r\nconnection: close\r\ncontent-length: 0\r\n\r\n",
                         );
                         continue;
                     }
@@ -432,7 +432,10 @@ mod tests {
                     None => ("200 OK", 0),
                 };
                 let rest = &body[start..];
-                let mut header = format!("HTTP/1.1 {status}\r\ncontent-length: {}\r\n", rest.len());
+                let mut header = format!(
+                    "HTTP/1.1 {status}\r\nconnection: close\r\ncontent-length: {}\r\n",
+                    rest.len()
+                );
                 if start > 0 {
                     header += &format!(
                         "content-range: bytes {start}-{}/{}\r\n",
@@ -685,7 +688,7 @@ mod tests {
                 let mut buf = [0u8; 1024];
                 let _ = s.read(&mut buf);
                 let _ = s.write_all(
-                    b"HTTP/1.1 302 Found\r\nlocation: /m.gguf\r\ncontent-length: 0\r\n\r\n",
+                    b"HTTP/1.1 302 Found\r\nconnection: close\r\nlocation: /m.gguf\r\ncontent-length: 0\r\n\r\n",
                 );
             }
         });
