@@ -23,14 +23,6 @@ struct Cli {
     /// The name this device goes by in the device list
     #[arg(long, default_value = "lazymail-cli")]
     device: String,
-    /// The Lazy account's bearer token, for the hosted AI engine
-    #[arg(
-        long,
-        env = "LAZYMAIL_LAZY_TOKEN",
-        global = true,
-        hide_env_values = true
-    )]
-    lazy_token: Option<String>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -359,7 +351,7 @@ fn main() -> ExitCode {
         eprintln!("no command given; try --help");
         return ExitCode::from(2);
     };
-    match run(cli.dir, &cli.device, cli.lazy_token, command) {
+    match run(cli.dir, &cli.device, command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");
@@ -370,12 +362,7 @@ fn main() -> ExitCode {
 
 type Failure = Box<dyn std::error::Error>;
 
-fn run(
-    dir: Option<PathBuf>,
-    device: &str,
-    lazy_token: Option<String>,
-    command: Command,
-) -> Result<(), Failure> {
+fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failure> {
     let dir = match dir {
         Some(d) => d,
         None => PathBuf::from(std::env::var("HOME")?).join(".local/share/lazymail-cli"),
@@ -395,7 +382,8 @@ fn run(
         Box::new(NoTokens),
     )?;
     core.set_listener(Some(Box::new(Printer)));
-    if let Some(token) = lazy_token {
+    // The token comes from the environment, not an argument, so it stays out of process listings.
+    if let Ok(token) = std::env::var("LAZYMAIL_LAZY_TOKEN") {
         core.set_lazy_account(Some(Box::new(ai::GivenToken(token))));
     }
     match command {
