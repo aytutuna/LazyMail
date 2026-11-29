@@ -1,9 +1,8 @@
 use base64::{engine::general_purpose::STANDARD, Engine};
 use lazymail_accounts::TokenSource;
-use lazymail_store::Store;
 use reqwest::header::CONTENT_TYPE;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::client::{Error, Graph, Result};
 
@@ -33,12 +32,6 @@ struct Rules {
 #[derive(Deserialize)]
 struct Created {
     id: String,
-}
-
-#[derive(Deserialize)]
-struct Categories {
-    #[serde(default)]
-    categories: Vec<String>,
 }
 
 impl<T: TokenSource> Graph<T> {
@@ -90,28 +83,5 @@ impl<T: TokenSource> Graph<T> {
             Ok(_) | Err(Error::NotFound) => Ok(()),
             Err(e) => Err(e),
         }
-    }
-
-    /// Adds or removes an Outlook category on a stored message, on the server and in the store.
-    pub async fn set_category(
-        &self,
-        store: &Store,
-        message_id: i64,
-        category: &str,
-        on: bool,
-    ) -> Result<()> {
-        let m = store.message(message_id)?.ok_or(Error::NotFound)?;
-        let graph_id = m.graph_id.ok_or(Error::NotFound)?;
-        let url = self.url(&["me", "messages", &graph_id], &[("$select", "categories")]);
-        let mut now: Categories = self.get_json(url).await?;
-        now.categories.retain(|c| c != category);
-        if on {
-            now.categories.push(category.to_string());
-        }
-        let url = self.url(&["me", "messages", &graph_id], &[]);
-        let body = json!({ "categories": now.categories });
-        self.send(|c| c.patch(url.clone()).json(&body)).await?;
-        store.set_labels(message_id, &now.categories)?;
-        Ok(())
     }
 }
