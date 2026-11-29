@@ -675,3 +675,6 @@ impl Shared {
         Ok(days)
     }
 }
+        let _job = self.begin_job(&acc.id)?;
+        let _job = self.begin_job(&acc.id)?;
+        let _job = self.begin_job(&acc.id)?;

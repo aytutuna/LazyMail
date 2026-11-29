@@ -865,3 +865,37 @@ fn organizer_calls_on_an_unknown_account_say_so() {
         Err(CoreError::NotFound { .. })
     ));
 }
+#[test]
+#[ignore]
+fn two_jobs_do_not_change_one_account_at_the_same_time() {
+    let s = servers();
+    let env = Env::new(Model {
+        senders: vec![],
+        rule: json!({}),
+        delay: Duration::from_millis(900),
+    });
+    let core = env.core();
+    let id = start(&s, &core, &["organize", "rules"], true);
+    for n in 0..30 {
+        s.deliver(mail(&format!("Bulk <s{n}@bulk.example>"), "Hello", ""));
+    }
+    core.sync_now(id.clone()).unwrap();
+
+    std::thread::scope(|scope| {
+        let look = scope.spawn(|| core.organize_look(id.clone()).unwrap());
+        std::thread::sleep(Duration::from_millis(350));
+        let busy = |e: CoreError| matches!(e, CoreError::Busy { .. });
+        assert!(busy(core.rules_run(id.clone()).unwrap_err()));
+        assert!(busy(core.organize_look(id.clone()).unwrap_err()));
+        assert!(busy(core.organize_apply_labels(id.clone()).unwrap_err()));
+        assert!(busy(
+            core.archive_sender(id.clone(), "s1@bulk.example".into())
+                .unwrap_err()
+        ));
+        core.organize_cancel(id.clone());
+        look.join().unwrap();
+    });
+    // The look has finished, so the account is free again.
+    core.rules_run(id.clone()).unwrap();
+}
+

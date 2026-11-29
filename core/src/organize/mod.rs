@@ -481,3 +481,8 @@ impl Shared {
         self.org_result(&acc, org.confirm_proposals(message_ids))
     }
 }
+        let _job = self.begin_job(&acc.id)?;
+        let _job = self.begin_job(&acc.id)?;
+        let _job = self.begin_job(&acc.id)?;
+        let _job = self.begin_job(&acc.id)?;
+        let _job = self.begin_job(&acc.id)?;

@@ -18,6 +18,9 @@ pub enum CoreError {
     Sync { detail: String },
     #[error("{detail}")]
     Unsupported { detail: String },
+    /// Another job is changing the same account's mail; try again when it has finished.
+    #[error("{detail}")]
+    Busy { detail: String },
     /// An AI engine failed. `code` is a short stable word such as `signed_out`, `bad_key`,
     /// `allowance_used` or `engine_down`; no engine is tried in its place.
     #[error("{detail}")]

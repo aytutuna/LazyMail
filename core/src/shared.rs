@@ -242,9 +242,38 @@ pub(crate) struct Shared {
     pub ai: crate::ai::AiState,
     pub organize: crate::organize::OrganizeState,
     pub rules: crate::rules::RulesState,
+    /// Accounts with a job that changes their mail running: rules, the organizer's look,
+    /// labels, moves and Undo, and bulk archive. One at a time, or two would apply the same
+    /// action twice.
+    jobs: Mutex<std::collections::HashSet<String>>,
+}
+
+/// An account's mail is being changed by one job; the next one is refused until this is dropped.
+pub(crate) struct Job<'a> {
+    jobs: &'a Mutex<std::collections::HashSet<String>>,
+    account: String,
+}
+
+impl Drop for Job<'_> {
+    fn drop(&mut self) {
+        self.jobs.lock().unwrap().remove(&self.account);
+    }
 }
 
 impl Shared {
+    /// Starts a job on the account, or says that one is already running.
+    pub(crate) fn begin_job(&self, account: &str) -> Result<Job<'_>> {
+        if !self.jobs.lock().unwrap().insert(account.to_string()) {
+            return Err(CoreError::Busy {
+                detail: "another job is changing this account's mail".into(),
+            });
+        }
+        Ok(Job {
+            jobs: &self.jobs,
+            account: account.to_string(),
+        })
+    }
+
     /// Seconds since the epoch on the device's clock.
     pub(crate) fn now(&self) -> i64 {
         (self.clock)() as i64 / 1000
@@ -299,6 +328,7 @@ impl Shared {
             ai: Default::default(),
             organize: Default::default(),
             rules: Default::default(),
+            jobs: Default::default(),
         });
         let mut found = Vec::new();
         for entry in std::fs::read_dir(dir.join("accounts"))? {
