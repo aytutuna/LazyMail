@@ -47,6 +47,27 @@ struct Record {
     change: Change,
 }
 
+pub(crate) fn payload(
+    run: i64,
+    stage: UndoStage,
+    message_id: i64,
+    rfc_message_id: Option<String>,
+    change: Change,
+) -> Vec<u8> {
+    serde_json::to_vec(&Record {
+        run,
+        stage,
+        message_id,
+        rfc_message_id,
+        change,
+    })
+    .expect("plain data serializes")
+}
+
+/// Adds the entry for a change and returns its id. It is written before the server is changed,
+/// so a crash in between cannot leave a change with no way back; an entry for a change that
+/// turns out not to have happened is taken out again, and one for a move whose answer was lost
+/// only fails to undo.
 pub(crate) fn record(
     store: &Store,
     run: i64,
@@ -55,17 +76,12 @@ pub(crate) fn record(
     rfc_message_id: Option<String>,
     change: Change,
     now: i64,
-) -> lazymail_store::Result<()> {
-    let payload = serde_json::to_vec(&Record {
-        run,
-        stage,
-        message_id,
-        rfc_message_id,
-        change,
-    })
-    .expect("plain data serializes");
-    store.push_undo(KIND, &payload, now)?;
-    Ok(())
+) -> lazymail_store::Result<i64> {
+    store.push_undo(
+        KIND,
+        &payload(run, stage, message_id, rfc_message_id, change),
+        now,
+    )
 }
 
 /// One entry of the Undo list that the organizer can put back.

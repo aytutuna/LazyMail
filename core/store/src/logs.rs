@@ -75,6 +75,15 @@ impl Store {
         Ok(self.conn.last_insert_rowid())
     }
 
+    /// Replaces the payload of an entry that is still in the list.
+    pub fn set_undo_payload(&self, id: i64, payload: &[u8]) -> Result<()> {
+        self.conn.execute(
+            "UPDATE undo_log SET payload = ?2 WHERE id = ?1",
+            params![id, payload],
+        )?;
+        Ok(())
+    }
+
     /// Entries that have not expired, newest first.
     pub fn undo_entries(&self, now: i64) -> Result<Vec<UndoEntry>> {
         let mut st = self.conn.prepare(

@@ -429,6 +429,45 @@ async fn a_lost_connection_ends_the_run_and_running_it_again_finishes_it() {
 }
 
 #[tokio::test]
+async fn a_move_cut_off_half_way_leaves_one_undo_entry_not_none_or_two() {
+    let s = shop();
+    let o = organizer(&s);
+    look(&s, &o, &sorting(by_sender, by_subject)).await;
+    let plan = o.plan(&scope(&s)).unwrap();
+    let run = o.queue_moves(&plan).unwrap().unwrap();
+
+    // The connection dies in the first move, and nobody can tell whether the server did it: the
+    // entry is already written and the queue still waits for the message.
+    let first = plan.items.iter().find(|i| i.moves).unwrap().clone();
+    let mut mb = FakeMailbox::new(&s.env.store, LabelKind::Keyword);
+    mb.fatal_from = Some(2);
+    let err = o
+        .run_moves(&mut mb, run, 200, &stop(), &mut |_| {})
+        .await
+        .unwrap_err();
+    assert!(matches!(err, Error::Mailbox(_)));
+    // The call number 1 made the folder, number 2 was the move that never answered.
+    let entry = o.undo_rows(200).unwrap();
+    assert_eq!(entry.len(), 1, "{entry:?}");
+    assert_eq!(entry[0].message_id, first.message_id);
+
+    // On the next run the message is moved for real and the entry of the first try is replaced
+    // by the entry of the move, so nothing is listed twice.
+    let mut again = FakeMailbox::new(&s.env.store, LabelKind::Keyword);
+    o.run_moves(&mut again, run, 300, &stop(), &mut |_| {})
+        .await
+        .unwrap();
+    let rows = o.undo_rows(300).unwrap();
+    assert_eq!(
+        rows.iter()
+            .filter(|r| r.message_id == first.message_id)
+            .count(),
+        1
+    );
+    assert_eq!(rows.len(), plan.items.iter().filter(|i| i.moves).count());
+}
+
+#[tokio::test]
 async fn a_message_flagged_after_planning_is_skipped_and_a_refusal_fails_only_that_message() {
     let s = shop();
     let o = organizer(&s);
@@ -691,6 +730,49 @@ async fn on_gmail_a_move_is_a_label_and_the_inbox_label_comes_off() {
         s.env.message(s.receipts[0]).labels,
         vec!["\\Inbox".to_string()]
     );
+}
+
+#[tokio::test]
+async fn on_gmail_a_queued_message_that_left_the_inbox_label_is_not_moved() {
+    let s = shop();
+    let o = organizer(&s);
+    for id in s.receipts.iter().chain(&s.news) {
+        s.env
+            .store
+            .lock()
+            .unwrap()
+            .set_labels(*id, &["\\Inbox".to_string()])
+            .unwrap();
+    }
+    let scope = Scope::Label("\\Inbox".into());
+    let p = parts();
+    o.look(
+        &p.ai(&sorting(by_sender, by_subject)),
+        &scope,
+        100,
+        &stop(),
+        &mut |_| {},
+    )
+    .await
+    .unwrap();
+    let plan = o.plan(&scope).unwrap();
+    let run = o.queue_moves(&plan).unwrap().unwrap();
+
+    // The person archived one of them in the meantime.
+    let archived = s.receipts[0];
+    s.env
+        .store
+        .lock()
+        .unwrap()
+        .set_labels(archived, &[])
+        .unwrap();
+    let mut mb = FakeMailbox::new(&s.env.store, LabelKind::Gmail);
+    let report = o
+        .run_moves(&mut mb, run, 200, &stop(), &mut |_| {})
+        .await
+        .unwrap();
+    assert_eq!((report.moved, report.skipped), (6, 1));
+    assert!(s.env.message(archived).labels.is_empty());
 }
 
 #[tokio::test]

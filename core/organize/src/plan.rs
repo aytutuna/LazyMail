@@ -46,6 +46,8 @@ pub struct Plan {
     /// The plan covers the mail that had arrived by this arrival number (`last_arrival`). Mail
     /// after it is new mail, which gets proposals and is not moved with this plan.
     pub through: i64,
+    /// The mail the plan was made over; the queue moves only what is still in it.
+    pub scope: Scope,
 }
 
 /// A sender whose mail never moves, for the protected list in Organize.
@@ -99,6 +101,7 @@ impl Organizer<'_> {
             undecided: 0,
             items: Vec::new(),
             through,
+            scope: scope.clone(),
         };
         let mut in_place: HashMap<String, u32> = HashMap::new();
         for m in &messages {

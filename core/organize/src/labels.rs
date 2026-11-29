@@ -91,14 +91,31 @@ impl Organizer<'_> {
                     .filter(|a| **a != item.category && message.labels.contains(*a))
                     .cloned()
                     .collect();
+                let change = || Change::Labels {
+                    added: add.clone(),
+                    removed: remove.clone(),
+                };
+                // Written before the server is changed; see `record`.
+                let mut entry = None;
                 if !report.local {
+                    entry = Some(record(
+                        &self.st(),
+                        run,
+                        UndoStage::Labels,
+                        item.message_id,
+                        message.message_id.clone(),
+                        change(),
+                        now,
+                    )?);
                     match mailbox.relabel(item.message_id, &add, &remove).await {
                         Ok(()) => {}
                         Err(MailboxError::Item(_)) => {
+                            self.st().take_undo(entry.take().expect("just made"), now)?;
                             report.skipped += 1;
                             continue;
                         }
                         Err(MailboxError::Unsupported) => {
+                            self.st().take_undo(entry.take().expect("just made"), now)?;
                             report.local = true;
                             self.st().organize_put(LOCAL, b"1")?;
                         }
@@ -112,18 +129,18 @@ impl Organizer<'_> {
                     }
                     s.add_label(item.message_id, &item.category)?;
                     s.organize_set_labelled(item.message_id, Some(&item.category))?;
-                    record(
-                        s,
-                        run,
-                        UndoStage::Labels,
-                        item.message_id,
-                        message.message_id.clone(),
-                        Change::Labels {
-                            added: add.clone(),
-                            removed: remove.clone(),
-                        },
-                        now,
-                    )
+                    if entry.is_none() {
+                        record(
+                            s,
+                            run,
+                            UndoStage::Labels,
+                            item.message_id,
+                            message.message_id.clone(),
+                            change(),
+                            now,
+                        )?;
+                    }
+                    Ok(())
                 })?;
                 report.labelled += 1;
             }
