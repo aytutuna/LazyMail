@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::{Error, Result};
 
-const MIGRATIONS: &[&str] = &[V1, V2, V3];
+const MIGRATIONS: &[&str] = &[V1, V2, V3, V4];
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     let current: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -193,4 +193,34 @@ CREATE TABLE ai_log_accounts(
 );
 CREATE INDEX ai_log_accounts_log ON ai_log_accounts(log_id);
 CREATE INDEX ai_log_accounts_account ON ai_log_accounts(account);
+";
+
+// The organizer's queue of moves, its decisions per sender and per email, and a small key-value
+// table for its other state.
+const V4: &str = "
+CREATE INDEX messages_from ON messages(lower(from_addr));
+CREATE TABLE organize_moves(
+    id INTEGER PRIMARY KEY,
+    batch INTEGER NOT NULL,
+    message_id INTEGER NOT NULL,
+    dest TEXT NOT NULL,
+    state TEXT NOT NULL,
+    detail TEXT
+);
+CREATE INDEX organize_moves_batch ON organize_moves(batch, state);
+CREATE TABLE organize_senders(
+    addr TEXT PRIMARY KEY,
+    category TEXT NOT NULL,
+    mixed INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    at INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE organize_emails(
+    message_id INTEGER PRIMARY KEY,
+    category TEXT NOT NULL
+);
+CREATE TABLE organize_kv(
+    key TEXT PRIMARY KEY,
+    value BLOB NOT NULL
+) WITHOUT ROWID;
 ";
