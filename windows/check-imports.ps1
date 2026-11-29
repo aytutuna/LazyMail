@@ -28,6 +28,9 @@ foreach ($file in Get-ChildItem $Dir -Filter *.dll) {
     $hard = $imports -contains 'vulkan-1.dll'
     Write-Host ("{0}: {1}" -f $file.Name, $(if ($hard) { 'imports vulkan-1.dll' } else { 'no vulkan-1.dll import' }))
     if ($hard -and $file.Name -ne 'ggml-vulkan.dll') { $bad += $file.Name }
+    # llama.cpp's HTTPS support would import the OpenSSL libraries, which a PC does not have
+    $ssl = $imports | Where-Object { $_ -like 'libssl*' -or $_ -like 'libcrypto*' }
+    if ($ssl) { $bad += "$($file.Name) (imports $($ssl -join ', '))" }
 }
-if ($bad) { throw "imports vulkan-1.dll at load time: $($bad -join ', ')" }
+if ($bad) { throw "imports a library the app does not ship: $($bad -join ', ')" }
 if (-not (Test-Path (Join-Path $Dir 'ggml-vulkan.dll'))) { throw 'ggml-vulkan.dll is not in the folder; the Vulkan backend is not a separate library' }

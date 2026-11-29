@@ -18,6 +18,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: no-openssl
       - name: Keep the AI test model
         run: echo "LAZYMAIL_AI_TEST_MODELS=$RUNNER_TEMP/ai-models" >> "$GITHUB_ENV"
       - uses: actions/cache@v6
@@ -64,6 +66,8 @@ jobs:
       VULKAN_SDK_SHA256: c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a
       # See ai-windows: the Visual Studio generator breaks the shader tool's install step
       CMAKE_GENERATOR: Ninja
+      # Otherwise llama.cpp finds the runner's OpenSSL and its libraries import libssl and libcrypto, which a PC does not have
+      CMAKE_DISABLE_FIND_PACKAGE_OpenSSL: 'ON'
       CARGO_TARGET_DIR: 'D:\t'
       TEST_MODEL: stories15M_MOE-Q8_0.gguf
     steps:
@@ -174,11 +178,15 @@ jobs:
       VULKAN_SDK_SHA256: c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a
       # The Visual Studio generator runs the shader tool's install step before its configure step, and its default target path is too long for MSBuild
       CMAKE_GENERATOR: Ninja
+      # Otherwise llama.cpp finds the runner's OpenSSL and its libraries import libssl and libcrypto, which a PC does not have
+      CMAKE_DISABLE_FIND_PACKAGE_OpenSSL: 'ON'
       CARGO_TARGET_DIR: 'D:\t'
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: no-openssl
       - name: Install the Vulkan SDK
         shell: pwsh
         run: |
