@@ -3,7 +3,7 @@ use rusqlite::{params, OptionalExtension};
 use crate::{Result, Store};
 
 impl Store {
-    /// The newest message row the rules have been through, None before the first run.
+    /// The newest arrival number the rules have been through, None before the first run.
     pub fn rules_watermark(&self) -> Result<Option<i64>> {
         Ok(self
             .conn
@@ -13,30 +13,37 @@ impl Store {
             .optional()?)
     }
 
-    pub fn set_rules_watermark(&self, id: i64) -> Result<()> {
+    pub fn set_rules_watermark(&self, arrival: i64) -> Result<()> {
         self.conn.execute(
             "INSERT INTO rules_state(id, watermark) VALUES (1, ?1)
              ON CONFLICT(id) DO UPDATE SET watermark = ?1",
-            [id],
+            [arrival],
         )?;
         Ok(())
     }
 
-    /// The highest message row, 0 for an empty store.
-    pub fn last_message_row(&self) -> Result<i64> {
+    /// The arrival number of the newest message ever stored, 0 for a store that never had one.
+    /// It does not step back when messages are deleted.
+    pub fn last_arrival(&self) -> Result<i64> {
         Ok(self
             .conn
-            .query_row("SELECT coalesce(max(id), 0) FROM messages", [], |r| {
-                r.get(0)
-            })?)
+            .query_row("SELECT last FROM arrivals WHERE id = 1", [], |r| r.get(0))?)
     }
 
-    /// Message rows after `id` in a folder, oldest row first.
-    pub fn messages_after(&self, id: i64, folder_id: i64, limit: usize) -> Result<Vec<i64>> {
+    /// Messages that arrived after `arrival` in a folder, oldest first, as (row, arrival).
+    pub fn messages_after(
+        &self,
+        arrival: i64,
+        folder_id: i64,
+        limit: usize,
+    ) -> Result<Vec<(i64, i64)>> {
         let mut st = self.conn.prepare(
-            "SELECT id FROM messages WHERE id > ?1 AND folder_id = ?2 ORDER BY id LIMIT ?3",
+            "SELECT id, arrival FROM messages WHERE arrival > ?1 AND folder_id = ?2
+             ORDER BY arrival LIMIT ?3",
         )?;
-        let rows = st.query_map(params![id, folder_id, limit as i64], |r| r.get(0))?;
+        let rows = st.query_map(params![arrival, folder_id, limit as i64], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

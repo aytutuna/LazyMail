@@ -30,7 +30,7 @@ impl Organizer<'_> {
     /// mail is read email by email. Mail the model calls Unsure is left out of the list. The
     /// list is kept until the person confirms or dismisses it, and the call returns all of it.
     pub async fn propose_new_mail(&self, ai: &Ai<'_>, scope: &Scope) -> Result<Vec<Proposal>> {
-        let newest = self.st().max_message_id()?;
+        let newest = self.st().last_arrival()?;
         let Some(watermark) = self.watermark()? else {
             // Nothing has been sorted yet, so there is nothing new to propose.
             return self.proposals();

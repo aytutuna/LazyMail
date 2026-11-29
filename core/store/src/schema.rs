@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::{Error, Result};
 
-const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5];
+const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6];
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     let current: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -246,4 +246,22 @@ CREATE TABLE digests(
     created INTEGER NOT NULL,
     payload BLOB NOT NULL
 );
+";
+
+// A number for each message that only ever grows, so a mark kept as "everything up to here" does
+// not skip a new message that got the row number of a deleted one.
+const V6: &str = "
+ALTER TABLE messages ADD COLUMN arrival INTEGER NOT NULL DEFAULT 0;
+UPDATE messages SET arrival = id;
+CREATE TABLE arrivals(
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    last INTEGER NOT NULL
+);
+INSERT INTO arrivals(id, last) SELECT 1, coalesce(max(id), 0) FROM messages;
+CREATE TRIGGER messages_arrival AFTER INSERT ON messages BEGIN
+    UPDATE arrivals SET last = last + 1 WHERE id = 1;
+    UPDATE messages SET arrival = (SELECT last FROM arrivals WHERE id = 1) WHERE id = new.id;
+END;
+DROP TRIGGER rules_watermark_clamp;
+CREATE INDEX messages_arrival ON messages(folder_id, arrival);
 ";

@@ -107,7 +107,7 @@ pub async fn run_new_mail<O: MailOps, L: Lease>(
             return Ok(report);
         };
         let Some(mark) = s.rules_watermark()? else {
-            s.set_rules_watermark(s.last_message_row()?)?;
+            s.set_rules_watermark(s.last_arrival()?)?;
             report.first_run = true;
             return Ok(report);
         };
@@ -122,13 +122,13 @@ pub async fn run_new_mail<O: MailOps, L: Lease>(
     if mine.is_empty() {
         // Nothing to run: the mark only moves on.
         let taken = &ids[..ids.len().min(BATCH)];
-        if let Some(last) = taken.last() {
+        if let Some((_, last)) = taken.last() {
             store.lock().unwrap().set_rules_watermark(*last)?;
             report.processed = taken.len();
         }
         return Ok(report);
     }
-    for (n, id) in ids.into_iter().take(BATCH).enumerate() {
+    for (n, (id, arrival)) in ids.into_iter().take(BATCH).enumerate() {
         if n > 0 && n % LEASE_CHECK_EVERY == 0 && !lease.held().await? {
             report.stopped = Some(Stopped::LeaseLost);
             break;
@@ -157,7 +157,7 @@ pub async fn run_new_mail<O: MailOps, L: Lease>(
                 break;
             }
         }
-        store.lock().unwrap().set_rules_watermark(id)?;
+        store.lock().unwrap().set_rules_watermark(arrival)?;
         report.processed += 1;
     }
     Ok(report)

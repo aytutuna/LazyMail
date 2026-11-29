@@ -56,7 +56,7 @@ impl Organizer<'_> {
             cost: Some(0.0),
             requests: 0,
         };
-        let watermark = self.st().max_message_id()?;
+        let watermark = self.st().last_arrival()?;
         let (groups, decisions) = {
             let s = self.st();
             (s.sender_groups(scope)?, s.organize_decisions()?)

@@ -162,24 +162,16 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Messages in the scope with a row id above `after`, oldest first.
+    /// Messages in the scope that arrived after `after` (an arrival number), oldest first.
     pub fn scope_messages_after(&self, scope: &Scope, after: i64) -> Result<Vec<Brief>> {
         let (clause, mut args) = scope.clause();
         args.push(Value::Integer(after));
         let mut st = self.conn.prepare(&format!(
             "SELECT {BRIEF} FROM messages m
-             WHERE {clause} AND m.from_addr != '' AND (m.flags & 8) = 0 AND m.id > ? ORDER BY m.id"
+             WHERE {clause} AND m.from_addr != '' AND (m.flags & 8) = 0 AND m.arrival > ? ORDER BY m.arrival"
         ))?;
         let rows = st.query_map(params_from_iter(args), brief)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
-    }
-
-    pub fn max_message_id(&self) -> Result<i64> {
-        Ok(self
-            .conn
-            .query_row("SELECT coalesce(max(id), 0) FROM messages", [], |r| {
-                r.get(0)
-            })?)
     }
 
     /// The To and Cc texts of everything the person has sent: the Sent folders, and for Gmail the
