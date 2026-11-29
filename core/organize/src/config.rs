@@ -254,6 +254,10 @@ impl Config {
             }
             merged.protected_at.insert(e.clone(), at);
         }
+        // Devices that hold the same entries in another order must reach the same bytes, or
+        // each keeps writing the settings back.
+        merged.protected_add.sort();
+        merged.protected_remove.sort();
         merged
     }
 }

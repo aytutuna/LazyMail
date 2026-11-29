@@ -49,3 +49,18 @@ fn merging_a_copy_with_itself_changes_nothing() {
     a.changed = 6;
     assert_eq!(a.merge(&a), a);
 }
+
+#[test]
+fn two_devices_with_the_same_entries_in_another_order_settle() {
+    let mut laptop = Config::default();
+    laptop.protect("x.example", 100);
+    laptop.changed = 100;
+    let mut desktop = Config::default();
+    desktop.protect("y.example", 100);
+    desktop.changed = 100;
+
+    let synced = laptop.merge(&desktop);
+    let again = desktop.merge(&synced);
+    assert_eq!(again, synced);
+    assert_eq!(laptop.merge(&again), synced);
+}
