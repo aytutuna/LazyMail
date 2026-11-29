@@ -207,16 +207,16 @@ impl Config {
     }
 
     /// Joins this copy of the settings with another one of the same account. The folders and
-    /// school domains come from the newer copy. The protected list is joined entry by entry: of
+    /// school domains come from the newer copy; of two copies changed in the same second, the
+    /// one whose folders and domains sort higher. The protected list is joined entry by entry: of
     /// two decisions about one entry the later wins, and a tie protects. An edit made on a
     /// device that had not seen the other's changes is not lost, which would let mail the
     /// person protected be moved.
     pub fn merge(&self, other: &Config) -> Config {
-        let mut merged = if other.changed > self.changed {
-            other.clone()
-        } else {
-            self.clone()
-        };
+        // On a tie both devices take the same copy, whichever of them runs the merge.
+        let newer = (other.changed, &other.folders, &other.school_domains)
+            > (self.changed, &self.folders, &self.school_domains);
+        let mut merged = if newer { other.clone() } else { self.clone() };
         merged.changed = self.changed.max(other.changed);
         let mut entries: Vec<&String> = Vec::new();
         for list in [

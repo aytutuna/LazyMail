@@ -64,3 +64,19 @@ fn two_devices_with_the_same_entries_in_another_order_settle() {
     assert_eq!(again, synced);
     assert_eq!(laptop.merge(&again), synced);
 }
+
+#[test]
+fn copies_changed_in_the_same_second_settle_on_one_folder_set() {
+    let mut laptop = Config::default();
+    laptop.add_folder("Pets").unwrap();
+    laptop.changed = 300;
+    let mut desktop = Config::default();
+    desktop.add_folder("Hobbies").unwrap();
+    desktop.changed = 300;
+
+    let on_laptop = laptop.merge(&desktop);
+    let on_desktop = desktop.merge(&laptop);
+    assert_eq!(on_laptop, on_desktop);
+    assert_eq!(on_laptop.merge(&desktop), on_laptop);
+    assert_eq!(desktop.merge(&on_laptop), on_laptop);
+}
