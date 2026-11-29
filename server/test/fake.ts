@@ -7,7 +7,7 @@ let n = 0;
 export const newAccount = () => `acct${++n}`;
 
 export function fakeAccount(account: string, opts: { app?: string; alive?: boolean; entitlements?: Entitlements; signedOut?: boolean } = {}): AccountPort {
-  const checked: Checked = { account, session: "s1", app: opts.app ?? "alazy", device: "d1" };
+  const checked: Checked = { account, session: "s1", app: opts.app ?? "alazy", device: "d1", fresh: false };
   return {
     session: async (authorization) => (opts.signedOut || !authorization ? undefined : checked),
     alive: async () => opts.alive ?? true,

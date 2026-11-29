@@ -1,10 +1,11 @@
 // What this Worker uses of the shared Lazy account service, over the ACCOUNT service binding.
-// Those methods are not on the account side yet; this is the agreed shape.
+// These are the methods of AccountRpc in the relay Worker (aytutuna/LazyKit relay/src/account/rpc.ts).
 export interface Checked {
   account: string;
   session: string;
   app: string;
   device: string;
+  fresh: boolean;
 }
 
 export interface Entitlements {

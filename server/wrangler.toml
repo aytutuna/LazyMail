@@ -1,6 +1,6 @@
 # Secret (wrangler secret put): ANTHROPIC_API_KEY.
-# ACCOUNT is the shared Lazy account service, which runs in the relay Worker for now. Its entrypoint
-# name is a guess until the account side exposes session, alive and entitlements over RPC.
+# ACCOUNT is the shared Lazy account service, the AccountRpc entrypoint of the relay Worker.
+# The relay reaches this Worker back through its APPDATA_ALAZY binding, entrypoint AppData.
 
 name = "alazy-server"
 main = "src/index.ts"
