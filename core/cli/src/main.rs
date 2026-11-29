@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use lazymail_core::{
     AccountSetup, AccountStatus, ConnectionSecurity, Core, CoreEvent, DevKey, EventListener,
-    FlagSet, MailAddress, MessageSummary, OutgoingMessage, ProviderKind, SearchRequest,
+    FlagSet, MailAddress, MailView, MessageSummary, OutgoingMessage, ProviderKind, SearchRequest,
     ServerConfig, SettingsSetup, TokenFailure, TokenProvider, TokenResource,
 };
 
@@ -47,18 +47,34 @@ enum Command {
         /// Account ids; every account when none are given
         accounts: Vec<String>,
     },
-    /// List the folders of an account, or the messages of one folder
+    /// List the views of an account (Inbox, folders, labels) with their counts, or the messages of one
     Ls {
         account: String,
-        /// Folder name or id
-        folder: Option<String>,
+        /// "inbox", "label:NAME", or a folder name or id
+        view: Option<String>,
         #[arg(long, default_value_t = 30)]
         limit: u32,
         #[arg(long, default_value_t = 0)]
         offset: u32,
     },
+    /// List the conversations of a view
+    Threads {
+        account: String,
+        /// "inbox", "label:NAME", or a folder name or id; the Inbox when left out
+        view: Option<String>,
+        #[arg(long, default_value_t = 30)]
+        limit: u32,
+        #[arg(long, default_value_t = 0)]
+        offset: u32,
+    },
+    /// List the messages of one conversation, oldest first
+    Thread { account: String, thread: i64 },
     /// Show one message
     Show { account: String, message: i64 },
+    /// Show the cleaned HTML of a message, the images left out and its links
+    Html { account: String, message: i64 },
+    /// Clean HTML read from standard input the way pasted text is cleaned
+    CleanHtml,
     /// Search an account for words
     Search {
         account: String,
@@ -381,6 +397,7 @@ fn main() -> ExitCode {
     };
     let result = match command {
         Command::EngineCheck { model, cpu_only } => engine_check::engine_check(model, cpu_only),
+        Command::CleanHtml => clean_html(),
         command => run(cli.dir, &cli.device, command),
     };
     match result {
@@ -423,11 +440,24 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
         Command::Sync { accounts } => sync(&core, accounts),
         Command::Ls {
             account,
-            folder,
+            view,
             limit,
             offset,
-        } => ls(&core, &account, folder, limit, offset),
+        } => ls(&core, &account, view, limit, offset),
+        Command::Threads {
+            account,
+            view,
+            limit,
+            offset,
+        } => threads(&core, &account, view, limit, offset),
+        Command::Thread { account, thread } => {
+            core.thread_messages(account, thread)?
+                .iter()
+                .for_each(print_message);
+            Ok(())
+        }
         Command::Show { account, message } => show(&core, &account, message),
+        Command::Html { account, message } => html(&core, account, message),
         Command::Search {
             account,
             words,
@@ -476,7 +506,9 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
         Command::Ai(c) => ai::ai(&core, c),
         Command::Organize { account, action } => organize::organize(&core, account, action),
         Command::Rules(c) => rules::rules(&core, c),
-        Command::EngineCheck { .. } => unreachable!("handled before the core opens"),
+        Command::EngineCheck { .. } | Command::CleanHtml => {
+            unreachable!("handled before the core opens")
+        }
     }
 }
 
@@ -588,26 +620,112 @@ fn find_folder(core: &Core, account: &str, name: &str) -> Result<i64, Failure> {
         .ok_or_else(|| format!("no folder {name}").into())
 }
 
+/// "inbox", "label:NAME", or a folder name or id.
+fn find_view(core: &Core, account: &str, name: &str) -> Result<MailView, Failure> {
+    if name.eq_ignore_ascii_case("inbox") {
+        return Ok(MailView::Inbox);
+    }
+    if let Some(label) = name.strip_prefix("label:") {
+        return Ok(MailView::Label {
+            name: label.to_string(),
+        });
+    }
+    Ok(MailView::Folder {
+        id: find_folder(core, account, name)?,
+    })
+}
+
 fn ls(
     core: &Core,
     account: &str,
-    folder: Option<String>,
+    view: Option<String>,
     limit: u32,
     offset: u32,
 ) -> Result<(), Failure> {
-    match folder {
+    match view {
         None => {
-            for f in core.folders(account.to_string())? {
-                println!("{:>4}  {}  {}", f.id, f.name, f.role.unwrap_or_default());
+            for v in core.views(account.to_string())? {
+                let shown = match &v.view {
+                    MailView::Inbox => "inbox".to_string(),
+                    MailView::Folder { id } => format!("folder {id}"),
+                    MailView::Label { name } => format!("label:{name}"),
+                };
+                println!(
+                    "{:>3}/{:<5} {}  {}  {shown}",
+                    v.unread,
+                    v.total,
+                    v.name,
+                    v.role.unwrap_or_default()
+                );
             }
         }
         Some(name) => {
-            let id = find_folder(core, account, &name)?;
-            core.messages(account.to_string(), id, offset, limit)?
+            let view = find_view(core, account, &name)?;
+            core.messages(account.to_string(), view, offset, limit)?
                 .iter()
                 .for_each(print_message);
         }
     }
+    Ok(())
+}
+
+fn threads(
+    core: &Core,
+    account: &str,
+    view: Option<String>,
+    limit: u32,
+    offset: u32,
+) -> Result<(), Failure> {
+    let view = match view {
+        Some(name) => find_view(core, account, &name)?,
+        None => MailView::Inbox,
+    };
+    for t in core.threads(account.to_string(), view, offset, limit)? {
+        let who: Vec<_> = t
+            .participants
+            .iter()
+            .map(|p| {
+                if p.name.is_empty() {
+                    p.addr.as_str()
+                } else {
+                    p.name.as_str()
+                }
+            })
+            .collect();
+        println!(
+            "{:>6} {:>3}/{:<3} {}{}  {}: {}",
+            t.thread_id,
+            t.unread,
+            t.messages,
+            if t.has_attachments { "+" } else { " " },
+            date(t.newest.date),
+            who.join(", "),
+            t.newest.subject
+        );
+    }
+    Ok(())
+}
+
+fn html(core: &Core, account: String, message: i64) -> Result<(), Failure> {
+    let m = core.message_html(account, message)?;
+    println!("remote images left out: {}", m.remote_images);
+    for l in &m.links {
+        println!("link: {} -> {}", l.text, l.url);
+    }
+    println!();
+    match m.html {
+        Some(h) => println!("{h}"),
+        None => println!("{}", m.text),
+    }
+    Ok(())
+}
+
+fn clean_html() -> Result<(), Failure> {
+    let mut html = String::new();
+    std::io::stdin().read_to_string(&mut html)?;
+    let cleaned = lazymail_core::clean_html(html);
+    println!("remote images left out: {}", cleaned.remote_images);
+    println!("{}", cleaned.html);
     Ok(())
 }
 
