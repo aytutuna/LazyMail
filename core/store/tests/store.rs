@@ -35,7 +35,7 @@ fn q(text: &str) -> SearchQuery {
 fn reopen_keeps_data_and_wrong_key_is_refused() {
     let dir = TempDir::new().unwrap();
     let (store, key, wrapper) = open(&dir);
-    assert_eq!(store.schema_version().unwrap(), 3);
+    assert_eq!(store.schema_version().unwrap(), 4);
     let f = store.upsert_folder("INBOX", Some("inbox")).unwrap();
     store
         .insert_message(&msg(f.id, "hello", "world", 1))
@@ -1432,4 +1432,92 @@ fn removing_an_account_removes_the_requests_that_involved_it() {
     assert_eq!(left, [4, 3]);
     assert_eq!(store.clear_ai_log().unwrap(), 2);
     assert!(store.ai_log_page(0, 10).unwrap().is_empty());
+}
+
+#[test]
+fn sender_groups_and_organizer_queue() {
+    let dir = TempDir::new().unwrap();
+    let (store, _, _) = open(&dir);
+    let inbox = store.upsert_folder("INBOX", Some("inbox")).unwrap().id;
+    let sent = store.upsert_folder("Sent", Some("sent")).unwrap().id;
+    let other = store.upsert_folder("Other", None).unwrap().id;
+    let mut a = msg(inbox, "one", "body", 10);
+    a.flags.flagged = true;
+    let a = store.insert_message(&a).unwrap();
+    let mut b = msg(inbox, "two", "body", 20);
+    b.from_addr = "Shop@Example.com".into();
+    b.from_name = "Shop".into();
+    store.insert_message(&b).unwrap();
+    let mut c = msg(inbox, "three", "body", 30);
+    c.from_addr = "shop@example.com".into();
+    c.from_name = "Shop Team".into();
+    c.flags.seen = true;
+    store.insert_message(&c).unwrap();
+    store
+        .insert_message(&msg(other, "elsewhere", "body", 5))
+        .unwrap();
+    let mut d = msg(sent, "out", "body", 40);
+    d.to = "Carol <carol@example.com>".into();
+    store.insert_message(&d).unwrap();
+
+    let scope = Scope::Folders(vec![inbox]);
+    let groups = store.sender_groups(&scope).unwrap();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[1].addr, "ann@example.com");
+    assert_eq!(groups[1].flagged, 1);
+    assert_eq!(groups[0].addr, "shop@example.com");
+    assert_eq!((groups[0].count, groups[0].unread), (2, 1));
+    assert_eq!(groups[0].name, "Shop Team");
+    let recent = store
+        .sender_messages(&scope, "SHOP@example.com", 1)
+        .unwrap();
+    assert_eq!(recent[0].subject, "three");
+    assert_eq!(store.scope_messages(&scope).unwrap().len(), 3);
+    assert_eq!(store.scope_messages_after(&scope, a).unwrap().len(), 2);
+    assert!(store.sent_recipients().unwrap()[0].contains("carol@example.com"));
+
+    store.add_label(a, "Receipts").unwrap();
+    let by_label = store
+        .sender_groups(&Scope::Label("Receipts".into()))
+        .unwrap();
+    assert_eq!(by_label.len(), 1);
+    store.remove_label(a, "Receipts").unwrap();
+    assert!(store
+        .sender_groups(&Scope::Label("Receipts".into()))
+        .unwrap()
+        .is_empty());
+
+    let batch = store.organize_new_run().unwrap();
+    store
+        .organize_enqueue(batch, &[(a, "Receipts".into()), (a + 1, "Bills".into())])
+        .unwrap();
+    let pending = store.organize_pending(batch, 1).unwrap();
+    assert_eq!(pending.len(), 1);
+    store.organize_mark(pending[0].id, "done", None).unwrap();
+    let counts = store.organize_batches().unwrap();
+    assert_eq!((counts[0].pending, counts[0].done), (1, 1));
+    assert_eq!(store.organize_new_run().unwrap(), batch + 1);
+    store.organize_set_labelled(a, Some("Bills")).unwrap();
+    store.organize_rename_category("Bills", "Invoices").unwrap();
+    assert_eq!(
+        store.organize_labelled(a).unwrap().as_deref(),
+        Some("Bills")
+    );
+
+    store
+        .organize_set_decision(&SenderDecision {
+            addr: "shop@example.com".into(),
+            category: "Receipts".into(),
+            mixed: true,
+            source: "model".into(),
+            at: 1,
+        })
+        .unwrap();
+    store.organize_set_email(a + 1, "Bills").unwrap();
+    assert_eq!(store.organize_decisions().unwrap().len(), 1);
+    store.organize_clear_decision("shop@example.com").unwrap();
+    assert!(store.organize_decisions().unwrap().is_empty());
+    assert!(store.organize_emails().unwrap().is_empty());
+    store.organize_put("k", b"v").unwrap();
+    assert_eq!(store.organize_get("k").unwrap().unwrap(), b"v");
 }

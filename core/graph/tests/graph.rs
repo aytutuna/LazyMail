@@ -1063,3 +1063,59 @@ async fn a_folder_called_alazy_is_a_mail_folder() {
         .collect();
     assert!(names.iter().any(|n| n == "Alazy"));
 }
+
+#[tokio::test]
+async fn a_new_folder_gets_a_row_and_a_category_keeps_the_others() {
+    let e = env().await;
+    e.mailbox().await;
+    e.inbox().await;
+    e.graph.sync(&e.store).await.unwrap();
+    let id = e.store.find_by_graph_id(M1).unwrap().unwrap();
+
+    Mock::given(method("POST"))
+        .and(path("/me/mailFolders"))
+        .and(body_json(serde_json::json!({ "displayName": "Receipts" })))
+        .respond_with(
+            ResponseTemplate::new(201).set_body_raw(r#"{"id":"receipts-id"}"#, "application/json"),
+        )
+        .expect(1)
+        .mount(&e.server)
+        .await;
+    let folder = e.graph.create_folder(&e.store, "Receipts").await.unwrap();
+    let row = e.store.folder(folder).unwrap().unwrap();
+    assert_eq!(row.remote_id.as_deref(), Some("receipts-id"));
+
+    Mock::given(method("GET"))
+        .and(path(format!("/me/messages/{M1}")))
+        .and(query_param("$select", "categories"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(r#"{"categories":["Blue","Receipts"]}"#, "application/json"),
+        )
+        .mount(&e.server)
+        .await;
+    for (body, expect) in [
+        (
+            serde_json::json!({ "categories": ["Blue", "Receipts", "Bills"] }),
+            1,
+        ),
+        (serde_json::json!({ "categories": ["Blue"] }), 1),
+    ] {
+        Mock::given(method("PATCH"))
+            .and(path(format!("/me/messages/{M1}")))
+            .and(body_json(body))
+            .respond_with(ResponseTemplate::new(200).set_body_raw("{}", "application/json"))
+            .expect(expect)
+            .mount(&e.server)
+            .await;
+    }
+    e.graph
+        .set_category(&e.store, id, "Bills", true)
+        .await
+        .unwrap();
+    assert_eq!(e.store.labels(id).unwrap(), vec!["Bills".to_string()]);
+    e.graph
+        .set_category(&e.store, id, "Receipts", false)
+        .await
+        .unwrap();
+}

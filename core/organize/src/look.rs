@@ -1,0 +1,225 @@
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use lazymail_ai::{execute, prepare, Task, Usage};
+use lazymail_store::{Scope, SenderDecision};
+
+use crate::error::{Error, Result};
+use crate::prompt::{
+    answers, email_task, sender_task, EMAILS_PER_REQUEST, MIXED_EMAIL_CAP, SENDERS_PER_REQUEST,
+};
+use crate::{Ai, Organizer, Phase, Progress};
+
+/// What a look at the mail found.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LookReport {
+    /// Senders the model was asked about in this run.
+    pub asked: usize,
+    pub decided: usize,
+    /// Senders the model marked mixed.
+    pub mixed: usize,
+    /// Single emails sorted for mixed senders.
+    pub emails: usize,
+    /// Senders left out because their mail never moves.
+    pub protected: usize,
+    /// Senders the model did not answer for; a second run asks again.
+    pub unanswered: usize,
+    pub requests: u32,
+    pub usage: Usage,
+    pub cost_usd: Option<f64>,
+    pub stopped: bool,
+}
+
+struct Counter {
+    usage: Usage,
+    cost: Option<f64>,
+    requests: u32,
+}
+
+impl Organizer<'_> {
+    /// Asks the model once per sender about every sender in the scope that has no decision yet,
+    /// and reads the single emails of senders it marks mixed. Decisions are saved after every
+    /// request, so a stopped or failed run is continued by running it again.
+    ///
+    /// Protected senders are never sent to the model.
+    pub async fn look(
+        &self,
+        ai: &Ai<'_>,
+        scope: &Scope,
+        now: i64,
+        stop: &AtomicBool,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<LookReport> {
+        let mut report = LookReport::default();
+        let mut count = Counter {
+            usage: Usage::default(),
+            cost: Some(0.0),
+            requests: 0,
+        };
+        let watermark = self.st().max_message_id()?;
+        let (groups, decisions) = {
+            let s = self.st();
+            (s.sender_groups(scope)?, s.organize_decisions()?)
+        };
+        let corrections: Vec<_> = decisions
+            .iter()
+            .filter(|d| d.source == "person" && self.config.has(&d.category))
+            .cloned()
+            .collect();
+        let known: HashSet<&str> = decisions.iter().map(|d| d.addr.as_str()).collect();
+        let mut todo = Vec::new();
+        for g in groups {
+            if known.contains(g.addr.as_str()) || g.flagged >= g.count {
+                continue;
+            }
+            if self.protected.covers(&g.addr).is_some() {
+                report.protected += 1;
+                continue;
+            }
+            todo.push(g);
+        }
+        let total = todo.len();
+        for (i, chunk) in todo.chunks(SENDERS_PER_REQUEST).enumerate() {
+            if stop.load(Ordering::Relaxed) {
+                report.stopped = true;
+                break;
+            }
+            let with_samples = {
+                let s = self.st();
+                chunk
+                    .iter()
+                    .map(|g| Ok((g.clone(), s.sender_messages(scope, &g.addr, 12)?)))
+                    .collect::<Result<Vec<_>>>()?
+            };
+            let task = sender_task(&self.config, &self.account, &with_samples, &corrections);
+            let json = self.ask(ai, &task, chunk.len(), &mut count).await?;
+            report.asked += chunk.len();
+            let given: Vec<_> = answers(&json, "senders", chunk.len())
+                .into_iter()
+                .filter(|(_, category, _)| self.config.canonical(category).is_some())
+                .collect();
+            let s = self.st();
+            s.atomic(|s| {
+                for (n, category, mixed) in &given {
+                    let category = self.config.canonical(category).expect("checked above");
+                    s.organize_set_decision(&SenderDecision {
+                        addr: chunk[n - 1].addr.clone(),
+                        category: category.to_string(),
+                        mixed: *mixed,
+                        source: "model".into(),
+                        at: now,
+                    })?;
+                }
+                Ok(())
+            })?;
+            drop(s);
+            report.decided += given.len();
+            report.unanswered += chunk.len() - given.len();
+            report.mixed += given.iter().filter(|(_, _, m)| *m).count();
+            progress(Progress {
+                phase: Phase::Senders,
+                done: (i * SENDERS_PER_REQUEST + chunk.len()).min(total),
+                total,
+            });
+        }
+        if !report.stopped {
+            self.look_mixed(ai, scope, stop, &mut count, &mut report, progress)
+                .await?;
+        }
+        if !report.stopped && self.st().organize_get("watermark")?.is_none() {
+            self.st()
+                .organize_put("watermark", watermark.to_string().as_bytes())?;
+        }
+        report.requests = count.requests;
+        report.usage = count.usage;
+        report.cost_usd = count.cost;
+        Ok(report)
+    }
+
+    /// Single emails of the senders marked mixed, newest first, those not yet answered.
+    async fn look_mixed(
+        &self,
+        ai: &Ai<'_>,
+        scope: &Scope,
+        stop: &AtomicBool,
+        count: &mut Counter,
+        report: &mut LookReport,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<()> {
+        let mut jobs = Vec::new();
+        {
+            let s = self.st();
+            let done: std::collections::HashSet<i64> =
+                s.organize_emails()?.into_iter().map(|(id, _)| id).collect();
+            for d in s.organize_decisions()?.into_iter().filter(|d| d.mixed) {
+                let emails: Vec<_> = s
+                    .sender_messages(scope, &d.addr, MIXED_EMAIL_CAP)?
+                    .into_iter()
+                    .filter(|m| !m.flags.flagged && !done.contains(&m.id))
+                    .collect();
+                if !emails.is_empty() {
+                    jobs.push((d, emails));
+                }
+            }
+        }
+        let emails: Vec<_> = jobs.into_iter().flat_map(|(_, e)| e).collect();
+        let total = emails.len();
+        let mut sorted = 0;
+        for chunk in emails.chunks(EMAILS_PER_REQUEST) {
+            if stop.load(Ordering::Relaxed) {
+                report.stopped = true;
+                return Ok(());
+            }
+            let task = email_task(
+                &self.config,
+                &self.account,
+                chunk,
+                "Every item is one email, with its sender in the title. These senders send mail \
+                 that belongs in different folders, so judge each email on its own.",
+                true,
+            );
+            let json = self.ask(ai, &task, chunk.len(), count).await?;
+            let given: Vec<_> = answers(&json, "emails", chunk.len())
+                .into_iter()
+                .filter(|(_, category, _)| self.config.canonical(category).is_some())
+                .collect();
+            let s = self.st();
+            s.atomic(|s| {
+                for (n, category, _) in &given {
+                    let category = self.config.canonical(category).expect("checked above");
+                    s.organize_set_email(chunk[n - 1].id, category)?;
+                }
+                Ok(())
+            })?;
+            drop(s);
+            report.emails += given.len();
+            sorted += chunk.len();
+            progress(Progress {
+                phase: Phase::Emails,
+                done: sorted,
+                total,
+            });
+        }
+        Ok(())
+    }
+
+    /// Sends one task and returns its validated answer.
+    async fn ask(
+        &self,
+        ai: &Ai<'_>,
+        task: &Task,
+        items: usize,
+        count: &mut Counter,
+    ) -> Result<serde_json::Value> {
+        let prepared = prepare(ai.engine, task, ai.policy, ai.prices)?;
+        // The numbers in the answer are positions among the items sent.
+        if prepared.items_sent() != items {
+            return Err(Error::Ai(lazymail_ai::Error::NothingAllowed));
+        }
+        let result = execute(ai.engine, &prepared, ai.prices, ai.log, None).await?;
+        count.requests += 1;
+        count.usage.add(result.usage);
+        count.cost = count.cost.zip(result.cost_usd).map(|(a, b)| a + b);
+        Ok(result.json.unwrap_or(serde_json::Value::Null))
+    }
+}

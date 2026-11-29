@@ -6,6 +6,7 @@ mod error;
 mod folders;
 mod logs;
 mod messages;
+mod organize;
 mod outbox;
 mod schema;
 mod search;
@@ -24,6 +25,7 @@ pub use error::{Error, Result};
 pub use folders::{Folder, SyncState};
 pub use logs::{SettingChange, UndoEntry, UNDO_DAYS};
 pub use messages::{Attachment, Flags, Message, NewAttachment, NewMessage};
+pub use organize::{BatchCounts, Brief, OrganizeMove, Scope, SenderDecision, SenderGroup};
 pub use outbox::{OutboxItem, OutboxState};
 pub use search::{SearchHit, SearchQuery, MARK_END, MARK_START};
 #[cfg(feature = "test-wrapper")]
