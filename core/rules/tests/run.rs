@@ -655,7 +655,13 @@ async fn an_imap_move_by_a_rule_is_in_the_rules_undo_list_and_goes_back() {
     assert_eq!(mb.message(id).folder_id, mb.inbox);
     assert_eq!(mb.message(other).folder_id, mb.archive);
     // Undoing leaves nothing in the list to undo again.
-    assert!(mb.store.lock().unwrap().undo_entries(NOW).unwrap().is_empty());
+    assert!(mb
+        .store
+        .lock()
+        .unwrap()
+        .undo_entries(NOW)
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test]
@@ -867,7 +873,12 @@ async fn a_device_that_takes_over_finds_mail_a_sync_stored_newest_first() {
     // The other computer downloads the Inbox newest first, so the old mail gets the highest
     // arrival numbers. The main computer went offline before it ran any of this.
     let mut new = Vec::new();
-    for (subject, date) in [("C", NOW + 3), ("B", NOW + 2), ("A", NOW + 1), ("Same", NOW)] {
+    for (subject, date) in [
+        ("C", NOW + 3),
+        ("B", NOW + 2),
+        ("A", NOW + 1),
+        ("Same", NOW),
+    ] {
         new.push(mb_b.add(mb_b.inbox, "shop@example.com", subject, "x", date));
     }
     let older = mb_b.add(mb_b.inbox, "shop@example.com", "Older", "x", NOW - 50);

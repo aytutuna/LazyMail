@@ -62,9 +62,9 @@ impl Store {
     pub fn ids_dated(&self, scope: &Scope, date: i64) -> Result<Vec<i64>> {
         let (clause, mut args) = scope.clause();
         args.push(Value::Integer(date));
-        let mut st = self
-            .conn
-            .prepare(&format!("SELECT m.id FROM messages m WHERE {clause} AND m.date = ?"))?;
+        let mut st = self.conn.prepare(&format!(
+            "SELECT m.id FROM messages m WHERE {clause} AND m.date = ?"
+        ))?;
         let rows = st.query_map(params_from_iter(args), |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
