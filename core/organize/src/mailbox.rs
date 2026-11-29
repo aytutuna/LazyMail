@@ -129,7 +129,12 @@ impl Mailbox for ImapMailbox<'_> {
         if let Some(id) = known {
             return Ok(id);
         }
-        self.conn.create_folder(name).await.map_err(imap_error)?;
+        match self.conn.create_folder(name).await {
+            Ok(()) => {}
+            // Made on another device since the last sync.
+            Err(lazymail_imap::Error::Refused(t)) if t.to_lowercase().contains("exist") => {}
+            Err(e) => return Err(imap_error(e)),
+        }
         let s = self.store.lock().unwrap();
         Ok(s.upsert_folder(name, None).map_err(store_error)?.id)
     }

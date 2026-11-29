@@ -94,13 +94,14 @@ impl Organizer<'_> {
             let task = sender_task(&self.config, &self.account, &with_samples, &corrections);
             let json = self.ask(ai, &task, chunk.len(), &mut count).await?;
             report.asked += chunk.len();
-            let given = answers(&json, "senders", chunk.len());
+            let given: Vec<_> = answers(&json, "senders", chunk.len())
+                .into_iter()
+                .filter(|(_, category, _)| self.config.canonical(category).is_some())
+                .collect();
             let s = self.st();
             s.atomic(|s| {
                 for (n, category, mixed) in &given {
-                    let Some(category) = self.config.canonical(category) else {
-                        continue;
-                    };
+                    let category = self.config.canonical(category).expect("checked above");
                     s.organize_set_decision(&SenderDecision {
                         addr: chunk[n - 1].addr.clone(),
                         category: category.to_string(),
@@ -178,13 +179,15 @@ impl Organizer<'_> {
                 true,
             );
             let json = self.ask(ai, &task, chunk.len(), count).await?;
-            let given = answers(&json, "emails", chunk.len());
+            let given: Vec<_> = answers(&json, "emails", chunk.len())
+                .into_iter()
+                .filter(|(_, category, _)| self.config.canonical(category).is_some())
+                .collect();
             let s = self.st();
             s.atomic(|s| {
                 for (n, category, _) in &given {
-                    if let Some(category) = self.config.canonical(category) {
-                        s.organize_set_email(chunk[n - 1].id, category)?;
-                    }
+                    let category = self.config.canonical(category).expect("checked above");
+                    s.organize_set_email(chunk[n - 1].id, category)?;
                 }
                 Ok(())
             })?;
