@@ -35,7 +35,7 @@ fn q(text: &str) -> SearchQuery {
 fn reopen_keeps_data_and_wrong_key_is_refused() {
     let dir = TempDir::new().unwrap();
     let (store, key, wrapper) = open(&dir);
-    assert_eq!(store.schema_version().unwrap(), 3);
+    assert_eq!(store.schema_version().unwrap(), 4);
     let f = store.upsert_folder("INBOX", Some("inbox")).unwrap();
     store
         .insert_message(&msg(f.id, "hello", "world", 1))
@@ -1432,4 +1432,45 @@ fn removing_an_account_removes_the_requests_that_involved_it() {
     assert_eq!(left, [4, 3]);
     assert_eq!(store.clear_ai_log().unwrap(), 2);
     assert!(store.ai_log_page(0, 10).unwrap().is_empty());
+}
+
+#[test]
+fn rules_progress_new_mail_and_digests() {
+    let dir = TempDir::new().unwrap();
+    let (store, ..) = open(&dir);
+    let inbox = store.upsert_folder("INBOX", Some("inbox")).unwrap();
+    let other = store.upsert_folder("Other", None).unwrap();
+    assert_eq!(store.rules_watermark().unwrap(), None);
+    assert_eq!(store.last_message_row().unwrap(), 0);
+
+    let a = store.insert_message(&msg(inbox.id, "a", "x", 100)).unwrap();
+    let b = store.insert_message(&msg(inbox.id, "b", "x", 200)).unwrap();
+    let c = store.insert_message(&msg(other.id, "c", "x", 300)).unwrap();
+    let d = store.insert_message(&msg(inbox.id, "d", "x", 400)).unwrap();
+    assert_eq!(store.last_message_row().unwrap(), d);
+    assert_eq!(store.messages_after(a, inbox.id, 10).unwrap(), vec![b, d]);
+    assert_eq!(store.messages_after(0, inbox.id, 2).unwrap(), vec![a, b]);
+    store.set_rules_watermark(b).unwrap();
+    store.set_rules_watermark(d).unwrap();
+    assert_eq!(store.rules_watermark().unwrap(), Some(d));
+
+    assert_eq!(
+        store.messages_from("ANN@example.com", inbox.id).unwrap(),
+        vec![d, b, a]
+    );
+    assert!(store
+        .messages_from("nobody@example.com", inbox.id)
+        .unwrap()
+        .is_empty());
+    assert_eq!(store.messages_between(200, 400).unwrap(), vec![b, c]);
+
+    store.put_digest("2026-11-28", b"one", 10).unwrap();
+    store.put_digest("2026-11-29", b"two", 20).unwrap();
+    store.put_digest("2026-11-28", b"again", 30).unwrap();
+    assert_eq!(store.digest("2026-11-28").unwrap().unwrap(), b"again");
+    assert_eq!(store.digest("2026-01-01").unwrap(), None);
+    assert_eq!(
+        store.digest_days(10).unwrap(),
+        vec!["2026-11-29", "2026-11-28"]
+    );
 }
