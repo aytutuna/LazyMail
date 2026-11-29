@@ -1,3 +1,4 @@
+mod ailog;
 mod blobs;
 mod cjk;
 mod crypto;
@@ -18,6 +19,7 @@ use std::sync::Arc;
 use rusqlite::{Connection, ErrorCode};
 use zeroize::Zeroizing;
 
+pub use ailog::AiLogRow;
 pub use error::{Error, Result};
 pub use folders::{Folder, SyncState};
 pub use logs::{SettingChange, UndoEntry, UNDO_DAYS};

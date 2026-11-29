@@ -35,7 +35,7 @@ fn q(text: &str) -> SearchQuery {
 fn reopen_keeps_data_and_wrong_key_is_refused() {
     let dir = TempDir::new().unwrap();
     let (store, key, wrapper) = open(&dir);
-    assert_eq!(store.schema_version().unwrap(), 2);
+    assert_eq!(store.schema_version().unwrap(), 3);
     let f = store.upsert_folder("INBOX", Some("inbox")).unwrap();
     store
         .insert_message(&msg(f.id, "hello", "world", 1))
@@ -1373,4 +1373,63 @@ fn scheduled_and_requeued_mail_is_checked_against_sent() {
     store.outbox_begin_send(crashed, 20).unwrap();
     assert_eq!(store.outbox_requeue_interrupted(30).unwrap(), 1);
     assert!(flags(crashed));
+}
+
+fn ai_row(time: i64, class: &str, accounts: &[&str], cost: Option<f64>) -> AiLogRow {
+    AiLogRow {
+        id: 0,
+        time,
+        class: class.into(),
+        engine: "e".into(),
+        model: "m".into(),
+        task: "sort".into(),
+        items: 2,
+        accounts: accounts.iter().map(|a| a.to_string()).collect(),
+        tokens_in: 10,
+        tokens_out: 5,
+        cost_usd: cost,
+        outcome: "ok".into(),
+    }
+}
+
+#[test]
+fn the_ai_log_pages_newest_first_and_sums_a_range() {
+    let dir = TempDir::new().unwrap();
+    let (store, ..) = open(&dir);
+    store
+        .add_ai_log(&ai_row(100, "cloud", &["a"], Some(0.25)))
+        .unwrap();
+    store
+        .add_ai_log(&ai_row(200, "cloud", &["a", "b"], Some(0.5)))
+        .unwrap();
+    store.add_ai_log(&ai_row(300, "hosted", &[], None)).unwrap();
+    let page = store.ai_log_page(0, 2).unwrap();
+    assert_eq!(page.iter().map(|r| r.time).collect::<Vec<_>>(), [300, 200]);
+    assert_eq!(page[1].accounts, ["a", "b"]);
+    assert_eq!(store.ai_log_page(2, 10).unwrap()[0].time, 100);
+    assert_eq!(store.ai_log_cost("cloud", 0, 250).unwrap(), 0.75);
+    assert_eq!(store.ai_log_cost("cloud", 150, 250).unwrap(), 0.5);
+    assert_eq!(store.ai_log_cost("hosted", 0, 1000).unwrap(), 0.0);
+}
+
+#[test]
+fn removing_an_account_removes_the_requests_that_involved_it() {
+    let dir = TempDir::new().unwrap();
+    let (store, ..) = open(&dir);
+    store.add_ai_log(&ai_row(1, "cloud", &["a"], None)).unwrap();
+    store
+        .add_ai_log(&ai_row(2, "cloud", &["a", "b"], None))
+        .unwrap();
+    store.add_ai_log(&ai_row(3, "cloud", &["b"], None)).unwrap();
+    store.add_ai_log(&ai_row(4, "local", &[], None)).unwrap();
+    assert_eq!(store.delete_ai_log_for_account("a").unwrap(), 2);
+    let left: Vec<i64> = store
+        .ai_log_page(0, 10)
+        .unwrap()
+        .iter()
+        .map(|r| r.time)
+        .collect();
+    assert_eq!(left, [4, 3]);
+    assert_eq!(store.clear_ai_log().unwrap(), 2);
+    assert!(store.ai_log_page(0, 10).unwrap().is_empty());
 }

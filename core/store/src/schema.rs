@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::{Error, Result};
 
-const MIGRATIONS: &[&str] = &[V1, V2];
+const MIGRATIONS: &[&str] = &[V1, V2, V3];
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     let current: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -169,4 +169,28 @@ END;
 const V2: &str = "
 ALTER TABLE outbox ADD COLUMN check_sent INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE outbox ADD COLUMN first_try INTEGER;
+";
+
+// One row per AI request, without any of its text.
+const V3: &str = "
+CREATE TABLE ai_log(
+    id INTEGER PRIMARY KEY,
+    time INTEGER NOT NULL,
+    class TEXT NOT NULL,
+    engine TEXT NOT NULL,
+    model TEXT NOT NULL,
+    task TEXT NOT NULL,
+    items INTEGER NOT NULL,
+    tokens_in INTEGER NOT NULL,
+    tokens_out INTEGER NOT NULL,
+    cost_usd REAL,
+    outcome TEXT NOT NULL
+);
+CREATE INDEX ai_log_time ON ai_log(time DESC, id DESC);
+CREATE TABLE ai_log_accounts(
+    log_id INTEGER NOT NULL REFERENCES ai_log(id) ON DELETE CASCADE,
+    account TEXT NOT NULL
+);
+CREATE INDEX ai_log_accounts_log ON ai_log_accounts(log_id);
+CREATE INDEX ai_log_accounts_account ON ai_log_accounts(account);
 ";
