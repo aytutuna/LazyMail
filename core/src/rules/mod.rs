@@ -417,13 +417,14 @@ impl Shared {
 
     /// Writes the plan for `chosen` to the server, after the person has seen
     /// `rules_server_plan`, and notes in the rules which ones the server now runs and which
-    /// came back to the computer.
+    /// came back to the computer. Returns the names of old Outlook rules that could not be
+    /// removed and still run on the server; the next call tries again.
     pub(crate) async fn rules_server_apply(
         &self,
         account_id: &str,
         chosen: &[String],
         release: &[String],
-    ) -> Result<()> {
+    ) -> Result<Vec<String>> {
         let acc = self.account(account_id)?;
         let kind = self.rules_server_kind(&acc).await?;
         let mut set = self.rule_set().await?;
@@ -437,7 +438,9 @@ impl Shared {
         let done = match kind {
             ServerKind::Sieve => {
                 let mut client = self.sieve_client(&acc).await?;
-                let done = lazymail_rules::apply_sieve(&plan, &mut client, &mut written).await;
+                let done = lazymail_rules::apply_sieve(&plan, &mut client, &mut written)
+                    .await
+                    .map(|()| Vec::new());
                 client.logout().await;
                 done
             }
@@ -449,10 +452,11 @@ impl Shared {
         if written != before {
             self.set_setting(&key, Some(&written.to_json())).await?;
         }
-        self.rules_result(done)?;
+        let left_behind = self.rules_result(done)?;
         plan.commit(&mut set);
         set.mark_on_computer(release);
-        self.save_rule_set(&set).await
+        self.save_rule_set(&set).await?;
+        Ok(left_behind)
     }
 
     pub(crate) async fn rules_server_filters(

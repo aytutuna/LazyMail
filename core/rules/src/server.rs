@@ -189,12 +189,13 @@ fn lines(script: &str) -> Vec<&str> {
 
 /// Creates the plan's rules in the Inbox and then removes the ones Alazy made before, which
 /// `written` lists. When one cannot be made the ones made in this call are taken away again and
-/// the old ones stay; when an old one cannot be removed, `written` keeps it for the next call.
+/// the old ones stay. When an old one cannot be removed the new ones are in place anyway: the
+/// call succeeds, `written` keeps the old one for the next call and its name is returned.
 pub async fn apply_graph<T: TokenSource>(
     plan: &ServerPlan,
     graph: &Graph<T>,
     written: &mut Written,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     let before = graph.message_rules().await?;
     let first = before.iter().map(|r| r.sequence).max().unwrap_or(0) + 1;
     let mut made = Vec::new();
@@ -212,24 +213,19 @@ pub async fn apply_graph<T: TokenSource>(
         }
     }
     let mut left = Vec::new();
-    let mut failed = None;
+    let mut stuck = false;
     for old in &written.graph {
-        if !before.iter().any(|r| r.id == *old) {
+        let Some(rule) = before.iter().find(|r| r.id == *old) else {
             continue;
-        }
-        if failed.is_some() {
-            left.push(old.clone());
-        } else if let Err(e) = graph.delete_message_rule(old).await {
-            left.push(old.clone());
-            failed = Some(e);
+        };
+        if stuck || graph.delete_message_rule(old).await.is_err() {
+            stuck = true;
+            left.push((old.clone(), rule.display_name.clone()));
         }
     }
-    made.extend(left);
+    made.extend(left.iter().map(|(id, _)| id.clone()));
     written.graph = made;
-    match failed {
-        Some(e) => Err(e.into()),
-        None => Ok(()),
-    }
+    Ok(left.into_iter().map(|(_, name)| name).collect())
 }
 
 /// Why a rule cannot be an Outlook rule, or the rule. `sequence` is its place among Alazy's.

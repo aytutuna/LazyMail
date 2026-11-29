@@ -85,12 +85,13 @@ impl Core {
     /// Writes the plan to the server, after the person confirmed it. An active script of the
     /// person's own is never replaced. `release_ids` are rules the server runs that go back to
     /// the computer; a rule has to be released before it can be changed, turned off or removed.
+    /// Returns the names of old Outlook rules that could not be removed and still run there.
     pub fn rules_server_apply(
         &self,
         account_id: String,
         rule_ids: Vec<String>,
         release_ids: Vec<String>,
-    ) -> Result<(), CoreError> {
+    ) -> Result<Vec<String>, CoreError> {
         self.run(
             self.shared
                 .rules_server_apply(&account_id, &rule_ids, &release_ids),

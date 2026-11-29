@@ -253,7 +253,10 @@ async fn graph_rules_are_created_first_and_only_alazys_old_ones_are_removed() {
         graph: vec!["old".into()],
         sieve: None,
     };
-    apply_graph(&p, &graph, &mut written).await.unwrap();
+    assert!(apply_graph(&p, &graph, &mut written)
+        .await
+        .unwrap()
+        .is_empty());
     assert_eq!(written.graph, ["new"]);
 
     let filters = graph_filters(&graph).await.unwrap();
@@ -391,6 +394,7 @@ async fn an_old_rule_that_cannot_be_removed_is_kept_in_the_record_for_the_next_a
         graph: vec!["old1".into(), "old2".into()],
         sieve: None,
     };
-    assert!(apply_graph(&p, &graph, &mut written).await.is_err());
+    let left = apply_graph(&p, &graph, &mut written).await.unwrap();
+    assert_eq!(left, ["Alazy: Old", "Alazy: Older"]);
     assert_eq!(written.graph, ["new", "old1", "old2"]);
 }

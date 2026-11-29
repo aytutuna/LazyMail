@@ -245,7 +245,11 @@ pub fn rules(core: &Core, cmd: RulesCmd) -> Result<(), Failure> {
             account,
             rules,
             release,
-        } => core.rules_server_apply(account, rules, release)?,
+        } => {
+            for name in core.rules_server_apply(account, rules, release)? {
+                println!("could not remove {name} from the server; the next apply tries again");
+            }
+        }
         RulesCmd::Filters { account } => {
             for f in core.rules_server_filters(account)? {
                 println!(
