@@ -33,7 +33,14 @@ uniffi = "=0.32.0"
 [target.'cfg(not(any(target_os = "ios", target_os = "android", all(windows, target_arch = "aarch64"))))'.dependencies]
 lazymail-ai = { path = "ai", default-features = false, features = ["llama"] }
 
+# The Mac runs the model on the GPU through Metal.
+[target.'cfg(target_os = "macos")'.dependencies]
+lazymail-ai = { path = "ai", default-features = false, features = ["llama", "metal"] }
+
 [features]
+# Vulkan for the built-in engine on Windows and Linux; the build needs the Vulkan SDK. Without it
+# the engine runs on the CPU and says so. The shipped Windows build turns it on.
+vulkan = ["lazymail-ai/vulkan"]
 # A wrapping key kept in a plain file next to the data, for the command line tool and tests.
 # Anything that ships to people keeps the key in the platform's own store instead.
 dev-key = ["dep:chacha20poly1305"]
