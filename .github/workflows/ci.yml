@@ -65,12 +65,29 @@ jobs:
       # See ai-windows: the Visual Studio generator breaks the shader tool's install step
       CMAKE_GENERATOR: Ninja
       CARGO_TARGET_DIR: 'D:\t'
+      TEST_MODEL: stories15M_MOE-Q8_0.gguf
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
       - uses: Swatinem/rust-cache@v2
+      - name: Keep the AI test model
+        shell: bash
+        run: echo "LAZYMAIL_AI_TEST_MODELS=$RUNNER_TEMP/ai-models" >> "$GITHUB_ENV"
+      - uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/ai-models
+          key: ai-test-model-1
+      - name: Fetch the AI test model
+        shell: pwsh
+        run: |
+          $file = Join-Path $env:LAZYMAIL_AI_TEST_MODELS $env:TEST_MODEL
+          if (-not (Test-Path $file)) {
+            New-Item -ItemType Directory -Force $env:LAZYMAIL_AI_TEST_MODELS | Out-Null
+            Invoke-WebRequest -Uri "https://huggingface.co/ggml-org/stories15M_MOE/resolve/b6dd737497465570b5f5e962dbc9d9454ed1e0eb/$env:TEST_MODEL" -OutFile $file
+          }
+          if ((Get-FileHash $file -Algorithm SHA256).Hash -ne 'C7AA6863F9A4B3CDF19716E2C95622DCBD3BD06989324BF1AC8E60486EF8E881') { throw 'the test model differs from the pinned file' }
       - name: Install the Vulkan SDK
         shell: pwsh
         run: |
@@ -98,6 +115,8 @@ jobs:
         run: |
           cargo build -p lazymail-core --release --features vulkan --target x86_64-pc-windows-msvc
           cargo build -p lazymail-core --release --target aarch64-pc-windows-msvc
+      - name: Build the command line tool for the engine check
+        run: cargo build -p lazymail-cli --release --features vulkan --target x86_64-pc-windows-msvc
       - name: Generate the C# bindings
         run: uniffi-bindgen-cs --library $env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/lazymail_core.dll --out-dir windows/LazyMail.App/Generated
       - name: Find the ggml libraries
@@ -112,13 +131,40 @@ jobs:
       - name: Start the app
         shell: powershell
         run: ./windows/smoke.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-x64/LazyMail.exe')
+      - name: Start the built-in engine from the published folder
+        # The command line tool is copied in for this check and for the artifact; it is not part of the app.
+        # The build's own backends folders are moved away, so only the published folder can supply them.
+        shell: powershell
+        run: |
+          $check = Join-Path $env:RUNNER_TEMP 'engine-check'
+          Copy-Item (Join-Path $env:RUNNER_TEMP 'publish-x64') $check -Recurse
+          Copy-Item "$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/lazymail.exe" (Join-Path $check 'lazymail-cli.exe')
+          Get-ChildItem "$env:CARGO_TARGET_DIR" -Recurse -Directory -Filter backends |
+            Where-Object { $_.Parent.Name -eq 'out' } |
+            ForEach-Object { Rename-Item $_.FullName 'backends.off'; Write-Host "moved $($_.FullName)" }
+          ./windows/check-engine.ps1 -Dir $check -Model (Join-Path $env:LAZYMAIL_AI_TEST_MODELS $env:TEST_MODEL)
+      - name: Keep the checked folder for a run on a PC with a GPU
+        uses: actions/upload-artifact@v6
+        with:
+          name: engine-check-x64
+          path: ${{ runner.temp }}/engine-check
+          retention-days: 3
       - name: Start the app without a Vulkan loader
         shell: powershell
         run: |
           ./windows/hide-vulkan-loader.ps1
           ./windows/smoke.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-x64/LazyMail.exe')
+      - name: Start the built-in engine without a Vulkan loader
+        shell: powershell
+        run: ./windows/check-engine.ps1 -Dir (Join-Path $env:RUNNER_TEMP 'engine-check') -Model (Join-Path $env:LAZYMAIL_AI_TEST_MODELS $env:TEST_MODEL) -NoVulkan
       - name: Publish arm64
         run: dotnet publish windows/LazyMail.App -c Release -r win-arm64 -p:Platform=ARM64 -p:CoreDir=${{ env.CARGO_TARGET_DIR }}\aarch64-pc-windows-msvc\release\ -o "$env:RUNNER_TEMP/publish-arm64"
+      - name: Put the moved backends folders back for the build cache
+        if: always()
+        shell: powershell
+        run: |
+          Get-ChildItem "$env:CARGO_TARGET_DIR" -Recurse -Directory -Filter backends.off |
+            ForEach-Object { Rename-Item $_.FullName 'backends' }
 
   ai-windows:
     # The built-in engine with Vulkan, tested on its own. The runner has no GPU, so the tests run on the CPU.
@@ -164,8 +210,7 @@ jobs:
       - name: Test without a Vulkan loader
         run: |
           ./windows/hide-vulkan-loader.ps1
-          $env:LAZYMAIL_NO_VULKAN_LOADER = '1'
-          cargo test -p lazymail-ai --features vulkan without_a_vulkan_loader -- --nocapture
+          cargo test -p lazymail-ai --features vulkan without_a_vulkan_loader -- --ignored --nocapture
 
   macos:
     runs-on: macos-26
