@@ -189,3 +189,18 @@ impl Organizer<'_> {
         Ok(())
     }
 }
+
+/// The scope of the Inbox: its folder, or on Gmail, where one row serves every label, the mail
+/// that carries the \Inbox label.
+pub fn inbox_scope(store: &lazymail_store::Store, gmail: bool) -> Result<Scope> {
+    if gmail {
+        return Ok(Scope::Label("\\Inbox".into()));
+    }
+    let inboxes = store
+        .folders()?
+        .into_iter()
+        .filter(|f| f.role.as_deref() == Some("inbox"))
+        .map(|f| f.id)
+        .collect();
+    Ok(Scope::Folders(inboxes))
+}

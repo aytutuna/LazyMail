@@ -829,3 +829,17 @@ async fn undo_also_restores_plain_imap_moves_recorded_by_the_app() {
     );
     assert_eq!(s.env.folder_of(id), "INBOX");
 }
+
+#[test]
+fn the_inbox_scope_is_its_folder_or_the_inbox_label() {
+    let s = shop();
+    let store = s.env.store.lock().unwrap();
+    assert_eq!(
+        lazymail_organize::inbox_scope(&store, false).unwrap(),
+        Scope::Folders(vec![s.env.inbox])
+    );
+    assert_eq!(
+        lazymail_organize::inbox_scope(&store, true).unwrap(),
+        Scope::Label("\\Inbox".into())
+    );
+}

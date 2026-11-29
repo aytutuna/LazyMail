@@ -30,7 +30,7 @@ pub use mailbox::{
     find_folder, keyword_of, GraphMailbox, ImapMailbox, LabelKind, Mailbox, MailboxError,
 };
 pub use moves::MoveReport;
-pub use plan::{FolderPlan, Plan, PlanItem, UnsureSender};
+pub use plan::{inbox_scope, FolderPlan, Plan, PlanItem, UnsureSender};
 pub use propose::Proposal;
 pub use protect::{addresses, school_domains_of, Protected, Why};
 pub use undo::{Change, UndoBatch, UndoOutcome, UndoReport, UndoRow, UndoStage};

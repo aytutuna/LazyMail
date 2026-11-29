@@ -21,24 +21,23 @@ pub struct Env {
     pub store: Mutex<Store>,
     pub inbox: i64,
     pub sent: i64,
-    _dir: TempDir,
+    key: [u8; 32],
+    dir: TempDir,
 }
 
 pub fn env() -> Env {
     let dir = TempDir::new().unwrap();
-    let store = Store::open(
-        dir.path(),
-        &StoreKey::generate(),
-        Arc::new(TestWrapper::new()),
-    )
-    .unwrap();
+    let key = StoreKey::generate();
+    let bytes = *key.as_bytes();
+    let store = Store::open(dir.path(), &key, Arc::new(TestWrapper::new())).unwrap();
     let inbox = store.upsert_folder("INBOX", Some("inbox")).unwrap().id;
     let sent = store.upsert_folder("Sent", Some("sent")).unwrap().id;
     Env {
         store: Mutex::new(store),
         inbox,
         sent,
-        _dir: dir,
+        key: bytes,
+        dir,
     }
 }
 
@@ -46,6 +45,17 @@ static COUNTER: AtomicU32 = AtomicU32::new(1);
 static NEXT_UID: AtomicU32 = AtomicU32::new(100_000);
 
 impl Env {
+    /// Another handle on the same database, as the core opens for work that holds a store
+    /// across awaits.
+    pub fn second_handle(&self) -> Store {
+        Store::open(
+            self.dir.path(),
+            &StoreKey::from_bytes(self.key),
+            Arc::new(TestWrapper::new()),
+        )
+        .unwrap()
+    }
+
     pub fn add(&self, folder: i64, from: &str, subject: &str, body: &str, date: i64) -> i64 {
         self.add_with(folder, from, subject, body, date, Flags::default())
     }
