@@ -17,6 +17,8 @@ lazymail-accounts = { path = "accounts" }
 lazymail-ai = { path = "ai", default-features = false }
 lazymail-graph = { path = "graph" }
 lazymail-imap = { path = "imap" }
+lazymail-organize = { path = "organize" }
+lazymail-rules = { path = "rules" }
 lazymail-smtp = { path = "smtp" }
 lazymail-store = { path = "store" }
 lazymail-sync = { path = "sync" }

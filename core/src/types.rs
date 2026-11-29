@@ -430,6 +430,22 @@ pub enum CoreEvent {
         account_id: String,
         report: OutboxReport,
     },
+    /// How far the organizer got in a look, a labelling, a run of moves or an Undo.
+    OrganizeProgress {
+        account_id: String,
+        phase: crate::organize::OrganizePhase,
+        done: u32,
+        total: u32,
+    },
+    /// A rule asks for the person to be told about this message.
+    RuleNotice {
+        account_id: String,
+        rule_id: String,
+        rule_name: String,
+        message_id: i64,
+        from: String,
+        subject: String,
+    },
     /// The hosted AI engine needs the person to sign in to their Lazy account.
     AiSignedOut,
     /// The hosted AI engine's allowance after its last answer.

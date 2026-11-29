@@ -235,6 +235,8 @@ pub(crate) struct Shared {
     pub new_key: Mutex<Option<lazymail_sync::NewKeyWarning>>,
     pub settings_thread: Mutex<Option<(Stop, JoinHandle<()>)>>,
     pub ai: crate::ai::AiState,
+    pub organize: crate::organize::OrganizeState,
+    pub rules: crate::rules::RulesState,
 }
 
 impl Shared {
@@ -290,6 +292,8 @@ impl Shared {
             new_key: Mutex::new(None),
             settings_thread: Mutex::new(None),
             ai: Default::default(),
+            organize: Default::default(),
+            rules: Default::default(),
         });
         let mut found = Vec::new();
         for entry in std::fs::read_dir(dir.join("accounts"))? {

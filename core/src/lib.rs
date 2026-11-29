@@ -7,8 +7,11 @@ mod error;
 mod facade;
 mod mail;
 mod mailfolder;
+mod onserver;
+mod organize;
 mod outbox;
 mod pin;
+mod rules;
 mod run;
 mod settings;
 mod shared;
@@ -25,6 +28,8 @@ pub use callbacks::{
 pub use devkey::DevKey;
 pub use error::CoreError;
 pub use facade::Core;
+pub use organize::*;
+pub use rules::*;
 pub use types::*;
 
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]

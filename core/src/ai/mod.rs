@@ -23,6 +23,7 @@ use crate::error::{invalid, not_found, CoreError, Result};
 use crate::shared::Shared;
 use crate::types::CoreEvent;
 
+pub(crate) use log::StoreLog;
 pub use types::*;
 
 pub(crate) const HOSTED: &str = "hosted";
@@ -86,6 +87,14 @@ impl Config {
     fn engine(&self, id: &str) -> Option<&EngineConf> {
         self.engines.iter().find(|e| e.id == id)
     }
+}
+
+/// What a crate that runs its own AI tasks needs from the AI side.
+pub(crate) struct AiTools {
+    pub engine: Box<dyn Engine>,
+    pub policy: Policy,
+    pub prices: PriceTable,
+    pub log: StoreLog,
 }
 
 struct StoredPlan {
@@ -296,6 +305,23 @@ impl Shared {
                 self.provider_engine(conf).map_err(|e| self.ai_error(e))
             }
         }
+    }
+
+    /// The engine the person chose for a kind of task, with the account boundaries and the log,
+    /// for the organizer, the rules and the digest, which run their own tasks.
+    pub(crate) async fn ai_tools(&self, task: &str) -> Result<AiTools> {
+        let config = self.ai_config()?;
+        let id = config
+            .tasks
+            .get(task)
+            .cloned()
+            .unwrap_or_else(|| HOSTED.to_string());
+        Ok(AiTools {
+            engine: self.ai_engine(&id, true).await?,
+            policy: config.policy(),
+            prices: PriceTable::builtin(),
+            log: self.ai_log_sink()?,
+        })
     }
 
     pub(crate) fn ai_engines(&self) -> Result<Vec<AiEngineInfo>> {
