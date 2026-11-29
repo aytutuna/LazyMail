@@ -50,9 +50,9 @@ impl ServerPlan {
     }
 }
 
-/// Works out the server's side for `account`: its rules already on the server and the
-/// `chosen` ones. A rule goes only if it is for this account alone and the server can do
-/// everything it asks.
+/// Works out the server's side for the account with this address: its rules already on the
+/// server and the `chosen` ones. A rule goes only if it is for this account alone and the
+/// server can do everything it asks.
 pub fn plan_server(
     kind: ServerKind,
     account: &str,
@@ -71,12 +71,12 @@ pub fn plan_server(
     };
     let mut included: Vec<&Rule> = Vec::new();
     for rule in set.rules() {
-        let wanted = chosen.contains(&rule.id)
-            || (rule.on == RunOn::Server && rule.conditions.account.as_deref() == Some(account));
+        let wanted =
+            chosen.contains(&rule.id) || (rule.on == RunOn::Server && rule.only_for(account));
         if !wanted {
             continue;
         }
-        let why = if rule.conditions.account.as_deref() != Some(account) {
+        let why = if !rule.only_for(account) {
             Some("it is not only for this account".to_string())
         } else if !rule.enabled {
             Some("it is turned off".to_string())

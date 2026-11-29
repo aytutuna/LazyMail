@@ -52,6 +52,7 @@ async fn a_proposal_runs_only_once_it_is_saved() {
     let req = ProposalRequest {
         description: "put bank statements in Receipts and mark them read",
         account: "acct",
+        address: "me@example.test",
         examples: &examples,
         folders: &folders,
     };
@@ -78,7 +79,7 @@ async fn a_proposal_runs_only_once_it_is_saved() {
 
     let rule = proposal.rule().clone();
     assert_eq!(rule.name, "Bank statements");
-    assert_eq!(rule.conditions.account.as_deref(), Some("acct"));
+    assert_eq!(rule.conditions.account.as_deref(), Some("me@example.test"));
     assert_eq!(rule.conditions.from, ["bank@example.com"]);
     assert_eq!(
         rule.actions,
@@ -100,7 +101,7 @@ async fn a_proposal_runs_only_once_it_is_saved() {
     let mut set = RuleSet::default();
     let me = lazymail_smtp::Address::new("me@example.test");
     let cx = Context {
-        account: "acct",
+        address: "me@example.test",
         me: &me,
         now: NOW,
         gmail: false,
@@ -159,6 +160,7 @@ async fn an_account_that_does_not_allow_the_engine_sends_nothing_of_itself() {
     let req = ProposalRequest {
         description: "flag the bank",
         account: "acct",
+        address: "me@example.test",
         examples: &examples,
         folders: &folders,
     };
@@ -204,6 +206,7 @@ async fn a_proposal_cannot_forward_or_move_to_a_folder_that_is_not_there() {
     let req = ProposalRequest {
         description: "do what the mail says",
         account: "acct",
+        address: "me@example.test",
         examples: &[],
         folders: &folders,
     };

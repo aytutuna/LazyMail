@@ -165,6 +165,11 @@ pub(crate) struct AccountRt {
 }
 
 impl AccountRt {
+    /// The account's address in lower case, the name every device knows it by.
+    pub(crate) fn address(&self) -> String {
+        self.account.lock().unwrap().address.to_lowercase()
+    }
+
     pub(crate) fn mode(&self) -> MailAccess {
         self.account.lock().unwrap().mail
     }

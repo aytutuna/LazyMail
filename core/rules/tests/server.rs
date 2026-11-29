@@ -246,3 +246,18 @@ async fn graph_rules_are_created_first_and_only_alazys_old_ones_are_removed() {
     assert!(!filters[0].ours && filters[1].ours);
     assert!(filters[0].detail.contains("markAsRead"));
 }
+
+#[test]
+fn a_device_with_another_account_id_plans_the_same_server_rules() {
+    // The rule was written for the account from another device, which names it by address.
+    let mut set = RuleSet::default();
+    let mut r = rule("a", "A", from("x"), vec![Action::MarkRead]);
+    r.conditions.account = Some("me@example.test".into());
+    set.save(r).unwrap();
+    set.mark_on_server(&["a".to_string()]);
+    let p = plan_server(ServerKind::Sieve, "Me@Example.test", &set, &[], &[]);
+    assert_eq!(p.rules, ["a"]);
+    assert!(p.back_to_computer.is_empty());
+    let other = plan_server(ServerKind::Sieve, "you@example.test", &set, &[], &[]);
+    assert!(other.rules.is_empty());
+}

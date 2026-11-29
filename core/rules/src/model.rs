@@ -40,7 +40,8 @@ pub struct Conditions {
     /// With or without an attachment.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attachment: Option<bool>,
-    /// Only mail of this account.
+    /// Only mail of the account with this address, in lower case. Rules are one synced setting,
+    /// so this cannot be an account's id: every device makes its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
 }
@@ -155,11 +156,19 @@ impl Rule {
     }
 
     /// The account condition: a rule without one applies to every account.
-    pub fn applies_to(&self, account: &str) -> bool {
+    pub fn applies_to(&self, address: &str) -> bool {
         self.conditions
             .account
             .as_deref()
-            .is_none_or(|a| a == account)
+            .is_none_or(|a| a.eq_ignore_ascii_case(address))
+    }
+
+    /// Whether the rule is for this account and no other.
+    pub fn only_for(&self, address: &str) -> bool {
+        self.conditions
+            .account
+            .as_deref()
+            .is_some_and(|a| a.eq_ignore_ascii_case(address))
     }
 
     /// Whether the rule applies to a stored message of `account`.
@@ -304,6 +313,19 @@ impl RuleSet {
             None => self.rules.push(rule),
         }
         Ok(())
+    }
+
+    /// Names an account by its address in place of the id an older version stored; true when
+    /// a rule changed.
+    pub fn rename_account(&mut self, id: &str, address: &str) -> bool {
+        let mut changed = false;
+        for r in &mut self.rules {
+            if r.conditions.account.as_deref() == Some(id) {
+                r.conditions.account = Some(address.to_lowercase());
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub fn remove(&mut self, id: &str) -> bool {

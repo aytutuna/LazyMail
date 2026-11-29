@@ -13,8 +13,9 @@ pub struct RuleConditions {
     pub words: Vec<String>,
     /// With or without an attachment.
     pub attachment: Option<bool>,
-    /// Only mail of this account.
-    pub account_id: Option<String>,
+    /// Only mail of the account with this address. An address, not an account id: the rules
+    /// sync, and every device makes its own ids.
+    pub account_address: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -61,7 +62,7 @@ impl From<&rules::Rule> for RuleInfo {
                 subject: c.subject.clone(),
                 words: c.words.clone(),
                 attachment: c.attachment,
-                account_id: c.account.clone(),
+                account_address: c.account.clone(),
             },
             actions: r
                 .actions
@@ -94,7 +95,7 @@ impl From<RuleInfo> for rules::Rule {
                 subject: c.subject,
                 words: c.words,
                 attachment: c.attachment,
-                account: c.account_id,
+                account: c.account_address.map(|a| a.trim().to_lowercase()),
             },
             i.actions
                 .into_iter()

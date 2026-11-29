@@ -306,7 +306,7 @@ fn rule(name: &str, from: &str, account: Option<&str>, actions: Vec<RuleAction>)
         on_server: false,
         conditions: RuleConditions {
             from: vec![from.into()],
-            account_id: account.map(str::to_string),
+            account_address: account.map(str::to_string),
             ..RuleConditions::default()
         },
         actions,
@@ -529,7 +529,7 @@ fn rules_run_on_new_mail_only_on_the_main_computer_and_can_be_undone() {
         .rule_save(rule(
             "Boss",
             "boss@work.example",
-            Some(&id),
+            Some("Alice@Example.test"),
             vec![
                 RuleAction::Label {
                     name: "Work".into(),
@@ -541,6 +541,11 @@ fn rules_run_on_new_mail_only_on_the_main_computer_and_can_be_undone() {
         ))
         .unwrap();
     assert!(!saved.id.is_empty());
+    // The rule names the account by its address, which is the same on every device.
+    assert_eq!(
+        saved.conditions.account_address.as_deref(),
+        Some("alice@example.test")
+    );
     assert_eq!(core.rules().unwrap(), vec![saved.clone()]);
 
     // The first run only notes where the Inbox stands.
@@ -716,7 +721,7 @@ fn rules_are_written_to_the_server_after_a_plan_and_listed_read_only() {
         .rule_save(rule(
             "Brief",
             "news@brief.example",
-            Some(&id),
+            Some("alice@example.test"),
             vec![
                 RuleAction::Move {
                     folder: "Archive".into(),

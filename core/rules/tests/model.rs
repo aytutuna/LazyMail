@@ -211,3 +211,42 @@ fn rules_from_a_newer_version_or_with_nonsense_are_refused() {
         .rules()
         .is_empty());
 }
+
+#[test]
+fn an_account_condition_names_the_address_in_any_case() {
+    let mut r = rule(named("ann"));
+    r.conditions.account = Some("Me@Example.test".into());
+    assert!(r.applies_to("me@example.test"));
+    assert!(r.only_for("ME@EXAMPLE.TEST"));
+    assert!(!r.applies_to("you@example.test"));
+    assert!(!r.only_for("you@example.test"));
+}
+
+#[test]
+fn rules_that_name_an_account_by_its_id_move_to_its_address() {
+    let mut set = RuleSet::default();
+    let mut r = rule(named("ann"));
+    r.conditions.account = Some("a1b2c3".into());
+    set.save(r.clone()).unwrap();
+    let mut other = rule(named("bob"));
+    other.id = "other".into();
+    other.conditions.account = Some("ffff".into());
+    set.save(other).unwrap();
+    assert!(set.rename_account("a1b2c3", "Me@Example.test"));
+    assert_eq!(
+        set.get(&r.id).unwrap().conditions.account.as_deref(),
+        Some("me@example.test")
+    );
+    assert_eq!(
+        set.get("other").unwrap().conditions.account.as_deref(),
+        Some("ffff")
+    );
+    assert!(!set.rename_account("a1b2c3", "me@example.test"));
+}
+
+fn named(who: &str) -> Conditions {
+    Conditions {
+        from: vec![who.into()],
+        ..Conditions::default()
+    }
+}

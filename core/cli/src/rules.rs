@@ -22,7 +22,7 @@ pub enum RulesCmd {
         subject: Vec<String>,
         #[arg(long)]
         words: Vec<String>,
-        /// Only mail of this account
+        /// Only mail of the account with this address
         #[arg(long)]
         account: Option<String>,
         #[arg(long)]
@@ -170,7 +170,7 @@ pub fn rules(core: &Core, cmd: RulesCmd) -> Result<(), Failure> {
                     subject,
                     words,
                     attachment: None,
-                    account_id: account,
+                    account_address: account,
                 },
                 actions,
             })?;

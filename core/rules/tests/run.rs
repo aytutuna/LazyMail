@@ -17,7 +17,7 @@ fn me() -> Address {
 
 fn cx(me: &Address) -> Context<'_> {
     Context {
-        account: "acct",
+        address: "me@example.test",
         me,
         now: NOW,
         gmail: false,

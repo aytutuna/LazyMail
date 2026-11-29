@@ -21,7 +21,9 @@ const LEASE_CHECK_EVERY: usize = 20;
 const BODY_WAIT: i64 = 3600;
 
 pub struct Context<'a> {
-    pub account: &'a str,
+    /// The account's address in lower case: what a rule's account condition names, the same on
+    /// every device, unlike the account's id.
+    pub address: &'a str,
     /// The account's own address, which a forwarded draft comes from.
     pub me: &'a Address,
     /// Unix seconds.
@@ -114,7 +116,7 @@ pub async fn run_new_mail<O: MailOps, L: Lease>(
     let mine: Vec<&Rule> = rules
         .rules()
         .iter()
-        .filter(|r| r.enabled && r.on == RunOn::Computer && r.applies_to(cx.account))
+        .filter(|r| r.enabled && r.on == RunOn::Computer && r.applies_to(cx.address))
         .collect();
     if mine.is_empty() {
         // Nothing to run: the mark only moves on.
@@ -138,7 +140,7 @@ pub async fn run_new_mail<O: MailOps, L: Lease>(
             break;
         }
         for rule in &mine {
-            if rule.verdict(&m, cx.account) != Verdict::Yes {
+            if rule.verdict(&m, cx.address) != Verdict::Yes {
                 continue;
             }
             for action in &rule.actions {
@@ -164,7 +166,7 @@ fn waits_for_body(rules: &[&Rule], m: &Message, cx: &Context<'_>) -> bool {
     cx.now - m.date < BODY_WAIT
         && rules
             .iter()
-            .any(|r| r.verdict(m, cx.account) == Verdict::NeedsBody)
+            .any(|r| r.verdict(m, cx.address) == Verdict::NeedsBody)
 }
 
 async fn apply<O: MailOps>(

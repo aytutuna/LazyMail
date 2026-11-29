@@ -89,11 +89,22 @@ impl Shared {
 
     // The rule set
 
+    /// The rules. Ones an older version tied to an account's id are tied to its address now,
+    /// by the device that knows the id.
     async fn rule_set(&self) -> Result<RuleSet> {
-        match self.setting(SETTING_KEY).await? {
-            Some(json) => self.rules_result(RuleSet::parse(&json)),
-            None => Ok(RuleSet::default()),
+        let Some(json) = self.setting(SETTING_KEY).await? else {
+            return Ok(RuleSet::default());
+        };
+        let mut set = self.rules_result(RuleSet::parse(&json))?;
+        let accounts = self.accounts.lock().unwrap().clone();
+        let mut changed = false;
+        for acc in &accounts {
+            changed |= set.rename_account(&acc.id, &acc.address());
         }
+        if changed {
+            self.save_rule_set(&set).await?;
+        }
+        Ok(set)
     }
 
     async fn save_rule_set(&self, set: &RuleSet) -> Result<()> {
@@ -147,8 +158,9 @@ impl Shared {
         let acc = self.account(account_id)?;
         let set = self.rule_set().await?;
         let me = Self::own_address(&acc);
+        let address = acc.address();
         let cx = Context {
-            account: &acc.id,
+            address: &address,
             me: &me,
             now: self.now(),
             gmail: acc.account.lock().unwrap().provider == Provider::Gmail,
@@ -318,7 +330,7 @@ impl Shared {
         chosen: &[String],
     ) -> Result<lazymail_rules::ServerPlan> {
         let folders = acc.store.lock().unwrap().folders()?;
-        Ok(plan_server(kind, &acc.id, set, chosen, &folders))
+        Ok(plan_server(kind, &acc.address(), set, chosen, &folders))
     }
 
     pub(crate) async fn rules_server_plan(
@@ -417,6 +429,7 @@ impl Shared {
         let request = lazymail_rules::ProposalRequest {
             description,
             account: &acc.id,
+            address: &acc.address(),
             examples: &examples,
             folders: &folders,
         };

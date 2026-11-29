@@ -16,6 +16,8 @@ pub struct ProposalRequest<'a> {
     /// What the person wrote: "put the bank's statements in Receipts and mark them read".
     pub description: &'a str,
     pub account: &'a str,
+    /// The account's address, lower case, for the rule's account condition.
+    pub address: &'a str,
     /// Mail the rule should catch, for the AI to look at. Left out when the account does not
     /// allow the chosen engine to see its mail.
     pub examples: &'a [Message],
@@ -208,7 +210,7 @@ fn proposal(answer: &Value, req: &ProposalRequest<'_>) -> Result<Proposal> {
             subject: list("subject"),
             words: list("words"),
             attachment: answer["attachment"].as_bool(),
-            account: Some(req.account.to_string()),
+            account: Some(req.address.to_lowercase()),
         },
         actions,
     );
