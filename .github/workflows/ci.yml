@@ -100,11 +100,26 @@ jobs:
           cargo build -p lazymail-core --release --target aarch64-pc-windows-msvc
       - name: Generate the C# bindings
         run: uniffi-bindgen-cs --library $env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/lazymail_core.dll --out-dir windows/LazyMail.App/Generated
+      - name: Find the ggml libraries
+        shell: pwsh
+        run: |
+          $dll = Get-ChildItem "$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\build" -Recurse -Filter ggml-vulkan.dll |
+            Where-Object { $_.Directory.Name -eq 'backends' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $dll) { throw 'no ggml-vulkan.dll was built' }
+          "GGML_DIR=$($dll.Directory.Parent.FullName)\" >> $env:GITHUB_ENV
       - name: Publish x64
-        run: dotnet publish windows/LazyMail.App -c Release -r win-x64 -p:Platform=x64 -p:CoreDir=${{ env.CARGO_TARGET_DIR }}\x86_64-pc-windows-msvc\release\ -o "$env:RUNNER_TEMP/publish-x64"
+        run: dotnet publish windows/LazyMail.App -c Release -r win-x64 -p:Platform=x64 -p:CoreDir=${{ env.CARGO_TARGET_DIR }}\x86_64-pc-windows-msvc\release\ -p:GgmlDir=$env:GGML_DIR -o "$env:RUNNER_TEMP/publish-x64"
+      - name: Check that only the Vulkan backend imports the Vulkan loader
+        shell: powershell
+        run: ./windows/check-imports.ps1 -Dir (Join-Path $env:RUNNER_TEMP 'publish-x64')
       - name: Start the app
         shell: powershell
         run: ./windows/smoke.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-x64/LazyMail.exe')
+      - name: Start the app without a Vulkan loader
+        shell: powershell
+        run: |
+          ./windows/hide-vulkan-loader.ps1
+          ./windows/smoke.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-x64/LazyMail.exe')
       - name: Publish arm64
         run: dotnet publish windows/LazyMail.App -c Release -r win-arm64 -p:Platform=ARM64 -p:CoreDir=${{ env.CARGO_TARGET_DIR }}\aarch64-pc-windows-msvc\release\ -o "$env:RUNNER_TEMP/publish-arm64"
 
@@ -143,6 +158,12 @@ jobs:
         run: cargo test -p lazymail-ai --features vulkan
       - name: Build the core with Vulkan
         run: cargo build -p lazymail-core --release --features vulkan
+      - name: Test without a Vulkan loader
+        shell: powershell
+        run: |
+          ./windows/hide-vulkan-loader.ps1
+          $env:LAZYMAIL_NO_VULKAN_LOADER = '1'
+          cargo test -p lazymail-ai --features vulkan without_a_vulkan_loader -- --nocapture
 
   macos:
     runs-on: macos-26

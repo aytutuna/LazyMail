@@ -96,6 +96,36 @@ async fn a_plain_answer_streams_and_counts_tokens() {
     assert!(!engine.runs_on_gpu());
 }
 
+/// CI hides vulkan-1.dll and sets the variable: the Vulkan build must then find no GPU and
+/// still run the model on the CPU.
+#[tokio::test]
+async fn without_a_vulkan_loader_the_engine_runs_on_the_cpu() {
+    if std::env::var_os("LAZYMAIL_NO_VULKAN_LOADER").is_none() {
+        return;
+    }
+    assert_eq!(usable_hardware().gpu, Gpu::None);
+    let path = model_path().await;
+    let claims_a_card = Hardware {
+        gpu: Gpu::Discrete {
+            total: 24 << 30,
+            free: 20 << 30,
+        },
+        ram_total: 8 << 30,
+        ram_free: 4 << 30,
+    };
+    let engine =
+        tokio::task::spawn_blocking(move || Builtin::load(&path, "test", &claims_a_card, 512))
+            .await
+            .unwrap()
+            .unwrap();
+    assert!(!engine.runs_on_gpu());
+    let answer = engine
+        .complete(&request("Once upon a time", None, 8), None)
+        .await
+        .unwrap();
+    assert!(!answer.text.is_empty());
+}
+
 #[tokio::test]
 async fn two_calls_on_one_model_run_one_after_the_other() {
     use std::sync::Mutex;
