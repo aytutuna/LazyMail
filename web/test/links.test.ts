@@ -55,3 +55,21 @@ test("the editor's link button takes web and mail addresses", () => {
   assert.equal(linkTarget("javascript:alert(1)"), null);
   assert.equal(linkTarget("  "), null);
 });
+
+test("a malformed percent escape in a mail address does not throw", () => {
+  const link = normaliseLink("mailto:%E0%A4%A", "x");
+  assert.equal(link?.host, "%E0%A4%A");
+  assert.equal(normaliseLink("mailto:50%off@sale.example", "")?.host, "sale.example");
+  assert.equal(linkTarget("a%zz@b.com"), "mailto:a%zz@b.com");
+});
+
+test("a lookalike letter in the shown address is a mismatch", () => {
+  assert.equal(normaliseLink("https://evil.example/", "https://www.pаypal.com/login")?.mismatch, true);
+  assert.equal(normaliseLink("https://evil.example/", "pаypal.com")?.mismatch, true);
+  assert.equal(normaliseLink("https://example.com/", "Read the full story")?.mismatch, false);
+});
+
+test("a plain text address with a percent sign still lists", async () => {
+  const { textLinks } = await import("../src/text.ts");
+  for (const l of textLinks("write to 50%off@sale.example today")) assert.ok(normaliseLink(l.href, l.text));
+});

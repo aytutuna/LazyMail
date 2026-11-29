@@ -7,8 +7,19 @@ export type ShownLink = {
 };
 
 const DEFAULT_SCHEME = "https";
-const SHOWN_HOST = /^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+)(?:[\/:?#]|$)/i;
 const SHOWN_ADDRESS = /^[^\s@]+@[^\s@]+$/;
+
+// The host a link text names, as the browser would read it, or null when the
+// text is not an address.
+function shownHost(text: string): string | null {
+  if (/\s/.test(text)) return null;
+  try {
+    const host = new URL(/^https?:\/\//i.test(text) ? text : `${DEFAULT_SCHEME}://${text}`).hostname;
+    return host.includes(".") ? host : null;
+  } catch {
+    return null;
+  }
+}
 
 function bare(host: string): string {
   return host.toLowerCase().replace(/^www\./, "");
@@ -29,12 +40,17 @@ export function normaliseLink(href: string, text: string): ShownLink | null {
   const shown = text.trim();
   if (url.protocol === "http:" || url.protocol === "https:") {
     const host = url.hostname;
-    const m = SHOWN_HOST.exec(shown);
-    const mismatch = m !== null && !related(bare(m[1]), bare(host));
+    const named = shownHost(shown);
+    const mismatch = named !== null && !related(bare(named), bare(host));
     return { href: url.href, host, text: shown, mismatch };
   }
   if (url.protocol === "mailto:") {
-    const address = decodeURIComponent(url.pathname);
+    let address = url.pathname;
+    try {
+      address = decodeURIComponent(address);
+    } catch {
+      // A stray percent sign in the address: show it as written.
+    }
     const host = address.slice(address.lastIndexOf("@") + 1);
     const mismatch = SHOWN_ADDRESS.test(shown) && shown.toLowerCase() !== address.toLowerCase();
     return { href: url.href, host, text: shown, mismatch };

@@ -39,7 +39,13 @@ function linkList(msg: Show): HTMLElement | null {
   const given = msg.text !== undefined ? textLinks(msg.text) : msg.links;
   const shown = given
     .slice(0, MAX_SHOWN_LINKS)
-    .map((l) => normaliseLink(l.href, l.text))
+    .map((l) => {
+      try {
+        return normaliseLink(l.href, l.text);
+      } catch {
+        return null;
+      }
+    })
     .filter((l) => l !== null);
   if (shown.length === 0) return null;
   const details = el("details", undefined, "links");
