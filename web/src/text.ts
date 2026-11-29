@@ -1,0 +1,137 @@
+import { decodeEntities, escapeAttr, escapeHtml, tokenize } from "./markup.ts";
+
+export type TextLink = { href: string; text: string };
+
+const LINKABLE = /https?:\/\/[^\s<>"']+|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/g;
+const TRAILING = /[.,;:!?)\]]+$/;
+
+type Piece = { text: string; href?: string };
+
+function pieces(text: string): Piece[] {
+  const out: Piece[] = [];
+  let at = 0;
+  for (const m of text.matchAll(LINKABLE)) {
+    const found = m[0].replace(TRAILING, "");
+    if (m.index > at) out.push({ text: text.slice(at, m.index) });
+    out.push({ text: found, href: found.includes("://") ? found : "mailto:" + found });
+    at = m.index + found.length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at) });
+  return out;
+}
+
+export function textLinks(text: string): TextLink[] {
+  return pieces(text).flatMap((p) => (p.href ? [{ href: p.href, text: p.text }] : []));
+}
+
+// Plain text with its line breaks kept and web and email addresses linked.
+export function plainToHtml(text: string): string {
+  const body = pieces(text.replace(/\r\n?/g, "\n"))
+    .map((p) => (p.href ? `<a href="${escapeAttr(p.href)}">${escapeHtml(p.text)}</a>` : escapeHtml(p.text)))
+    .join("");
+  return `<div style="white-space:pre-wrap;word-wrap:break-word">${body}</div>`;
+}
+
+const BLOCKS = new Set([
+  "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "table", "tr", "ul", "ol", "li",
+  "blockquote", "pre", "hr", "section", "article", "header", "footer", "address", "dl", "dt", "dd",
+]);
+
+const TIGHT = new Set(["li", "tr", "dt", "dd"]);
+
+export function htmlToText(html: string): string {
+  const lines: string[] = [];
+  let line = "";
+  let depth = 0;
+  let pre = 0;
+  let blank = false;
+  let lastDepth = 0;
+  const lists: { ordered: boolean; n: number }[] = [];
+  const anchors: { href: string; from: number }[] = [];
+
+  const prefix = () => (depth > 0 ? ">".repeat(depth) + " " : "");
+  const push = (text: string) => {
+    if (blank && lines.length > 0) {
+      const shared = Math.min(depth, lastDepth);
+      lines.push(shared > 0 ? ">".repeat(shared) : "");
+    }
+    blank = false;
+    lastDepth = depth;
+    lines.push(prefix() + text);
+  };
+  const flush = () => {
+    const text = line.replace(/[ 	]+$/, "");
+    line = "";
+    if (text !== "") push(text);
+  };
+  const newline = () => {
+    if (line.trim() === "" && pre === 0) {
+      line = "";
+      return;
+    }
+    flush();
+  };
+  const addText = (raw: string) => {
+    const t = decodeEntities(raw);
+    if (pre > 0) {
+      const parts = t.split(/\r?\n/);
+      parts.forEach((part, i) => {
+        if (i > 0) {
+          push(line);
+          line = "";
+        }
+        line += part;
+      });
+      return;
+    }
+    const squashed = t.replace(/[ \t\r\n\f]+/g, " ");
+    line += line === "" || line.endsWith(" ") ? squashed.replace(/^ /, "") : squashed;
+  };
+
+  for (const tok of tokenize(html)) {
+    if (tok.kind === "text") {
+      addText(tok.text);
+    } else if (tok.kind === "tag") {
+      const { name, closing } = tok;
+      if (name === "br") {
+        flush();
+      } else if (name === "img" && !closing) {
+        const alt = tok.attrs.find((a) => a.name === "alt")?.value;
+        if (alt) addText(`[${alt}]`);
+      } else if (name === "a") {
+        if (closing) {
+          const a = anchors.pop();
+          if (a?.href) {
+            const shown = line.slice(Math.min(a.from, line.length)).trim();
+            const bare = a.href.replace(/^(https?:\/\/|mailto:)/i, "").replace(/\/$/, "");
+            if (shown.replace(/^(https?:\/\/)/i, "").replace(/\/$/, "") !== bare) line += ` <${a.href}>`;
+          }
+        } else {
+          const href = decodeEntities(tok.attrs.find((a) => a.name === "href")?.value ?? "");
+          anchors.push({ href: /^(https?:|mailto:)/i.test(href) ? href : "", from: line.length });
+        }
+      } else if (BLOCKS.has(name)) {
+        newline();
+        if (!TIGHT.has(name)) blank = true;
+        if (name === "blockquote") depth += closing ? -1 : 1;
+        if (depth < 0) depth = 0;
+        if (name === "pre") pre += closing ? -1 : 1;
+        if (pre < 0) pre = 0;
+        if (name === "ul" || name === "ol") {
+          if (closing) lists.pop();
+          else lists.push({ ordered: name === "ol", n: 0 });
+        }
+        if (name === "li" && !closing) {
+          const list = lists[lists.length - 1];
+          line = list?.ordered ? `${++list.n}. ` : "- ";
+        }
+        if (name === "hr" && !closing) {
+          line = "---";
+          flush();
+        }
+      }
+    }
+  }
+  newline();
+  return lines.join("\n").replace(/ /g, " ").replace(/\n{3,}/g, "\n\n").trim();
+}
