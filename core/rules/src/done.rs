@@ -13,7 +13,7 @@ const KEEP: usize = 2000;
 /// one names the messages themselves.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub(crate) struct Done {
-    /// Mail dated this or earlier has been through the rules, or was there before they ran.
+    /// Mail dated before this has been through the rules, or was there before they ran.
     floor: i64,
     /// Message-IDs and dates of what was run since, oldest first.
     ids: Vec<(String, i64)>,
@@ -59,7 +59,7 @@ impl Done {
     }
 
     pub(crate) fn has(&self, m: &Message) -> bool {
-        m.date <= self.floor || self.seen.contains(&key(m))
+        m.date < self.floor || self.seen.contains(&key(m))
     }
 
     pub(crate) fn add(&mut self, m: &Message) {
@@ -70,7 +70,7 @@ impl Done {
             let drop = self.ids.len() - KEEP;
             for (k, date) in self.ids.drain(..drop) {
                 self.seen.remove(&k);
-                self.floor = self.floor.max(date);
+                self.floor = self.floor.max(date + 1);
             }
         }
         self.dirty = true;
