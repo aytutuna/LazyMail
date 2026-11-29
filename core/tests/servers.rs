@@ -852,3 +852,40 @@ fn a_device_with_a_working_key_cannot_start_a_new_one() {
         Some("dark")
     );
 }
+
+#[test]
+#[ignore]
+fn the_folder_set_and_the_protected_list_follow_the_account_to_another_computer() {
+    let s = servers();
+    let time = Time::now();
+    let dir_a = TempDir::new().unwrap();
+    let a = open(dir_a.path(), "laptop", &time);
+    let id_a = a.add_account(s.setup()).unwrap().account.id;
+    a.organize_add_folder(id_a.clone(), "Taxes".into()).unwrap();
+    a.organize_protect(id_a.clone(), "Bank.Example".into())
+        .unwrap();
+
+    let dir_b = TempDir::new().unwrap();
+    let (b, id_b) = second_device(&s, &dir_b, &time, "desktop");
+    b.request_join().unwrap();
+    let request = a.join_requests().unwrap().pop().unwrap();
+    a.offer_join(request.nonce.clone()).unwrap();
+    let offer = b.join_offers().unwrap().pop().unwrap();
+    let code = a.join_code(request.nonce.clone()).unwrap();
+    a.approve_join(request.nonce, offer.code.clone()).unwrap();
+    b.finish_join(offer.device_id, code).unwrap();
+
+    // The second computer protects the same senders and sorts into the same folders.
+    let seen = b.organize_settings(id_b.clone()).unwrap();
+    assert!(seen.folders.contains(&"Taxes".to_string()), "{seen:?}");
+    assert_eq!(seen.protected_add, ["bank.example"]);
+
+    // A change made there reaches the first computer, and nothing made earlier is lost.
+    time.advance_secs(5);
+    b.organize_unprotect(id_b.clone(), "chase.com".into())
+        .unwrap();
+    let back = a.organize_settings(id_a.clone()).unwrap();
+    assert_eq!(back.protected_remove, ["chase.com"]);
+    assert_eq!(back.protected_add, ["bank.example"]);
+    assert!(back.folders.contains(&"Taxes".to_string()));
+}

@@ -51,8 +51,9 @@ pub const DEFAULT_FOLDERS: &[(&str, &str)] = &[
     ),
 ];
 
-/// The person's organizer settings: the set of folders and edits to the protected list. It is
-/// kept as a setting and synced with the others.
+/// The person's organizer settings: the set of folders and edits to the protected list. They
+/// belong to the account and travel with it in the synced settings, so every computer keeps the
+/// same mail protected.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Config {
     pub folders: Vec<String>,
@@ -63,6 +64,10 @@ pub struct Config {
     pub protected_remove: Vec<String>,
     /// Domains of the person's own school or university, protected like any school.
     pub school_domains: Vec<String>,
+    /// When the person last changed these, in Unix seconds, 0 for the defaults. Of two copies
+    /// the newer one is kept.
+    #[serde(default)]
+    pub changed: i64,
 }
 
 impl Default for Config {
@@ -72,6 +77,7 @@ impl Default for Config {
             protected_add: Vec::new(),
             protected_remove: Vec::new(),
             school_domains: Vec::new(),
+            changed: 0,
         }
     }
 }

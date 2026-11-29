@@ -9,7 +9,7 @@ impl Core {
 
     /// The folders mail is sorted into and the edits to the protected list.
     pub fn organize_settings(&self, account_id: String) -> Result<OrganizeSettings, CoreError> {
-        self.shared.organize_settings(&account_id)
+        self.run(self.shared.organize_settings(&account_id))
     }
 
     pub fn organize_add_folder(
@@ -17,8 +17,10 @@ impl Core {
         account_id: String,
         name: String,
     ) -> Result<OrganizeSettings, CoreError> {
-        self.shared
-            .organize_edit_config(&account_id, |c| c.add_folder(&name))
+        self.run(
+            self.shared
+                .organize_edit_config(&account_id, |c| c.add_folder(&name)),
+        )
     }
 
     /// Renames a folder of the plan, and what was sorted into it.
@@ -28,8 +30,10 @@ impl Core {
         old: String,
         new: String,
     ) -> Result<OrganizeSettings, CoreError> {
-        self.shared
-            .organize_edit(&account_id, |o| o.rename_folder(&old, &new))
+        self.run(
+            self.shared
+                .organize_edit(&account_id, |o| o.rename_folder(&old, &new)),
+        )
     }
 
     /// Takes a folder out of the plan; what was sorted into it goes back to Unsure.
@@ -38,8 +42,10 @@ impl Core {
         account_id: String,
         name: String,
     ) -> Result<OrganizeSettings, CoreError> {
-        self.shared
-            .organize_edit(&account_id, |o| o.remove_folder(&name))
+        self.run(
+            self.shared
+                .organize_edit(&account_id, |o| o.remove_folder(&name)),
+        )
     }
 
     /// Adds an address or a domain to the protected list.
@@ -48,10 +54,10 @@ impl Core {
         account_id: String,
         entry: String,
     ) -> Result<OrganizeSettings, CoreError> {
-        self.shared.organize_edit_config(&account_id, |c| {
+        self.run(self.shared.organize_edit_config(&account_id, |c| {
             c.protect(&entry);
             Ok(())
-        })
+        }))
     }
 
     /// Takes an address or a domain off the protected list, default entries included.
@@ -60,10 +66,10 @@ impl Core {
         account_id: String,
         entry: String,
     ) -> Result<OrganizeSettings, CoreError> {
-        self.shared.organize_edit_config(&account_id, |c| {
+        self.run(self.shared.organize_edit_config(&account_id, |c| {
             c.unprotect(&entry);
             Ok(())
-        })
+        }))
     }
 
     // Organize: looking and planning

@@ -53,6 +53,11 @@ fn labels_setting(address: &str) -> String {
     format!("organize.labels.{}", address.to_lowercase())
 }
 
+/// The account's folder set, protected-list edits and school domains, in the synced settings.
+fn config_setting(address: &str) -> String {
+    format!("organize.config.{}", address.to_lowercase())
+}
+
 impl Shared {
     pub(crate) fn org_error(&self, acc: &AccountRt, e: lazymail_organize::Error) -> CoreError {
         use lazymail_organize::Error as E;
@@ -106,6 +111,46 @@ impl Shared {
         Ok(())
     }
 
+    /// Takes in the newer of this device's copy of the account's organizer settings and the one
+    /// in the synced settings, so a sender protected on another computer is protected here
+    /// before anything moves, and sends this device's copy if it is the newer. Without synced
+    /// settings the device's own copy stands.
+    async fn organize_adopt_config(&self, acc: &AccountRt) -> Result<()> {
+        let local = self.org_config(acc)?;
+        let key = config_setting(&acc.address());
+        let Ok(found) = self.setting(&key).await else {
+            return Ok(());
+        };
+        let synced: Option<Config> = found.and_then(|json| serde_json::from_str(&json).ok());
+        match synced {
+            Some(s) if s.changed > local.changed => self.org_save_config(acc, &s)?,
+            Some(s) if s.changed == local.changed => {}
+            _ if local.changed == 0 => {}
+            _ => self.organize_push_config(&key, &local).await,
+        }
+        Ok(())
+    }
+
+    /// Writes the settings to the synced settings. A failure is reported and not fatal: the
+    /// device's copy is the newer one, so the next adoption sends it again.
+    async fn organize_push_config(&self, key: &str, config: &Config) {
+        let json = serde_json::to_string(config).expect("plain data");
+        if let Err(e) = self.set_setting(key, Some(&json)).await {
+            self.events.emit(CoreEvent::TaskFailed {
+                account_id: None,
+                detail: e.to_string(),
+            });
+        }
+    }
+
+    async fn organize_save_changed(&self, acc: &AccountRt, config: &mut Config) -> Result<()> {
+        config.changed = self.now().max(config.changed + 1);
+        self.org_save_config(acc, config)?;
+        self.organize_push_config(&config_setting(&acc.address()), config)
+            .await;
+        Ok(())
+    }
+
     fn organizer<'a>(&self, acc: &'a AccountRt) -> Result<Organizer<'a>> {
         let config = self.org_config(acc)?;
         self.org_result(acc, Organizer::new(&acc.id, &acc.store, config))
@@ -128,39 +173,44 @@ impl Shared {
         }
     }
 
-    pub(crate) fn organize_settings(&self, account_id: &str) -> Result<OrganizeSettings> {
+    pub(crate) async fn organize_settings(&self, account_id: &str) -> Result<OrganizeSettings> {
         let acc = self.account(account_id)?;
+        self.organize_adopt_config(&acc).await?;
         Ok((&self.org_config(&acc)?).into())
     }
 
-    pub(crate) fn organize_edit_config(
+    pub(crate) async fn organize_edit_config(
         &self,
         account_id: &str,
         edit: impl FnOnce(&mut Config) -> lazymail_organize::Result<()>,
     ) -> Result<OrganizeSettings> {
         let acc = self.account(account_id)?;
+        self.organize_adopt_config(&acc).await?;
         let mut config = self.org_config(&acc)?;
         self.org_result(&acc, edit(&mut config))?;
-        self.org_save_config(&acc, &config)?;
+        self.organize_save_changed(&acc, &mut config).await?;
         Ok((&config).into())
     }
 
     /// Changes the settings with `edit`; for a rename or removal the stored decisions follow.
-    pub(crate) fn organize_edit(
+    pub(crate) async fn organize_edit(
         &self,
         account_id: &str,
         edit: impl FnOnce(&mut Organizer<'_>) -> lazymail_organize::Result<()>,
     ) -> Result<OrganizeSettings> {
         let acc = self.account(account_id)?;
+        self.organize_adopt_config(&acc).await?;
         let mut org = self.organizer(&acc)?;
         self.org_result(&acc, edit(&mut org))?;
-        self.org_save_config(&acc, org.config())?;
-        Ok(org.config().into())
+        let mut config = org.config().clone();
+        self.organize_save_changed(&acc, &mut config).await?;
+        Ok((&config).into())
     }
 
     pub(crate) async fn organize_look(&self, account_id: &str) -> Result<OrganizeLookReport> {
         let acc = self.account(account_id)?;
         let _job = self.begin_job(&acc.id)?;
+        self.organize_adopt_config(&acc).await?;
         let org = self.organizer(&acc)?;
         let scope = self.org_scope(&acc)?;
         let tools = self.ai_tools(TASK).await?;
@@ -271,6 +321,7 @@ impl Shared {
     ) -> Result<OrganizeLabelReport> {
         let acc = self.account(account_id)?;
         let _job = self.begin_job(&acc.id)?;
+        self.organize_adopt_config(&acc).await?;
         let org = self.organizer(&acc)?;
         let scope = self.org_scope(&acc)?;
         let plan = self.org_result(&acc, org.plan(&scope))?;
@@ -303,6 +354,7 @@ impl Shared {
     /// Takes in the labels another device kept for the account, from the synced settings.
     pub(crate) async fn organize_adopt_labels(&self, account_id: &str) -> Result<u32> {
         let acc = self.account(account_id)?;
+        self.organize_adopt_config(&acc).await?;
         let address = acc.account.lock().unwrap().address.clone();
         let Some(json) = self.setting(&labels_setting(&address)).await? else {
             return Ok(0);
@@ -344,6 +396,7 @@ impl Shared {
     ) -> Result<OrganizeMoveReport> {
         let acc = self.account(account_id)?;
         let _job = self.begin_job(&acc.id)?;
+        self.organize_adopt_config(&acc).await?;
         let org = self.organizer(&acc)?;
         let stop = self.organize.start(account_id);
         let now = self.now();
@@ -432,6 +485,7 @@ impl Shared {
 
     pub(crate) async fn organize_propose(&self, account_id: &str) -> Result<Vec<OrganizeProposal>> {
         let acc = self.account(account_id)?;
+        self.organize_adopt_config(&acc).await?;
         let org = self.organizer(&acc)?;
         let scope = self.org_scope(&acc)?;
         let tools = self.ai_tools(TASK).await?;
