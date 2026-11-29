@@ -48,6 +48,29 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The date of the newest message in the scope, 0 for none.
+    pub fn newest_date(&self, scope: &Scope) -> Result<i64> {
+        let (clause, args) = scope.clause();
+        Ok(self.conn.query_row(
+            &format!("SELECT coalesce(max(m.date), 0) FROM messages m WHERE {clause}"),
+            params_from_iter(args),
+            |r| r.get(0),
+        )?)
+    }
+
+    /// The newest arrival number among the scope's messages dated `date` or earlier, 0 for none.
+    pub fn arrival_dated_by(&self, scope: &Scope, date: i64) -> Result<i64> {
+        let (clause, mut args) = scope.clause();
+        args.push(Value::Integer(date));
+        Ok(self.conn.query_row(
+            &format!(
+                "SELECT coalesce(max(m.arrival), 0) FROM messages m WHERE {clause} AND m.date <= ?"
+            ),
+            params_from_iter(args),
+            |r| r.get(0),
+        )?)
+    }
+
     /// Messages in the scope from one address, newest first.
     pub fn messages_from(&self, address: &str, scope: &Scope) -> Result<Vec<i64>> {
         let (clause, mut args) = scope.clause();

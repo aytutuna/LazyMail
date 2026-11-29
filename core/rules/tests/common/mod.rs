@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lazymail_rules::{
-    DraftRef, GmailMoveUndo, Lease, MailOps, Result, INBOX_LABEL, UNDO_GMAIL_MOVE,
+    DraftRef, GmailMoveUndo, Journal, Lease, MailOps, Result, INBOX_LABEL, UNDO_GMAIL_MOVE,
 };
 use lazymail_store::{Flags, NewMessage, Store, StoreKey, TestWrapper};
 use tempfile::TempDir;
@@ -95,7 +95,7 @@ impl Mailbox {
             .insert_message(&NewMessage {
                 folder_id: folder,
                 uid: Some(UID.fetch_add(1, Ordering::Relaxed)),
-                message_id: Some(format!("m{date}@example.test")),
+                message_id: Some(format!("{date}.{subject}.{addr}@example.test")),
                 subject: subject.into(),
                 from_name: name,
                 from_addr: addr,
@@ -230,6 +230,16 @@ pub struct Held(pub bool);
 impl Lease for Held {
     async fn held(&mut self) -> Result<bool> {
         Ok(self.0)
+    }
+}
+
+impl Journal for Held {
+    async fn read(&mut self, _: &str) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    async fn write(&mut self, _: &str, _: &str) -> Result<()> {
+        Ok(())
     }
 }
 

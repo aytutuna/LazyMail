@@ -491,19 +491,6 @@ impl Shared {
         Ok(held)
     }
 
-    /// Claims or renews the lease and says whether this device is also the one scheduled work
-    /// is meant for: the main computer, or any device when none is set.
-    pub(crate) async fn holds_main_lease(&self) -> Result<bool> {
-        if !self.hold_lease().await? {
-            return Ok(false);
-        }
-        self.with_replica(async |r| {
-            let main = r.get(MAIN_DEVICE).and_then(DeviceId::parse);
-            Ok(main.is_none_or(|m| m == r.id()))
-        })
-        .await
-    }
-
     pub(crate) async fn drop_lease(&self) -> Result<()> {
         self.with_replica(async |r| r.drop_lease().await).await?;
         self.lease_dropped();

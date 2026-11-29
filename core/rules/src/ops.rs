@@ -4,7 +4,7 @@ use lazymail_accounts::TokenSource;
 use lazymail_graph::Graph;
 use lazymail_imap::Connection;
 use lazymail_store::{Flags, Store};
-use lazymail_sync::{DeviceId, Folder, Replica, MAIN_DEVICE};
+use lazymail_sync::{Folder, Replica};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
@@ -42,16 +42,30 @@ pub trait Lease {
     async fn held(&mut self) -> Result<bool>;
 }
 
-/// The lease from the settings folder, for the main computer only: when a main computer is
-/// set and this is another device, nothing runs, even if that device has taken the lease
-/// over while the main computer was away.
+/// A synced setting, for what has to be known to every device.
+#[allow(async_fn_in_trait)]
+pub trait Journal {
+    async fn read(&mut self, key: &str) -> Result<Option<String>>;
+    async fn write(&mut self, key: &str, value: &str) -> Result<()>;
+}
+
+/// The lease from the settings folder. A main computer keeps it while it is awake; another
+/// device gets it only after the main one has been silent for ten minutes, and gives it back
+/// when the main computer writes its own.
 impl<F: Folder> Lease for Replica<F> {
     async fn held(&mut self) -> Result<bool> {
-        if !self.hold_lease().await? {
-            return Ok(false);
-        }
-        let main = self.get(MAIN_DEVICE).and_then(DeviceId::parse);
-        Ok(main.is_none_or(|m| m == self.id()))
+        Ok(self.hold_lease().await?)
+    }
+}
+
+impl<F: Folder> Journal for Replica<F> {
+    async fn read(&mut self, key: &str) -> Result<Option<String>> {
+        self.pull().await?;
+        Ok(self.get(key).map(str::to_string))
+    }
+
+    async fn write(&mut self, key: &str, value: &str) -> Result<()> {
+        Ok(self.set(key, value).await?)
     }
 }
 

@@ -10,8 +10,8 @@ use std::sync::Arc;
 use lazymail_accounts::{tls_config, MailAccess, Provider};
 use lazymail_imap::Server;
 use lazymail_rules::{
-    plan_server, run_new_mail, Context, Effect, GraphOps, ImapOps, Lease, ManageSieve, Rule,
-    RuleSet, ServerKind, Transport, MANAGESIEVE_PORT, SETTING_KEY,
+    plan_server, run_new_mail, Context, Effect, GraphOps, ImapOps, Journal, Lease, ManageSieve,
+    Rule, RuleSet, ServerKind, Transport, MANAGESIEVE_PORT, SETTING_KEY,
 };
 use lazymail_smtp::Address;
 
@@ -47,16 +47,32 @@ struct MainComputer<'a> {
     failed: Option<CoreError>,
 }
 
+impl MainComputer<'_> {
+    fn keep<T>(&mut self, r: Result<T>) -> lazymail_rules::Result<T> {
+        r.map_err(|e| {
+            let text = e.to_string();
+            self.failed = Some(e);
+            lazymail_rules::Error::Io(std::io::Error::other(text))
+        })
+    }
+}
+
 impl Lease for MainComputer<'_> {
     async fn held(&mut self) -> lazymail_rules::Result<bool> {
-        match self.shared.holds_main_lease().await {
-            Ok(held) => Ok(held),
-            Err(e) => {
-                let text = e.to_string();
-                self.failed = Some(e);
-                Err(lazymail_rules::Error::Io(std::io::Error::other(text)))
-            }
-        }
+        let held = self.shared.hold_lease().await;
+        self.keep(held)
+    }
+}
+
+impl Journal for MainComputer<'_> {
+    async fn read(&mut self, key: &str) -> lazymail_rules::Result<Option<String>> {
+        let value = self.shared.setting(key).await;
+        self.keep(value)
+    }
+
+    async fn write(&mut self, key: &str, value: &str) -> lazymail_rules::Result<()> {
+        let done = self.shared.set_setting(key, Some(value)).await;
+        self.keep(done)
     }
 }
 

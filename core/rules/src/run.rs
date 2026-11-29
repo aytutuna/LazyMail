@@ -3,9 +3,10 @@ use std::sync::Mutex;
 use lazymail_smtp::{Address, Draft};
 use lazymail_store::{Flags, Message, Store};
 
+use crate::done::{self, Done};
 use crate::error::{Error, Result};
 use crate::model::{plain_text, Action, Rule, RuleSet, RunOn, Verdict};
-use crate::ops::{Lease, MailOps, INBOX_LABEL};
+use crate::ops::{Journal, Lease, MailOps, INBOX_LABEL};
 use crate::undo::{self, DraftUndo, FlagsUndo, LabelUndo};
 
 /// Most messages one run looks at; the next run takes the rest.
@@ -85,12 +86,14 @@ pub struct Report {
 
 /// Runs the person's rules on the Inbox mail that arrived since the last run.
 ///
-/// Only the lease holder on the main computer runs; the rest of the devices return at once.
-/// Each message is marked done before the next one starts, so a rule never runs twice on a
-/// message, even when a run stops half way. The lease is checked again every 20 messages. An
-/// action that fails is reported and not tried again. Rules on the server (`RunOn::Server`) are
-/// skipped: the server runs them.
-pub async fn run_new_mail<O: MailOps, L: Lease>(
+/// Only the lease holder runs: the main computer, or another device once the main computer has
+/// been silent for ten minutes. The rest return at once. Each message is marked done before the
+/// next one starts, so a rule never runs twice on a message, even when a run stops half way,
+/// and the mail the rules have been through is also written to the synced settings, so the
+/// device that takes over does not run them again. The lease is checked again every 20
+/// messages. An action that fails is reported and not tried again. Rules on the server
+/// (`RunOn::Server`) are skipped: the server runs them.
+pub async fn run_new_mail<O: MailOps, L: Lease + Journal>(
     cx: &Context<'_>,
     store: &Mutex<Store>,
     rules: &RuleSet,
@@ -102,39 +105,55 @@ pub async fn run_new_mail<O: MailOps, L: Lease>(
         report.stopped = Some(Stopped::NotMainComputer);
         return Ok(report);
     }
+    let key = done::setting_key(cx.address);
+    let mut done = lease
+        .read(&key)
+        .await?
+        .map(|json| Done::parse(&json))
+        .transpose()?;
     let ids = {
         let s = store.lock().unwrap();
         let scope = s.inbox_scope(cx.gmail)?;
-        let Some(mark) = s.rules_watermark()? else {
-            s.set_rules_watermark(s.last_arrival()?)?;
-            report.first_run = true;
-            return Ok(report);
+        let mark = match (s.rules_watermark()?, &done) {
+            (Some(mark), _) => mark,
+            (None, None) => {
+                s.set_rules_watermark(s.last_arrival()?)?;
+                done = Some(Done::starting_at(s.newest_date(&scope)?));
+                report.first_run = true;
+                0
+            }
+            // Another device has started: what was there then is left alone here too.
+            (None, Some(d)) => s.arrival_dated_by(&scope, d.floor())?,
         };
-        s.messages_after(&scope, mark, BATCH + 1)?
+        if report.first_run {
+            Vec::new()
+        } else {
+            s.messages_after(&scope, mark, BATCH + 1)?
+        }
     };
+    let mut done = done.unwrap_or_default();
     report.more = ids.len() > BATCH;
     let mine: Vec<&Rule> = rules
         .rules()
         .iter()
         .filter(|r| r.enabled && r.on == RunOn::Computer && r.applies_to(cx.address))
         .collect();
-    if mine.is_empty() {
-        // Nothing to run: the mark only moves on.
-        let taken = &ids[..ids.len().min(BATCH)];
-        if let Some((_, last)) = taken.last() {
-            store.lock().unwrap().set_rules_watermark(*last)?;
-            report.processed = taken.len();
-        }
-        return Ok(report);
-    }
     for (n, (id, arrival)) in ids.into_iter().take(BATCH).enumerate() {
-        if n > 0 && n % LEASE_CHECK_EVERY == 0 && !lease.held().await? {
-            report.stopped = Some(Stopped::LeaseLost);
-            break;
+        if n > 0 && n % LEASE_CHECK_EVERY == 0 {
+            write_done(lease, &key, &mut done).await?;
+            if !lease.held().await? {
+                report.stopped = Some(Stopped::LeaseLost);
+                break;
+            }
         }
         let Some(m) = store.lock().unwrap().message(id)? else {
+            store.lock().unwrap().set_rules_watermark(arrival)?;
             continue;
         };
+        if done.has(&m) {
+            store.lock().unwrap().set_rules_watermark(arrival)?;
+            continue;
+        }
         if waits_for_body(&mine, &m, cx) {
             report.stopped = Some(Stopped::WaitingForBody);
             break;
@@ -157,9 +176,19 @@ pub async fn run_new_mail<O: MailOps, L: Lease>(
             }
         }
         store.lock().unwrap().set_rules_watermark(arrival)?;
+        done.add(&m);
         report.processed += 1;
     }
+    write_done(lease, &key, &mut done).await?;
     Ok(report)
+}
+
+async fn write_done<J: Journal>(journal: &mut J, key: &str, done: &mut Done) -> Result<()> {
+    if done.dirty {
+        journal.write(key, &done.to_json()).await?;
+        done.dirty = false;
+    }
+    Ok(())
 }
 
 fn waits_for_body(rules: &[&Rule], m: &Message, cx: &Context<'_>) -> bool {

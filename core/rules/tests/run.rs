@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use common::{FakeOps, Held, Mailbox, NOW};
 use lazymail_rules::{
-    revert, run_new_mail, Action, Conditions, Context, Effect, Lease, Reverted, Rule, RuleSet,
-    RunOn, Stopped,
+    revert, run_new_mail, Action, Conditions, Context, Effect, Journal, Lease, Reverted, Rule,
+    RuleSet, RunOn, Stopped,
 };
 use lazymail_smtp::Address;
 use lazymail_sync::{Clock, Identity, MemoryFolder, Replica, MAIN_DEVICE};
@@ -185,6 +185,16 @@ impl Lease for LosesTheLease {
     async fn held(&mut self) -> lazymail_rules::Result<bool> {
         self.0 = self.0.saturating_sub(1);
         Ok(self.0 > 0)
+    }
+}
+
+impl Journal for LosesTheLease {
+    async fn read(&mut self, _: &str) -> lazymail_rules::Result<Option<String>> {
+        Ok(None)
+    }
+
+    async fn write(&mut self, _: &str, _: &str) -> lazymail_rules::Result<()> {
+        Ok(())
     }
 }
 
@@ -435,11 +445,16 @@ impl Time {
         let t = self.0.clone();
         Arc::new(move || t.load(Ordering::SeqCst))
     }
+
+    fn advance_minutes(&self, minutes: u64) {
+        self.0.fetch_add(minutes * 60 * 1000, Ordering::SeqCst);
+    }
 }
 
-async fn two_devices() -> (Replica<MemoryFolder>, Replica<MemoryFolder>) {
+async fn two_devices() -> (Replica<MemoryFolder>, Replica<MemoryFolder>, Time) {
     let time = Time(Arc::new(AtomicU64::new(1_800_000_000_000)));
     let folder = MemoryFolder::new();
+    let time2 = time.clone();
     let (mut host, _) = Replica::create(folder.clone(), Identity::generate("laptop"), time.clock())
         .await
         .unwrap();
@@ -456,12 +471,12 @@ async fn two_devices() -> (Replica<MemoryFolder>, Replica<MemoryFolder>) {
     new.pull().await.unwrap();
     new.finish_join(offer.device, &shown).await.unwrap();
     host.pull().await.unwrap();
-    (host, new)
+    (host, new, time2)
 }
 
 #[tokio::test]
 async fn of_two_computers_only_the_lease_holder_runs_the_rules() {
-    let (mut a, mut b) = two_devices().await;
+    let (mut a, mut b, _) = two_devices().await;
     let mut mailboxes = Vec::new();
     for _ in 0..2 {
         let mb = Mailbox::new();
@@ -492,12 +507,138 @@ async fn of_two_computers_only_the_lease_holder_runs_the_rules() {
 }
 
 #[tokio::test]
-async fn with_a_main_computer_set_the_other_device_never_runs_them() {
-    let (mut a, mut b) = two_devices().await;
+async fn with_a_main_computer_set_the_other_device_takes_over_after_ten_minutes_of_silence() {
+    let (mut a, mut b, time) = two_devices().await;
     a.set(MAIN_DEVICE, &a.id().to_string()).await.unwrap();
     b.pull().await.unwrap();
     assert!(a.held().await.unwrap());
     assert!(!b.held().await.unwrap());
+    time.advance_minutes(5);
+    assert!(!b.held().await.unwrap());
+
+    // The main computer went quiet; the lease it wrote has run out.
+    time.advance_minutes(10);
+    assert!(b.held().await.unwrap());
+
+    // It comes back, writes its own lease and the other steps aside.
+    assert!(!a.held().await.unwrap());
+    assert!(!b.held().await.unwrap());
+    assert!(a.held().await.unwrap());
+}
+
+fn drafts_made(ops: &[&FakeOps]) -> usize {
+    ops.iter().map(|o| o.drafts.len()).sum()
+}
+
+#[tokio::test]
+async fn of_two_computers_nothing_is_done_twice_when_the_lease_moves() {
+    let (mut a, mut b, time) = two_devices().await;
+    a.set(MAIN_DEVICE, &a.id().to_string()).await.unwrap();
+    b.pull().await.unwrap();
+    let set = rules(vec![Rule::new(
+        "r",
+        from("shop@"),
+        vec![
+            Action::ForwardDraft {
+                to: "books@example.org".into(),
+            },
+            Action::Flag,
+        ],
+    )]);
+    // Two stores of one mailbox: the rows do not line up.
+    let (mb_a, mb_b) = (Mailbox::new(), Mailbox::new());
+    mb_b.add(mb_b.inbox, "pal@example.com", "Hi", "x", NOW - 2000);
+    for mb in [&mb_a, &mb_b] {
+        mb.add(mb.inbox, "shop@example.com", "Old order", "x", NOW - 1000);
+    }
+    let me = me();
+    let (mut ops_a, mut ops_b) = (FakeOps::new(&mb_a), FakeOps::new(&mb_b));
+
+    // The main computer starts the rules; the other one waits.
+    let first = run_new_mail(&cx(&me), &mb_a.store, &set, &mut ops_a, &mut a)
+        .await
+        .unwrap();
+    assert!(first.first_run);
+    let waiting = run_new_mail(&cx(&me), &mb_b.store, &set, &mut ops_b, &mut b)
+        .await
+        .unwrap();
+    assert_eq!(waiting.stopped, Some(Stopped::NotMainComputer));
+
+    for mb in [&mb_a, &mb_b] {
+        mb.add(mb.inbox, "shop@example.com", "Order 1", "x", NOW);
+    }
+    let run = run_new_mail(&cx(&me), &mb_a.store, &set, &mut ops_a, &mut a)
+        .await
+        .unwrap();
+    assert_eq!(run.processed, 1);
+    assert_eq!(drafts_made(&[&ops_a, &ops_b]), 1);
+
+    // The main computer goes quiet and the other takes over once the lease it last wrote has
+    // run out. It has never run the rules, and finds the mail the main computer has been
+    // through in the settings.
+    b.pull().await.unwrap();
+    time.advance_minutes(13);
+    let took = run_new_mail(&cx(&me), &mb_b.store, &set, &mut ops_b, &mut b)
+        .await
+        .unwrap();
+    assert_eq!(took.stopped, None);
+    assert_eq!(took.processed, 0);
+    assert_eq!(drafts_made(&[&ops_a, &ops_b]), 1);
+    for mb in [&mb_a, &mb_b] {
+        mb.add(mb.inbox, "shop@example.com", "Order 2", "x", NOW + 10);
+    }
+    let run = run_new_mail(&cx(&me), &mb_b.store, &set, &mut ops_b, &mut b)
+        .await
+        .unwrap();
+    assert_eq!(run.processed, 1);
+    assert_eq!(drafts_made(&[&ops_a, &ops_b]), 2);
+
+    // The main computer is back and has the second order in its own store too.
+    for _ in 0..2 {
+        run_new_mail(&cx(&me), &mb_a.store, &set, &mut ops_a, &mut a)
+            .await
+            .unwrap();
+    }
+    assert_eq!(drafts_made(&[&ops_a, &ops_b]), 2);
+    assert_eq!(ops_a.drafts.len(), 1);
+}
+
+#[tokio::test]
+async fn a_folder_that_is_loaded_again_does_not_run_the_rules_again() {
+    let (mut a, _, _) = two_devices().await;
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new(
+        "r",
+        from("shop@"),
+        vec![Action::ForwardDraft {
+            to: "books@example.org".into(),
+        }],
+    )]);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut a)
+        .await
+        .unwrap();
+    let ids: Vec<i64> = (0..3)
+        .map(|i| mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW + i))
+        .collect();
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut a)
+        .await
+        .unwrap();
+    assert_eq!(ops.drafts.len(), 3);
+
+    // The server renumbers the folder: every row goes and comes back with new numbers.
+    for id in ids {
+        mb.store.lock().unwrap().delete_message(id).unwrap();
+    }
+    for i in 0..3 {
+        mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW + i);
+    }
+    let again = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut a)
+        .await
+        .unwrap();
+    assert_eq!(again.processed, 0);
+    assert_eq!(ops.drafts.len(), 3);
 }
 
 #[tokio::test]
