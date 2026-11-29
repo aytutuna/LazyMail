@@ -1261,3 +1261,36 @@ async fn labels_are_keywords_on_the_server() {
         .is_empty());
     assert!(store.lock().unwrap().labels(msg.id).unwrap().is_empty());
 }
+
+#[tokio::test]
+#[ignore]
+async fn a_message_is_deleted_by_its_message_id() {
+    servers!(env);
+    let mut conn = env.open().await;
+    let name = unique("del");
+    create(&mut conn, &name).await;
+    for id in ["keep@example.com", "drop@example.com"] {
+        let raw = plain("d", id, "Tue, 03 Jan 2023 10:00:00 +0000");
+        conn.append_message(&name, &raw, Flags::default())
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        conn.delete_by_message_id(&name, "<drop@example.com>")
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(conn
+        .find_by_message_id(&name, "drop@example.com")
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(
+        conn.find_by_message_id(&name, "keep@example.com")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}

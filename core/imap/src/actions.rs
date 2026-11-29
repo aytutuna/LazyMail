@@ -243,6 +243,17 @@ impl Connection {
         Ok(())
     }
 
+    /// Deletes the messages in a folder that carry this Message-ID, for a draft Alazy saved
+    /// and the person has not touched since. Returns how many went.
+    pub async fn delete_by_message_id(&mut self, folder: &str, message_id: &str) -> Result<usize> {
+        let uids = self.find_by_message_id(folder, message_id).await?;
+        for uid in &uids {
+            self.check_expungeable(*uid).await?;
+            self.expunge(*uid).await?;
+        }
+        Ok(uids.len())
+    }
+
     // Plain EXPUNGE takes every message that carries \Deleted, so without UIDPLUS it can run
     // only when this is the only one. Asked before a COPY, so a refusal leaves nothing behind.
     pub(crate) async fn check_expungeable(&mut self, uid: u32) -> Result<()> {
