@@ -18,6 +18,7 @@ pub struct Prepared {
     items_sent: usize,
     items_dropped: usize,
     accounts: Vec<String>,
+    local_items: bool,
     estimate: Estimate,
 }
 
@@ -41,6 +42,11 @@ impl Prepared {
 
     pub fn accounts(&self) -> &[String] {
         &self.accounts
+    }
+
+    /// Whether items that belong to no account are in the request.
+    pub fn sends_local_items(&self) -> bool {
+        self.local_items
     }
 
     pub fn estimate(&self) -> &Estimate {
@@ -88,6 +94,9 @@ pub fn prepare(
         .collect();
     accounts.sort();
     accounts.dedup();
+    let local_items = allowed
+        .iter()
+        .any(|i| matches!(i.origin, crate::task::Origin::Local));
     let request = prompt::build(task, &allowed);
     let bytes = request.system.len() + request.messages.iter().map(|m| m.text.len()).sum::<usize>();
     let estimate = estimate(
@@ -101,6 +110,7 @@ pub fn prepare(
         items_sent: allowed.len(),
         items_dropped: task.items.len() - allowed.len(),
         accounts,
+        local_items,
         estimate,
         engine,
         request,

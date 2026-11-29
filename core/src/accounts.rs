@@ -272,6 +272,7 @@ impl Shared {
     /// which the result describes.
     pub(crate) async fn remove_account(&self, id: &str) -> Result<Option<SettingsSetup>> {
         let acc = self.account(id)?;
+        self.ai_drop_plans();
         let was_sync = self.sync_account_id().as_deref() == Some(id);
         let entries = if was_sync {
             self.settings().await.unwrap_or_default()

@@ -421,3 +421,13 @@ mod plan_tests {
         assert_eq!(b, "<|assistant|><think>\n\n</think>\n\n");
     }
 }
+
+#[cfg(all(test, not(any(feature = "vulkan", feature = "metal"))))]
+mod cpu_tests {
+    use super::*;
+
+    #[test]
+    fn a_build_without_a_gpu_backend_reports_no_gpu() {
+        assert_eq!(usable_hardware().gpu, Gpu::None);
+    }
+}

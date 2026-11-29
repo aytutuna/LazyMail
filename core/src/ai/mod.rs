@@ -96,6 +96,9 @@ struct StoredPlan {
 #[derive(Default)]
 struct Plans {
     next: u64,
+    /// Bumped whenever the kept plans are dropped, so a plan prepared before the change is not
+    /// kept after it.
+    generation: u64,
     kept: HashMap<u64, StoredPlan>,
 }
 
@@ -111,12 +114,21 @@ pub(crate) struct AiState {
     builtin: builtin::Slot,
     /// Held while a model loads, so two first uses do not load it twice.
     builtin_load: tokio::sync::Mutex<()>,
+    /// Runs in `ai_prepare` between filtering and keeping the plan, so a test can change a
+    /// boundary at that moment.
+    #[cfg(feature = "dev-key")]
+    prepare_hook: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl AiState {
     pub(crate) fn set_lazy_tokens(&self, tokens: Option<Arc<dyn LazyAccountTokens>>) {
         *self.lazy_tokens.lock().unwrap() = tokens;
         self.signed_out.store(false, Ordering::Relaxed);
+    }
+
+    #[cfg(feature = "dev-key")]
+    pub(crate) fn set_prepare_hook(&self, hook: Option<Arc<dyn Fn() + Send + Sync>>) {
+        *self.prepare_hook.lock().unwrap() = hook;
     }
 
     #[cfg(feature = "dev-key")]
@@ -474,6 +486,7 @@ impl Shared {
     /// Applies the account boundaries and prices the request. Nothing leaves the device until
     /// `ai_run`, so the app can show the cost of a cloud request first.
     pub(crate) async fn ai_prepare(&self, request: AiTaskRequest) -> Result<AiPlan> {
+        let generation = self.ai.plans.lock().unwrap().generation;
         let config = self.ai_config()?;
         let engine_id = request
             .engine_id
@@ -528,7 +541,21 @@ impl Shared {
             max_output_tokens: prepared.estimate().output_tokens,
             max_cost_usd: prepared.estimate().max_cost_usd,
         };
+        #[cfg(feature = "dev-key")]
+        {
+            let hook = self.ai.prepare_hook.lock().unwrap().clone();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         let mut plans = self.ai.plans.lock().unwrap();
+        if plans.generation != generation {
+            return Err(CoreError::Ai {
+                code: "boundary_changed".into(),
+                detail: "an AI setting changed while the request was prepared; prepare it again"
+                    .into(),
+            });
+        }
         plans.next += 1;
         let plan_id = plans.next;
         if plans.kept.len() >= MAX_PLANS {
@@ -548,8 +575,10 @@ impl Shared {
 
     /// A kept plan holds mail text and the boundary decision of the moment it was prepared, so
     /// any change to the boundaries or the engines drops them all.
-    fn ai_drop_plans(&self) {
-        self.ai.plans.lock().unwrap().kept.clear();
+    pub(crate) fn ai_drop_plans(&self) {
+        let mut plans = self.ai.plans.lock().unwrap();
+        plans.generation += 1;
+        plans.kept.clear();
     }
 
     pub(crate) fn ai_discard(&self, plan_id: u64) {
@@ -571,6 +600,22 @@ impl Shared {
             .remove(&plan_id)
             .ok_or_else(|| not_found("that request was already sent or dropped"))?;
         let engine = self.ai_engine(&plan.engine_id, true).await?;
+        // The plan was filtered against the boundaries of its day; check them again for what is
+        // about to leave the device.
+        if engine.info().class != EngineClass::Local {
+            let policy = self.ai_config()?.policy();
+            let accounts_ok = plan
+                .prepared
+                .accounts()
+                .iter()
+                .all(|a| policy.cloud_accounts.contains(a));
+            if !accounts_ok || (plan.prepared.sends_local_items() && !policy.cloud_local_items) {
+                return Err(CoreError::Ai {
+                    code: "boundary_changed".into(),
+                    detail: "an AI setting changed after the request was prepared".into(),
+                });
+            }
+        }
         let log = self.ai_log_sink()?;
         let mut push = |piece: &str| {
             if let Some(l) = &listener {

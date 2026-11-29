@@ -13,6 +13,13 @@ impl Core {
     pub fn set_ai_address_override(&self, address: Option<String>) {
         self.shared.ai.set_address_override(address);
     }
+
+    /// Runs inside `ai_prepare` after the filter, before the plan is kept.
+    #[doc(hidden)]
+    #[cfg(feature = "dev-key")]
+    pub fn set_ai_prepare_hook(&self, hook: Option<Arc<dyn Fn() + Send + Sync>>) {
+        self.shared.ai.set_prepare_hook(hook);
+    }
 }
 
 #[uniffi::export]
