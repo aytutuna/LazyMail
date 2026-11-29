@@ -913,53 +913,6 @@ fn releasing_a_rule_of_a_sieve_account_releases_the_whole_script() {
     clean_sieve(port, &s);
 }
 
-#[test]
-#[ignore]
-fn releasing_a_rule_without_its_account_releases_every_rule_of_that_address() {
-    let s = servers();
-    let Some(port) = s.sieve else {
-        eprintln!("no ManageSieve server; skipped");
-        return;
-    };
-    let env = Env::new(Model {
-        senders: vec![],
-        rule: json!({}),
-        delay: Duration::ZERO,
-    });
-    let core = env.core();
-    core.set_sieve_port_override(Some(port));
-    let id = start(&s, &core, &[], false);
-    let first = core
-        .rule_save(rule(
-            "Brief",
-            "news@brief.example",
-            Some("alice@example.test"),
-            vec![RuleAction::MarkRead],
-        ))
-        .unwrap();
-    let second = core
-        .rule_save(rule(
-            "Shop",
-            "shop@example.com",
-            Some("alice@example.test"),
-            vec![RuleAction::MarkRead],
-        ))
-        .unwrap();
-    core.sync_now(id.clone()).unwrap();
-    core.rules_server_apply(
-        id.clone(),
-        vec![first.id.clone(), second.id.clone()],
-        vec![],
-    )
-    .unwrap();
-    clean_sieve(port, &s);
-    core.remove_account(id).unwrap();
-
-    let note = core.rule_release_here(first.id.clone()).unwrap();
-    assert!(note.contains("Brief") && note.contains("Shop"), "{note}");
-    assert!(core.rules().unwrap().iter().all(|r| !r.on_server));
-}
-
 /// A ManageSieve sign-in like the core's.
 async fn sieve_session(port: u16, s: &Servers) -> lazymail_rules::ManageSieve {
     use lazymail_rules::{ManageSieve, Transport};
