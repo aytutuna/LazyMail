@@ -192,23 +192,24 @@ async fn a_lease_lost_half_way_stops_the_run_and_the_next_device_takes_the_rest(
     let mb = Mailbox::new();
     let set = rules(vec![Rule::new("r", from("shop@"), vec![Action::Flag])]);
     started(&mb, &set).await;
-    let a = mb.add(mb.inbox, "shop@example.com", "One", "x", NOW);
-    let b = mb.add(mb.inbox, "shop@example.com", "Two", "x", NOW + 1);
+    let ids: Vec<i64> = (0..25)
+        .map(|i| mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW + i))
+        .collect();
     let me = me();
     let mut ops = FakeOps::new(&mb);
-    // Held at the start and before the first message, gone before the second.
-    let report = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut LosesTheLease(3))
+    // Held at the start, gone when it is asked again after 20 messages.
+    let report = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut LosesTheLease(2))
         .await
         .unwrap();
     assert_eq!(report.stopped, Some(Stopped::LeaseLost));
-    assert_eq!(report.processed, 1);
-    assert!(mb.message(a).flags.flagged && !mb.message(b).flags.flagged);
+    assert_eq!(report.processed, 20);
+    assert!(mb.message(ids[19]).flags.flagged && !mb.message(ids[20]).flags.flagged);
 
     run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
         .await
         .unwrap();
-    assert!(mb.message(b).flags.flagged);
-    assert_eq!(ops.calls.len(), 2);
+    assert!(ids.iter().all(|id| mb.message(*id).flags.flagged));
+    assert_eq!(ops.calls.len(), 25);
 }
 
 #[tokio::test]
@@ -496,4 +497,46 @@ async fn with_a_main_computer_set_the_other_device_never_runs_them() {
     b.pull().await.unwrap();
     assert!(a.held().await.unwrap());
     assert!(!b.held().await.unwrap());
+}
+
+#[tokio::test]
+async fn mail_that_takes_the_number_of_a_deleted_message_is_still_new() {
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new("r", from("shop@"), vec![Action::Flag])]);
+    started(&mb, &set).await;
+    let first = mb.add(mb.inbox, "shop@example.com", "One", "x", NOW);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    mb.store.lock().unwrap().delete_message(first).unwrap();
+    let second = mb.add(mb.inbox, "shop@example.com", "Two", "x", NOW + 1);
+    assert_eq!(second, first);
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert!(mb.message(second).flags.flagged);
+}
+
+#[tokio::test]
+async fn without_rules_the_mark_moves_on_and_a_new_rule_does_not_reach_back() {
+    let mb = Mailbox::new();
+    let none = RuleSet::default();
+    started(&mb, &none).await;
+    let before = mb.add(mb.inbox, "shop@example.com", "Before", "x", NOW);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    let report = run_new_mail(&cx(&me), &mb.store, &none, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert_eq!(report.processed, 1);
+
+    let set = rules(vec![Rule::new("r", from("shop@"), vec![Action::Flag])]);
+    let after = mb.add(mb.inbox, "shop@example.com", "After", "x", NOW + 1);
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert!(!mb.message(before).flags.flagged);
+    assert!(mb.message(after).flags.flagged);
 }

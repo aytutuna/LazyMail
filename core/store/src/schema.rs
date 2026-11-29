@@ -201,6 +201,11 @@ CREATE TABLE rules_state(
     id INTEGER PRIMARY KEY CHECK (id = 1),
     watermark INTEGER NOT NULL
 );
+-- A message row that is deleted last frees its number for the next message, so the mark never stays
+-- above the newest row.
+CREATE TRIGGER rules_watermark_clamp AFTER DELETE ON messages BEGIN
+    UPDATE rules_state SET watermark = min(watermark, coalesce((SELECT max(id) FROM messages), 0));
+END;
 CREATE TABLE digests(
     id INTEGER PRIMARY KEY,
     day TEXT NOT NULL UNIQUE,

@@ -11,6 +11,10 @@ use crate::undo::{self, DraftUndo, FlagsUndo, LabelUndo};
 /// Most messages one run looks at; the next run takes the rest.
 const BATCH: usize = 500;
 
+/// The lease is asked again after this many messages. The lease from the settings folder writes a
+/// message to the mailbox each time it is renewed, so it is not asked for every message.
+const LEASE_CHECK_EVERY: usize = 20;
+
 /// A message that still has no text is waited for this long (seconds after its date) when a
 /// rule looks at words, so a sync that has fetched the header but not the body yet does not
 /// make the rule miss it.
@@ -78,7 +82,7 @@ pub struct Report {
 ///
 /// Only the lease holder on the main computer runs; the rest of the devices return at once.
 /// Each message is marked done before the next one starts, so a rule never runs twice on a
-/// message, even when a run stops half way. An action that fails is reported and not tried
+/// message, even when a run stops half way. The lease is checked again every 20 messages. An action that fails is reported and not tried
 /// again. Rules on the server (`RunOn::Server`) are skipped: the server runs them.
 pub async fn run_new_mail<O: MailOps, L: Lease>(
     cx: &Context<'_>,
@@ -114,8 +118,16 @@ pub async fn run_new_mail<O: MailOps, L: Lease>(
         .iter()
         .filter(|r| r.enabled && r.on == RunOn::Computer && r.applies_to(cx.account))
         .collect();
-    for id in ids.into_iter().take(BATCH) {
-        if !lease.held().await? {
+    if mine.is_empty() {
+        // Nothing to run: the mark only moves on.
+        if let Some(last) = ids.iter().take(BATCH).last() {
+            store.lock().unwrap().set_rules_watermark(*last)?;
+            report.processed = ids.len().min(BATCH);
+        }
+        return Ok(report);
+    }
+    for (n, id) in ids.into_iter().take(BATCH).enumerate() {
+        if n > 0 && n % LEASE_CHECK_EVERY == 0 && !lease.held().await? {
             report.stopped = Some(Stopped::LeaseLost);
             break;
         }

@@ -1454,6 +1454,14 @@ fn rules_progress_new_mail_and_digests() {
     store.set_rules_watermark(d).unwrap();
     assert_eq!(store.rules_watermark().unwrap(), Some(d));
 
+    // Deleting the newest message frees its row number for the next one, so the mark steps back.
+    store.delete_message(d).unwrap();
+    assert_eq!(store.rules_watermark().unwrap(), Some(c));
+    let reused = store.insert_message(&msg(inbox.id, "e", "x", 500)).unwrap();
+    assert_eq!(reused, d);
+    assert_eq!(store.messages_after(c, inbox.id, 10).unwrap(), vec![reused]);
+    store.set_rules_watermark(reused).unwrap();
+
     assert_eq!(
         store.messages_from("ANN@example.com", inbox.id).unwrap(),
         vec![d, b, a]
