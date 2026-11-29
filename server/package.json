@@ -1,5 +1,5 @@
 {
-  "name": "alazy-server",
+  "name": "alazy-api",
   "private": true,
   "type": "module",
   "scripts": {

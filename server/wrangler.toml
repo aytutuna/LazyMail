@@ -2,7 +2,7 @@
 # ACCOUNT is the shared Lazy account service, the AccountRpc entrypoint of the relay Worker.
 # The relay reaches this Worker back through its APPDATA_ALAZY binding, entrypoint AppData.
 
-name = "alazy-server"
+name = "alazy-api"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
 account_id = "9c6272920c31b05b8706ebf88975188b"

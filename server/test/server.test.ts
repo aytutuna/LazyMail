@@ -1,7 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import worker, { AlazyData, complete } from "../src/index";
+import worker, { AppData, complete } from "../src/index";
 import type { Meter } from "../src/meter";
 import { FREE_MICRO, costMicro } from "../src/prices";
 import { NOW, call, fakeAccount, fakeAnthropic, message, newAccount } from "./fake";
@@ -23,6 +23,13 @@ describe("signing in", () => {
     expect((await res.json<any>()).error.code).toBe("signed_out");
     expect(up.bodies).toHaveLength(0);
     expect(await stub(a).export()).toEqual({});
+  });
+
+  it("refuses a request with no Authorization header", async () => {
+    const up = fakeAnthropic(() => message("x", 1, 1));
+    const res = await run(newAccount(), {}, call({}, null));
+    expect(res.status).toBe(401);
+    expect(up.bodies).toHaveLength(0);
   });
 
   it("refuses a session made for another app", async () => {
@@ -288,7 +295,7 @@ describe("export and erase for the account service", () => {
     fakeAnthropic(() => message("x", 40, 5));
     const a = newAccount();
     await run(a);
-    const data = (exports as any).AlazyData;
+    const data = (exports as any).AppData;
     const out = await data.export(a);
     expect(out.app).toBe("alazy");
     expect(out.months["2026-11"].input).toBe(40);
@@ -297,7 +304,18 @@ describe("export and erase for the account service", () => {
     expect(await stub(a).spent(NOW)).toBe(0);
   });
 
-  it("refuses a missing account id", async () => {
-    await expect(new AlazyData({} as ExecutionContext, env).erase("")).rejects.toThrow("bad account id");
+  it("erases twice and for an account it never knew without throwing", async () => {
+    const data = (exports as any).AppData;
+    const a = newAccount();
+    await data.erase(a);
+    await data.erase(a);
+    expect(await data.export(a)).toEqual({ app: "alazy", months: {} });
+  });
+
+  it("treats an id that cannot be an account as holding nothing", async () => {
+    const data = new AppData({} as ExecutionContext, env);
+    await expect(data.erase("")).resolves.toBeUndefined();
+    await expect(data.erase(null as any)).resolves.toBeUndefined();
+    expect(await data.export("x".repeat(65))).toEqual({ app: "alazy", months: {} });
   });
 });

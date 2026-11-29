@@ -114,18 +114,17 @@ export default {
   },
 };
 
-// The account service registers this as the app's data: what it keeps about an account, and its erasure.
-export class AlazyData extends WorkerEntrypoint<Env> {
+// Bound by the account service as APPDATA_ALAZY: what this Worker keeps about an account, and its erasure.
+// erase is retried after a failed delete and a throw blocks the delete for good, so it never throws:
+// an id that cannot be an account has nothing here.
+export class AppData extends WorkerEntrypoint<Env> {
   async export(account: string) {
-    return { app: APP, months: await meter(this.env, check(account)).export() };
+    return { app: APP, months: valid(account) ? await meter(this.env, account).export() : {} };
   }
 
   async erase(account: string) {
-    await meter(this.env, check(account)).erase();
+    if (valid(account)) await meter(this.env, account).erase();
   }
 }
 
-function check(account: unknown): string {
-  if (typeof account !== "string" || account.length === 0 || account.length > 64) throw new Error("bad account id");
-  return account;
-}
+const valid = (account: unknown): account is string => typeof account === "string" && account.length > 0 && account.length <= 64;
