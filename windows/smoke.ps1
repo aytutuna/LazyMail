@@ -88,3 +88,4 @@ try {
     cmdkey /delete:$keyTarget | Out-Null
     Remove-Item $local -Recurse -Force -ErrorAction SilentlyContinue
 }
+exit 0
