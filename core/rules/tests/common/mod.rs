@@ -122,6 +122,8 @@ pub struct FakeOps {
     pub store: Arc<Mutex<Store>>,
     pub calls: Vec<String>,
     pub drafts: Vec<Vec<u8>>,
+    /// The Message-IDs of what is in `drafts`.
+    pub draft_ids: Vec<String>,
     /// Calls with this word in them fail.
     pub fail: Option<&'static str>,
     /// What undoing a draft finds.
@@ -134,6 +136,7 @@ impl FakeOps {
             store: mb.store.clone(),
             calls: Vec::new(),
             drafts: Vec::new(),
+            draft_ids: Vec::new(),
             fail: None,
             draft_fate: DraftFate::Trashed,
         }
@@ -199,7 +202,10 @@ impl MailOps for FakeOps {
     async fn save_draft(&mut self, raw: &[u8], message_id: &str) -> Result<DraftRef> {
         self.check("draft")?;
         self.calls.push(format!("draft {message_id}"));
-        self.drafts.push(raw.to_vec());
+        if !self.draft_ids.iter().any(|id| id == message_id) {
+            self.drafts.push(raw.to_vec());
+            self.draft_ids.push(message_id.to_string());
+        }
         Ok(DraftRef::Imap {
             folder: "Drafts".into(),
             message_id: message_id.into(),

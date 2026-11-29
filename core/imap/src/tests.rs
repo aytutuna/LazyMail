@@ -1264,6 +1264,31 @@ async fn labels_are_keywords_on_the_server() {
 
 #[tokio::test]
 #[ignore]
+async fn a_message_is_appended_once_per_message_id() {
+    servers!(env);
+    let mut conn = env.open().await;
+    let name = unique("once");
+    create(&mut conn, &name).await;
+    let raw = plain("d", "again@example.com", "Tue, 03 Jan 2023 10:00:00 +0000");
+    assert!(conn
+        .append_once(&name, "<again@example.com>", &raw, Flags::default())
+        .await
+        .unwrap());
+    assert!(!conn
+        .append_once(&name, "<again@example.com>", &raw, Flags::default())
+        .await
+        .unwrap());
+    assert_eq!(
+        conn.find_by_message_id(&name, "again@example.com")
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+#[ignore]
 async fn a_draft_goes_to_the_trash_only_while_it_is_as_it_was_saved() {
     servers!(env);
     let mut conn = env.open().await;

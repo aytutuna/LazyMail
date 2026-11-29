@@ -233,16 +233,22 @@ async fn act<O: MailOps>(
             if now.labels.contains(name) {
                 return Ok(Effect::Unchanged);
             }
-            ops.set_label(m.id, name, true).await?;
             let entry = LabelUndo {
                 rule: rule.id.clone(),
                 message_id: m.id,
                 label: name.clone(),
             };
-            store
-                .lock()
-                .unwrap()
-                .push_undo(undo::LABEL, &serde_json::to_vec(&entry)?, cx.now)?;
+            // The entry is written first: a crash right after the change must not leave a
+            // change that cannot be undone. One for a change that failed is taken out again.
+            let undo = store.lock().unwrap().push_undo(
+                undo::LABEL,
+                &serde_json::to_vec(&entry)?,
+                cx.now,
+            )?;
+            if let Err(e) = ops.set_label(m.id, name, true).await {
+                store.lock().unwrap().take_undo(undo, cx.now)?;
+                return Err(e);
+            }
             Ok(Effect::Done)
         }
         Action::Move { folder } if cx.gmail => {
@@ -277,7 +283,7 @@ async fn act<O: MailOps>(
             Ok(Effect::Done)
         }
         Action::ForwardDraft { to } => {
-            let built = lazymail_smtp::build(&forward(&now, cx, to))?;
+            let built = lazymail_smtp::build(&forward(&now, rule, to, cx.me))?;
             let draft = ops.save_draft(&built.raw, &built.message_id).await?;
             let entry = DraftUndo {
                 rule: rule.id.clone(),
@@ -307,17 +313,21 @@ async fn change_flags<O: MailOps>(
     if after == before {
         return Ok(Effect::Unchanged);
     }
-    ops.set_flags(now.id, after).await?;
     let entry = FlagsUndo {
         rule: rule.id.clone(),
         message_id: now.id,
         before: (before.seen, before.flagged),
         after: (after.seen, after.flagged),
     };
-    store
-        .lock()
-        .unwrap()
-        .push_undo(undo::FLAGS, &serde_json::to_vec(&entry)?, cx.now)?;
+    let undo =
+        store
+            .lock()
+            .unwrap()
+            .push_undo(undo::FLAGS, &serde_json::to_vec(&entry)?, cx.now)?;
+    if let Err(e) = ops.set_flags(now.id, after).await {
+        store.lock().unwrap().take_undo(undo, cx.now)?;
+        return Err(e);
+    }
     Ok(Effect::Done)
 }
 
@@ -331,6 +341,29 @@ pub(crate) fn folder_by_name(store: &Store, name: &str) -> Result<i64> {
         .ok_or_else(|| Error::NoFolder(name.to_string()))
 }
 
+fn forward_id(rule: &Rule, m: &Message) -> String {
+    let own = m
+        .message_id
+        .as_deref()
+        .map(|id| id.trim_matches(|c| c == '<' || c == '>'))
+        .filter(|id| !id.is_empty());
+    let own = match own {
+        Some(id) => id.to_string(),
+        None => format!("row{}", m.id),
+    };
+    let own: String = own
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "._-+=".contains(c) {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    format!("fwd.{}.{own}@alazy.invalid", rule.id)
+}
+
 fn sender(m: &Message) -> String {
     if m.from_name.is_empty() {
         m.from_addr.clone()
@@ -341,7 +374,10 @@ fn sender(m: &Message) -> String {
 
 /// An inline forward, like Outlook's: the original's headers and text under the new message.
 /// Attachments are not carried; their names are listed.
-fn forward(m: &Message, cx: &Context<'_>, to: &str) -> Draft {
+///
+/// The same message and rule give the same draft, down to its Message-ID and date, so one saved
+/// before a crash is found again when the run starts over.
+fn forward(m: &Message, rule: &Rule, to: &str, me: &Address) -> Draft {
     let body = match (&m.body_text, &m.body_html) {
         (Some(t), _) if !t.trim().is_empty() => t.clone(),
         (_, Some(h)) => plain_text(h),
@@ -368,11 +404,12 @@ fn forward(m: &Message, cx: &Context<'_>, to: &str) -> Draft {
         format!("Fwd: {}", m.subject)
     };
     Draft {
-        from: Some(cx.me.clone()),
+        from: Some(me.clone()),
         to: vec![Address::new(to)],
         subject,
         text: Some(text),
-        date: cx.now,
+        date: m.date,
+        message_id: Some(forward_id(rule, m)),
         ..Draft::default()
     }
 }

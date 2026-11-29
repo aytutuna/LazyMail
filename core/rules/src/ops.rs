@@ -50,7 +50,8 @@ pub trait MailOps {
     async fn move_to(&mut self, message_id: i64, folder_id: i64, now: i64) -> Result<()>;
     /// A label is a Gmail label, an IMAP keyword or an Outlook category, as the account has them.
     async fn set_label(&mut self, message_id: i64, label: &str, on: bool) -> Result<()>;
-    /// Saves the finished message in the account's Drafts without sending it.
+    /// Saves the finished message in the account's Drafts without sending it. A message with
+    /// this Message-ID that is there already counts as saved.
     async fn save_draft(&mut self, raw: &[u8], message_id: &str) -> Result<DraftRef>;
     /// Moves the draft to the Trash when it is still as it was saved; otherwise leaves it.
     async fn trash_draft(&mut self, draft: &DraftRef) -> Result<DraftFate>;
@@ -135,7 +136,9 @@ impl MailOps for ImapOps<'_> {
             draft: true,
             ..Flags::default()
         };
-        self.conn.append_message(&folder, raw, flags).await?;
+        self.conn
+            .append_once(&folder, message_id, raw, flags)
+            .await?;
         Ok(DraftRef::Imap {
             folder,
             message_id: message_id.to_string(),
@@ -269,8 +272,11 @@ impl<T: TokenSource> MailOps for GraphOps<'_, T> {
             .await?)
     }
 
-    async fn save_draft(&mut self, raw: &[u8], _message_id: &str) -> Result<DraftRef> {
-        let saved = self.graph.create_draft(raw).await?;
+    async fn save_draft(&mut self, raw: &[u8], message_id: &str) -> Result<DraftRef> {
+        let saved = match self.graph.find_draft(message_id).await? {
+            Some(saved) => saved,
+            None => self.graph.create_draft(raw).await?,
+        };
         Ok(DraftRef::Graph {
             id: saved.id,
             modified: saved.last_modified_date_time,

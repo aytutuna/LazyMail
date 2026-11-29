@@ -145,6 +145,45 @@ async fn draft_now(e: &Env, is_draft: bool, modified: &str, parent: &str) {
 }
 
 #[tokio::test]
+async fn a_draft_with_a_known_message_id_is_found_and_not_made_again() {
+    let e = env().await;
+    Mock::given(method("GET"))
+        .and(path("/me/mailFolders/drafts/messages"))
+        .and(query_param(
+            "$filter",
+            "internetMessageId eq '<fwd.r1.abc@alazy.invalid>'",
+        ))
+        .respond_with(json_body(json!({ "value": [{
+            "id": "d1",
+            "lastModifiedDateTime": "2026-11-29T10:00:00Z",
+            "parentFolderId": "drafts-id"
+        }]})))
+        .expect(1)
+        .mount(&e.server)
+        .await;
+    let found = e
+        .graph
+        .find_draft("fwd.r1.abc@alazy.invalid")
+        .await
+        .unwrap();
+    assert_eq!(found, Some(saved()));
+}
+
+#[tokio::test]
+async fn a_draft_that_is_not_there_is_not_found() {
+    let e = env().await;
+    Mock::given(method("GET"))
+        .and(path("/me/mailFolders/drafts/messages"))
+        .respond_with(json_body(json!({ "value": [] })))
+        .mount(&e.server)
+        .await;
+    assert_eq!(
+        e.graph.find_draft("none@alazy.invalid").await.unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
 async fn a_draft_as_it_was_saved_moves_to_deleted_items() {
     let e = env().await;
     draft_now(&e, true, "2026-11-29T10:00:00Z", "drafts-id").await;

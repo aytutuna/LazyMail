@@ -96,6 +96,27 @@ impl<T: TokenSource> Graph<T> {
         Ok(created)
     }
 
+    /// The draft in Drafts with this Message-ID, if there is one: a draft saved by a step that
+    /// is run again after a crash is found again and not made twice.
+    pub async fn find_draft(&self, message_id: &str) -> Result<Option<SavedDraft>> {
+        #[derive(Deserialize)]
+        struct Found {
+            value: Vec<SavedDraft>,
+        }
+        let id = format!("<{}>", message_id.trim_matches(|c| c == '<' || c == '>'));
+        let filter = format!("internetMessageId eq '{}'", id.replace('\'', "''"));
+        let url = self.url(
+            &["me", "mailFolders", "drafts", "messages"],
+            &[
+                ("$filter", &filter),
+                ("$select", "id,lastModifiedDateTime,parentFolderId"),
+                ("$top", "1"),
+            ],
+        );
+        let found: Found = self.get_json(url).await?;
+        Ok(found.value.into_iter().next())
+    }
+
     /// Moves a draft made by `create_draft` to Deleted Items, if it is still that draft: in the
     /// folder it was made in, not sent, not changed since. Otherwise it is left as it is.
     pub async fn trash_draft(&self, draft: &SavedDraft) -> Result<DraftFate> {

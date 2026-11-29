@@ -423,6 +423,26 @@ impl Connection {
             .map(|(uidvalidity, uid)| Placed { uidvalidity, uid }))
     }
 
+    /// Adds a message unless the folder already holds one with this Message-ID, so a step that
+    /// is run again after a crash does not leave two. Returns whether it was added.
+    pub async fn append_once(
+        &mut self,
+        folder: &str,
+        message_id: &str,
+        message: &[u8],
+        flags: Flags,
+    ) -> Result<bool> {
+        if !self
+            .find_by_message_id(folder, message_id)
+            .await?
+            .is_empty()
+        {
+            return Ok(false);
+        }
+        self.append_message(folder, message, flags).await?;
+        Ok(true)
+    }
+
     /// UIDs in a folder whose Message-ID header holds `message_id`; the SMTP step uses this
     /// to see whether a sent message has already been filed.
     pub async fn find_by_message_id(&mut self, folder: &str, message_id: &str) -> Result<Vec<u32>> {
