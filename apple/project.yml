@@ -29,11 +29,21 @@ targets:
         embed: false
       # The core reads the system's proxy and DNS settings through it.
       - sdk: SystemConfiguration.framework
+      # llama.cpp in the core: the C++ runtime, Accelerate for the CPU maths, Metal for the GPU.
+      # The Metal shaders are compiled into the library. iOS has no built-in engine yet.
+      - sdk: Accelerate.framework
+        destinationFilters: [macOS]
+      - sdk: Foundation.framework
+        destinationFilters: [macOS]
+      - sdk: Metal.framework
+        destinationFilters: [macOS]
+      - sdk: MetalKit.framework
+        destinationFilters: [macOS]
     info:
       path: LazyMail/Info.plist
       properties:
         CFBundleDisplayName: Lazy Mail
-        ITSAppUsesNonExemptEncryption: false
+        ITSAppUsesNonExemptEncryption: true
         UILaunchScreen: {}
     settings:
       base:
@@ -43,6 +53,7 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_HARDENED_RUNTIME: YES
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": LazyMail/LazyMail.entitlements
+        "OTHER_LDFLAGS[sdk=macosx*]": "$(inherited) -lc++"
 
   LazyMailUITests:
     type: bundle.ui-testing
