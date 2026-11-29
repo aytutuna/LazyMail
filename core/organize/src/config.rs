@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use lazymail_store::Folder;
 use serde::{Deserialize, Serialize};
 
@@ -64,8 +66,11 @@ pub struct Config {
     pub protected_remove: Vec<String>,
     /// Domains of the person's own school or university, protected like any school.
     pub school_domains: Vec<String>,
+    /// When the person last decided about each entry of the two lists above, in Unix seconds.
+    #[serde(default)]
+    pub protected_at: BTreeMap<String, i64>,
     /// When the person last changed these, in Unix seconds, 0 for the defaults. Of two copies
-    /// the newer one is kept.
+    /// the newer one gives the folders and the school domains.
     #[serde(default)]
     pub changed: i64,
 }
@@ -77,6 +82,7 @@ impl Default for Config {
             protected_add: Vec::new(),
             protected_remove: Vec::new(),
             school_domains: Vec::new(),
+            protected_at: BTreeMap::new(),
             changed: 0,
         }
     }
@@ -179,23 +185,76 @@ impl Config {
         Ok(())
     }
 
-    /// Protects an address or a domain.
-    pub fn protect(&mut self, entry: &str) {
+    /// Protects an address or a domain, decided at `at` (Unix seconds).
+    pub fn protect(&mut self, entry: &str, at: i64) {
         let entry = normal(entry);
         self.protected_remove.retain(|e| *e != entry);
         if !self.protected_add.contains(&entry) {
-            self.protected_add.push(entry);
+            self.protected_add.push(entry.clone());
         }
+        self.protected_at.insert(entry, at);
     }
 
     /// Stops protecting an address or a domain, whether the default list or the person's own
     /// addition covered it.
-    pub fn unprotect(&mut self, entry: &str) {
+    pub fn unprotect(&mut self, entry: &str, at: i64) {
         let entry = normal(entry);
         self.protected_add.retain(|e| *e != entry);
         if !self.protected_remove.contains(&entry) {
-            self.protected_remove.push(entry);
+            self.protected_remove.push(entry.clone());
         }
+        self.protected_at.insert(entry, at);
+    }
+
+    /// Joins this copy of the settings with another one of the same account. The folders and
+    /// school domains come from the newer copy. The protected list is joined entry by entry: of
+    /// two decisions about one entry the later wins, and a tie protects. An edit made on a
+    /// device that had not seen the other's changes is not lost, which would let mail the
+    /// person protected be moved.
+    pub fn merge(&self, other: &Config) -> Config {
+        let mut merged = if other.changed > self.changed {
+            other.clone()
+        } else {
+            self.clone()
+        };
+        merged.changed = self.changed.max(other.changed);
+        let mut entries: Vec<&String> = Vec::new();
+        for list in [
+            &self.protected_add,
+            &self.protected_remove,
+            &other.protected_add,
+            &other.protected_remove,
+        ] {
+            for e in list {
+                if !entries.contains(&e) {
+                    entries.push(e);
+                }
+            }
+        }
+        merged.protected_add.clear();
+        merged.protected_remove.clear();
+        for e in entries {
+            let decision = |c: &Config| {
+                let at = c.protected_at.get(e).copied().unwrap_or(0);
+                if c.protected_add.contains(e) {
+                    Some((at, true))
+                } else if c.protected_remove.contains(e) {
+                    Some((at, false))
+                } else {
+                    None
+                }
+            };
+            let (at, protected) = decision(self)
+                .max(decision(other))
+                .expect("listed somewhere");
+            if protected {
+                merged.protected_add.push(e.clone());
+            } else {
+                merged.protected_remove.push(e.clone());
+            }
+            merged.protected_at.insert(e.clone(), at);
+        }
+        merged
     }
 }
 

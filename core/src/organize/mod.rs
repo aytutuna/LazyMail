@@ -111,10 +111,10 @@ impl Shared {
         Ok(())
     }
 
-    /// Takes in the newer of this device's copy of the account's organizer settings and the one
-    /// in the synced settings, so a sender protected on another computer is protected here
-    /// before anything moves, and sends this device's copy if it is the newer. Without synced
-    /// settings the device's own copy stands.
+    /// Joins this device's copy of the account's organizer settings with the one in the synced
+    /// settings (`Config::merge`), so a sender protected on another computer is protected here
+    /// before anything moves, and sends the result if the synced copy lacks something of it.
+    /// Without synced settings the device's own copy stands.
     async fn organize_adopt_config(&self, acc: &AccountRt) -> Result<()> {
         let local = self.org_config(acc)?;
         let key = config_setting(&acc.address());
@@ -122,11 +122,15 @@ impl Shared {
             return Ok(());
         };
         let synced: Option<Config> = found.and_then(|json| serde_json::from_str(&json).ok());
-        match synced {
-            Some(s) if s.changed > local.changed => self.org_save_config(acc, &s)?,
-            Some(s) if s.changed == local.changed => {}
-            _ if local.changed == 0 => {}
-            _ => self.organize_push_config(&key, &local).await,
+        let merged = match &synced {
+            Some(s) => local.merge(s),
+            None => local.clone(),
+        };
+        if merged != local {
+            self.org_save_config(acc, &merged)?;
+        }
+        if synced.as_ref() != Some(&merged) && merged.changed != 0 {
+            self.organize_push_config(&key, &merged).await;
         }
         Ok(())
     }

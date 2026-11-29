@@ -271,9 +271,9 @@ mod tests {
     #[test]
     fn the_person_can_add_and_remove() {
         let mut config = Config::default();
-        config.protect("@Clinic.example");
-        config.unprotect("paypal.com");
-        config.unprotect("alerts@chase.com");
+        config.protect("@Clinic.example", 1);
+        config.unprotect("paypal.com", 1);
+        config.unprotect("alerts@chase.com", 1);
         config.school_domains.push("queensu.ca".into());
         let p = Protected::with(&config, HashSet::new());
         assert_eq!(p.covers("nurse@mail.clinic.example"), Some(Why::Added));
@@ -281,7 +281,7 @@ mod tests {
         assert_eq!(p.covers("alerts@chase.com"), None);
         assert_eq!(p.covers("statements@chase.com"), Some(Why::Bank));
         assert_eq!(p.covers("prof@cs.queensu.ca"), Some(Why::School));
-        config.protect("paypal.com");
+        config.protect("paypal.com", 2);
         let p = Protected::with(&config, HashSet::new());
         assert_eq!(p.covers("service@paypal.com"), Some(Why::Added));
     }

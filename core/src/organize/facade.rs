@@ -54,8 +54,9 @@ impl Core {
         account_id: String,
         entry: String,
     ) -> Result<OrganizeSettings, CoreError> {
+        let at = self.shared.now();
         self.run(self.shared.organize_edit_config(&account_id, |c| {
-            c.protect(&entry);
+            c.protect(&entry, at);
             Ok(())
         }))
     }
@@ -66,8 +67,9 @@ impl Core {
         account_id: String,
         entry: String,
     ) -> Result<OrganizeSettings, CoreError> {
+        let at = self.shared.now();
         self.run(self.shared.organize_edit_config(&account_id, |c| {
-            c.unprotect(&entry);
+            c.unprotect(&entry, at);
             Ok(())
         }))
     }
