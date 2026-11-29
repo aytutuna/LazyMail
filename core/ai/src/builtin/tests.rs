@@ -96,13 +96,25 @@ async fn a_plain_answer_streams_and_counts_tokens() {
     assert!(!engine.runs_on_gpu());
 }
 
-/// CI hides vulkan-1.dll and sets the variable: the Vulkan build must then find no GPU and
-/// still run the model on the CPU.
+/// Run with --ignored after CI has hidden vulkan-1.dll: ggml-vulkan.dll is in the folder but
+/// cannot load, so the registry has no Vulkan backend, no GPU is found and the model still runs on
+/// the CPU.
+#[cfg(all(windows, feature = "vulkan"))]
 #[tokio::test]
+#[ignore]
 async fn without_a_vulkan_loader_the_engine_runs_on_the_cpu() {
-    if std::env::var_os("LAZYMAIL_NO_VULKAN_LOADER").is_none() {
-        return;
-    }
+    let report = backend_report().unwrap();
+    let from = report.from.expect("the backends were loaded from a folder");
+    assert!(from.join("ggml-vulkan.dll").exists());
+    assert!(
+        !report
+            .backends
+            .iter()
+            .any(|b| b.eq_ignore_ascii_case("vulkan")),
+        "{:?}",
+        report.backends
+    );
+    assert!(!report.backends.is_empty());
     assert_eq!(usable_hardware().gpu, Gpu::None);
     let path = model_path().await;
     let claims_a_card = Hardware {
@@ -336,4 +348,12 @@ async fn real_chat_model_answers_with_thinking_off() {
         .unwrap();
     println!("{}", plain.text);
     assert!(!plain.text.contains("<think>"));
+}
+
+#[cfg(feature = "dynamic-backends")]
+#[test]
+fn the_backends_come_from_one_folder() {
+    let report = backend_report().unwrap();
+    assert!(report.from.is_some());
+    assert!(!report.backends.is_empty());
 }

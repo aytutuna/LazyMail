@@ -23,7 +23,7 @@ mod trim;
 
 pub use anthropic::Anthropic;
 #[cfg(feature = "llama")]
-pub use builtin::{usable_hardware, Builtin};
+pub use builtin::{backend_report, usable_hardware, BackendReport, Builtin};
 pub use catalogue::{
     by_id, for_tier, CatalogueModel, FileRole, ModelFile, CATALOGUE, LICENCES_CHECKED,
 };

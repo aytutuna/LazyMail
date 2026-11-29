@@ -33,12 +33,117 @@ fn backend() -> Result<&'static LlamaBackend> {
     static BACKEND: OnceLock<std::result::Result<LlamaBackend, String>> = OnceLock::new();
     BACKEND
         .get_or_init(|| {
+            #[cfg(feature = "dynamic-backends")]
+            load_backends()?;
             let mut backend = LlamaBackend::init().map_err(|e| e.to_string())?;
             backend.void_logs();
             Ok(backend)
         })
         .as_ref()
         .map_err(|e| Error::ModelLoad(e.clone()))
+}
+
+/// The folder the ggml backend libraries were loaded from.
+#[cfg(feature = "dynamic-backends")]
+static BACKENDS_FROM: OnceLock<std::path::PathBuf> = OnceLock::new();
+
+/// ggml loads every `ggml-*.dll` it finds when llama_backend_init finds its registry empty: in a
+/// folder compiled into ggml (the build machine's), in the program's folder and in the current
+/// directory, and a library there runs inside this process. Filling the registry from the
+/// program's own folder first keeps that search from ever running; with nothing found the engine
+/// refuses to start instead of searching.
+#[cfg(feature = "dynamic-backends")]
+fn load_backends() -> std::result::Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = exe.parent().ok_or("the program has no folder")?;
+    let mut from = dir.to_path_buf();
+    load_backends_from(dir)?;
+    if reg_count() == 0 {
+        if let Some(built) = build_folder() {
+            from = built.into();
+            load_backends_from(&from)?;
+        }
+    }
+    if reg_count() == 0 {
+        return Err(format!(
+            "no ggml backend library was found in {}",
+            dir.display()
+        ));
+    }
+    let _ = BACKENDS_FROM.set(from);
+    Ok(())
+}
+
+/// Only tests and tools run from a build folder may use the backends cargo built.
+#[cfg(all(feature = "dynamic-backends", any(test, feature = "dev-backends")))]
+fn build_folder() -> Option<&'static str> {
+    llama_cpp_sys_2::BACKENDS_DIR
+}
+
+#[cfg(all(feature = "dynamic-backends", not(any(test, feature = "dev-backends"))))]
+fn build_folder() -> Option<&'static str> {
+    None
+}
+
+#[cfg(feature = "dynamic-backends")]
+fn load_backends_from(dir: &Path) -> std::result::Result<(), String> {
+    if dir.to_str().is_none() {
+        return Err("the program's folder is not valid text".into());
+    }
+    llama_cpp_2::llama_backend::load_backends_from_path(dir);
+    Ok(())
+}
+
+#[cfg(feature = "dynamic-backends")]
+fn reg_count() -> usize {
+    unsafe { llama_cpp_sys_2::ggml_backend_reg_count() }
+}
+
+/// What ggml has loaded: used by the command line check and the tests.
+#[derive(Debug, Clone)]
+pub struct BackendReport {
+    /// The folder the libraries came from; `None` when the backends are built in.
+    pub from: Option<std::path::PathBuf>,
+    pub backends: Vec<String>,
+    /// Name and description of each device.
+    pub devices: Vec<String>,
+}
+
+pub fn backend_report() -> Result<BackendReport> {
+    use std::ffi::CStr;
+
+    backend()?;
+    let text = |p: *const std::os::raw::c_char| {
+        if p.is_null() {
+            String::new()
+        } else {
+            unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+        }
+    };
+    let mut backends = Vec::new();
+    let mut devices = Vec::new();
+    unsafe {
+        for i in 0..llama_cpp_sys_2::ggml_backend_reg_count() {
+            let reg = llama_cpp_sys_2::ggml_backend_reg_get(i);
+            backends.push(text(llama_cpp_sys_2::ggml_backend_reg_name(reg)));
+        }
+        for i in 0..llama_cpp_sys_2::ggml_backend_dev_count() {
+            let dev = llama_cpp_sys_2::ggml_backend_dev_get(i);
+            devices.push(format!(
+                "{} ({})",
+                text(llama_cpp_sys_2::ggml_backend_dev_name(dev)),
+                text(llama_cpp_sys_2::ggml_backend_dev_description(dev))
+            ));
+        }
+    }
+    Ok(BackendReport {
+        #[cfg(feature = "dynamic-backends")]
+        from: BACKENDS_FROM.get().cloned(),
+        #[cfg(not(feature = "dynamic-backends"))]
+        from: None,
+        backends,
+        devices,
+    })
 }
 
 /// The hardware as the built-in engine can use it: a build without a GPU backend never offloads,

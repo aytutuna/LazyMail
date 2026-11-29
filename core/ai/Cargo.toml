@@ -9,10 +9,14 @@ publish.workspace = true
 [features]
 # The built-in engine. Off for iOS and Android until M9.
 default = ["llama"]
-llama = ["dep:llama-cpp-2", "llama-cpp-2/common"]
-# The backends are separate libraries that ggml loads when it can: vulkan-1.dll comes with a GPU
-# driver, and a program that imports it directly does not start on a PC without one.
-vulkan = ["llama-cpp-2/vulkan", "llama-cpp-2/dynamic-backends"]
+llama = ["dep:llama-cpp-2", "dep:llama-cpp-sys-2", "llama-cpp-2/common"]
+# The backends are separate libraries that the engine loads from the program's own folder:
+# vulkan-1.dll comes with a GPU driver, and a program that imports it directly does not start on a
+# PC without one.
+dynamic-backends = ["llama", "llama-cpp-2/dynamic-backends"]
+vulkan = ["dynamic-backends", "llama-cpp-2/vulkan"]
+# Tests and tools that run from a build folder may take the backends from where cargo built them.
+dev-backends = ["dynamic-backends"]
 metal = ["llama-cpp-2/metal"]
 
 [dependencies]
@@ -20,6 +24,7 @@ async-trait = "0.1"
 jsonschema = { version = "0.33", default-features = false }
 lazymail-accounts = { path = "../accounts" }
 llama-cpp-2 = { version = "0.1.161", default-features = false, optional = true }
+llama-cpp-sys-2 = { version = "0.1.161", default-features = false, optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-manual-roots-no-provider", "json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
