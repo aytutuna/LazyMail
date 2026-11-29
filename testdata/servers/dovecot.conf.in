@@ -1,5 +1,5 @@
 # Test-only Dovecot, runs as the current user. start.sh fills in the @...@ values.
-protocols = imap
+protocols = imap sieve
 base_dir = @STATE@/run
 state_dir = @STATE@/run
 libexec_dir = @LIBEXEC@
@@ -61,6 +61,14 @@ namespace inbox {
   }
 }
 
+plugin {
+  sieve = file:@STATE@/sieve/%u;active=@STATE@/sieve/%u.active
+}
+protocol lda {
+  mail_plugins = $mail_plugins sieve
+  postmaster_address = postmaster@example.test
+}
+
 service anvil {
   chroot =
 }
@@ -74,6 +82,13 @@ service imap-login {
     address = 127.0.0.1
     port = @IMAPS_PORT@
     ssl = yes
+  }
+}
+service managesieve-login {
+  chroot =
+  inet_listener sieve {
+    address = 127.0.0.1
+    port = @SIEVE_PORT@
   }
 }
 service pop3-login {
