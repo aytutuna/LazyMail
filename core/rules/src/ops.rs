@@ -18,7 +18,7 @@ pub enum DraftRef {
 }
 
 /// What rules, archiving and Undo do to an account's mail. A method that moves a message
-/// leaves its own entry in the Undo list: the IMAP connection does, and so does `GraphOps`.
+/// leaves its own entry in the Undo list, under a kind of this crate.
 // Only used through generics, and the futures never leave the thread that runs them.
 #[allow(async_fn_in_trait)]
 pub trait MailOps {
@@ -81,9 +81,15 @@ impl MailOps for ImapOps<'_> {
     }
 
     async fn move_to(&mut self, message_id: i64, folder_id: i64, now: i64) -> Result<()> {
-        self.conn
-            .move_message(self.store, message_id, folder_id, now)
+        let (_, undo) = self
+            .conn
+            .move_unrecorded(self.store, message_id, folder_id)
             .await?;
+        let payload = serde_json::to_vec(&undo)?;
+        self.store
+            .lock()
+            .unwrap()
+            .push_undo(UNDO_IMAP_MOVE, &payload, now)?;
         Ok(())
     }
 
@@ -167,6 +173,10 @@ pub struct GraphOps<'a, T> {
 }
 
 pub const UNDO_GRAPH_MOVE: &str = "graph-move";
+/// An IMAP move made by a rule or by bulk archive, kept apart from the moves the person makes
+/// elsewhere in the app ("imap-move") so that Undo here and in the organizer only touch their
+/// own work.
+pub const UNDO_IMAP_MOVE: &str = "rule-move";
 pub const UNDO_GMAIL_MOVE: &str = "rule-gmail-move";
 
 /// Gmail's label for mail in the Inbox.

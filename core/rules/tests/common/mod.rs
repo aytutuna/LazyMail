@@ -3,8 +3,10 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
+use lazymail_imap::MoveUndo;
 use lazymail_rules::{
     DraftRef, GmailMoveUndo, Journal, Lease, MailOps, Result, INBOX_LABEL, UNDO_GMAIL_MOVE,
+    UNDO_IMAP_MOVE,
 };
 use lazymail_store::{Flags, NewMessage, Store, StoreKey, TestWrapper};
 use tempfile::TempDir;
@@ -161,8 +163,19 @@ impl MailOps for FakeOps {
         self.check(&call)?;
         self.calls.push(call);
         let s = self.store.lock().unwrap();
+        let before = s.message(message_id)?.expect("the message is stored");
         s.move_message(message_id, folder_id, None)?;
-        s.push_undo("imap-move", b"{}", now)?;
+        let undo = MoveUndo {
+            message_id,
+            rfc_message_id: before.message_id,
+            from_folder: before.folder_id,
+            from_uidvalidity: None,
+            from_uid: before.uid.unwrap_or(0),
+            to_folder: folder_id,
+            to_uidvalidity: None,
+            to_uid: None,
+        };
+        s.push_undo(UNDO_IMAP_MOVE, &serde_json::to_vec(&undo).unwrap(), now)?;
         Ok(())
     }
 

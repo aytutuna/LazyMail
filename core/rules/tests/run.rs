@@ -127,7 +127,7 @@ async fn new_mail_gets_every_action_and_each_goes_in_the_undo_list() {
         .into_iter()
         .map(|e| e.kind)
         .collect();
-    for kind in ["rule-label", "rule-flags", "rule-draft", "imap-move"] {
+    for kind in ["rule-label", "rule-flags", "rule-draft", "rule-move"] {
         assert!(kinds.iter().any(|k| k == kind), "{kind} in {kinds:?}");
     }
     // Flag and mark read are two changes and two entries.
@@ -433,6 +433,45 @@ async fn undo_puts_back_what_the_rules_changed_unless_it_changed_since() {
         revert(&mb.store, &mut ops, &other, NOW).await.unwrap(),
         Reverted::NotMine
     );
+}
+
+#[tokio::test]
+async fn an_imap_move_by_a_rule_is_in_the_rules_undo_list_and_goes_back() {
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new(
+        "r",
+        from("shop@"),
+        vec![Action::Move {
+            folder: "Receipts".into(),
+        }],
+    )]);
+    started(&mb, &set).await;
+    let id = mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW);
+    let other = mb.add(mb.inbox, "shop@example.com", "Order 2", "x", NOW + 1);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    assert_eq!(mb.message(id).folder_id, mb.receipts);
+    let entries = mb.store.lock().unwrap().undo_entries(NOW).unwrap();
+    assert_eq!(entries.len(), 2);
+    assert!(entries.iter().all(|e| e.kind == "rule-move"));
+
+    // One was moved again by the person since: left where it is.
+    mb.store
+        .lock()
+        .unwrap()
+        .move_message(other, mb.archive, None)
+        .unwrap();
+    let mut results = Vec::new();
+    for e in &entries {
+        results.push(revert(&mb.store, &mut ops, e, NOW).await.unwrap());
+    }
+    assert!(results.contains(&Reverted::Restored), "{results:?}");
+    assert!(results.iter().any(|r| matches!(r, Reverted::Skipped(_))));
+    assert_eq!(mb.message(id).folder_id, mb.inbox);
+    assert_eq!(mb.message(other).folder_id, mb.archive);
 }
 
 // Two devices of one person, sharing the settings folder.

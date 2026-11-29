@@ -830,6 +830,54 @@ async fn undo_also_restores_plain_imap_moves_recorded_by_the_app() {
     assert_eq!(s.env.folder_of(id), "INBOX");
 }
 
+#[tokio::test]
+async fn undo_all_leaves_moves_made_elsewhere_in_the_app_alone() {
+    let s = shop();
+    let o = organizer(&s);
+    let archive = s
+        .env
+        .store
+        .lock()
+        .unwrap()
+        .upsert_folder("Archive", None)
+        .unwrap()
+        .id;
+    // The person archived this mail by hand; it is in the Undo list as a plain move.
+    let id = s.receipts[0];
+    s.env
+        .store
+        .lock()
+        .unwrap()
+        .move_message(id, archive, Some(90))
+        .unwrap();
+    let entry = lazymail_imap::MoveUndo {
+        message_id: id,
+        rfc_message_id: s.env.message(id).message_id,
+        from_folder: s.env.inbox,
+        from_uidvalidity: Some(1),
+        from_uid: 4,
+        to_folder: archive,
+        to_uidvalidity: Some(1),
+        to_uid: Some(90),
+    };
+    s.env
+        .store
+        .lock()
+        .unwrap()
+        .push_undo("imap-move", &serde_json::to_vec(&entry).unwrap(), 10)
+        .unwrap();
+    assert_eq!(o.undo_rows(20).unwrap().len(), 1);
+
+    let mut mb = FakeMailbox::new(&s.env.store, LabelKind::Keyword);
+    let report = o
+        .undo_all(&mut mb, None, 20, &stop(), &mut |_| {})
+        .await
+        .unwrap();
+    assert_eq!(report.restored, 0);
+    assert_eq!(s.env.folder_of(id), "Archive");
+    assert_eq!(o.undo_rows(20).unwrap().len(), 1);
+}
+
 #[test]
 fn the_inbox_scope_is_its_folder_or_the_inbox_label() {
     let s = shop();

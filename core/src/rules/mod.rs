@@ -22,12 +22,13 @@ use crate::types::CoreEvent;
 
 pub use types::*;
 
-const RULE_UNDO_KINDS: [&str; 5] = [
+const RULE_UNDO_KINDS: [&str; 6] = [
     "rule-flags",
     "rule-label",
     "rule-draft",
     lazymail_rules::UNDO_GRAPH_MOVE,
     lazymail_rules::UNDO_GMAIL_MOVE,
+    lazymail_rules::UNDO_IMAP_MOVE,
 ];
 /// The engine choices the person made for these kinds of task (`ai_set_task_engine`).
 const PROPOSE_TASK: &str = "rules";

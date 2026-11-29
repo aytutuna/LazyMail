@@ -188,8 +188,8 @@ impl Organizer<'_> {
         Ok(outcome)
     }
 
-    /// Undoes every entry of one run, or of all runs, newest first. Entries changed elsewhere are
-    /// skipped and listed in the report.
+    /// Undoes every entry of one run, or of all the organizer's runs, newest first. Entries
+    /// changed elsewhere are skipped and listed in the report.
     pub async fn undo_all<M: Mailbox>(
         &self,
         mailbox: &mut M,
@@ -203,7 +203,9 @@ impl Organizer<'_> {
             .into_iter()
             .filter(|r| match run {
                 Some(n) => r.run == Some(n),
-                None => true,
+                // The list also shows moves made elsewhere in the app; those are put back one
+                // at a time, never by the organizer's "Undo all".
+                None => r.run.is_some(),
             })
             .collect();
         let mut report = UndoReport::default();

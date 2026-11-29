@@ -4,12 +4,15 @@ use lazymail_store::{Store, UndoEntry};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
+use lazymail_imap::MoveUndo;
+
 use crate::ops::{
     DraftRef, GmailMoveUndo, GraphMoveUndo, MailOps, INBOX_LABEL, UNDO_GMAIL_MOVE, UNDO_GRAPH_MOVE,
+    UNDO_IMAP_MOVE,
 };
 
-/// Kinds of Undo entry this crate writes. IMAP moves are entered by `lazymail-imap` as
-/// "imap-move"; `revert` leaves those to the code that knows them.
+/// Kinds of Undo entry this crate writes, with the move kinds of `ops`. "imap-move", the plain
+/// moves of the rest of the app, is left to the code that makes them.
 pub const FLAGS: &str = "rule-flags";
 pub const LABEL: &str = "rule-label";
 pub const DRAFT: &str = "rule-draft";
@@ -94,6 +97,35 @@ pub async fn revert<O: MailOps>(
                 Some(m) if m.folder_id != e.to_folder => {
                     Reverted::Skipped("the message was moved since")
                 }
+                Some(m) => {
+                    ops.move_to(m.id, e.from_folder, now).await?;
+                    Reverted::Restored
+                }
+            }
+        }
+        UNDO_IMAP_MOVE => {
+            let e: MoveUndo = serde_json::from_slice(&entry.payload)?;
+            let (row, from_exists) = {
+                let s = store.lock().unwrap();
+                let mut row = s.message(e.message_id)?;
+                if row.is_none() {
+                    if let Some(rfc) = &e.rfc_message_id {
+                        if let Some(id) = s.find_in_folder(e.to_folder, rfc)? {
+                            row = s.message(id)?;
+                        }
+                    }
+                }
+                (row, s.folder(e.from_folder)?.is_some())
+            };
+            match row {
+                None => Reverted::Skipped("the message is gone"),
+                Some(m) if m.folder_id != e.to_folder => {
+                    Reverted::Skipped("the message was moved again since")
+                }
+                Some(m) if e.to_uid.is_some_and(|u| m.uid.is_some_and(|now| now != u)) => {
+                    Reverted::Skipped("the message changed on the server since")
+                }
+                Some(_) if !from_exists => Reverted::Skipped("the folder it came from is gone"),
                 Some(m) => {
                     ops.move_to(m.id, e.from_folder, now).await?;
                     Reverted::Restored
