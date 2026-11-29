@@ -14,3 +14,11 @@ path = "src/main.rs"
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 lazymail-core = { path = "..", features = ["dev-key"] }
+lazymail-ai = { path = "../ai", default-features = false, features = ["llama"] }
+tokio = { version = "1", features = ["rt"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Threading"] }
+
+[features]
+vulkan = ["lazymail-core/vulkan"]

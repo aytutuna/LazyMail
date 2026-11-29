@@ -1,4 +1,5 @@
 mod ai;
+mod engine_check;
 
 use std::io::Read;
 use std::path::PathBuf;
@@ -29,6 +30,13 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Load a GGUF file into the built-in engine and print where its backends came from
+    EngineCheck {
+        model: PathBuf,
+        /// Keep the model off the GPU
+        #[arg(long)]
+        cpu_only: bool,
+    },
     /// Add, list and remove accounts
     #[command(subcommand)]
     Account(AccountCmd),
@@ -351,7 +359,11 @@ fn main() -> ExitCode {
         eprintln!("no command given; try --help");
         return ExitCode::from(2);
     };
-    match run(cli.dir, &cli.device, command) {
+    let result = match command {
+        Command::EngineCheck { model, cpu_only } => engine_check::engine_check(model, cpu_only),
+        command => run(cli.dir, &cli.device, command),
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");
@@ -442,6 +454,7 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
         Command::Devices(c) => devices(&core, c),
         Command::Settings(c) => settings(&core, c),
         Command::Ai(c) => ai::ai(&core, c),
+        Command::EngineCheck { .. } => unreachable!("handled before the core opens"),
     }
 }
 
