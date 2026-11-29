@@ -1,7 +1,7 @@
 use lazymail_accounts::{Resource, StaticTokens};
 use lazymail_graph::Graph;
 use lazymail_rules::{
-    apply_graph, graph_filters, plan, Action, Conditions, Rule, RuleSet, RunOn, ServerKind,
+    apply_graph, graph_filters, plan_server, Action, Conditions, Rule, RuleSet, RunOn, ServerKind,
 };
 use lazymail_store::{Folder, SyncState};
 use serde_json::json;
@@ -94,7 +94,7 @@ fn chosen() -> Vec<String> {
 
 #[test]
 fn a_sieve_plan_takes_what_a_script_can_do_and_says_why_for_the_rest() {
-    let p = plan(ServerKind::Sieve, "acct", &set(), &chosen(), &[]);
+    let p = plan_server(ServerKind::Sieve, "acct", &set(), &chosen(), &[]);
     assert_eq!(p.rules, ["bills", "flag"]);
     let why = |id: &str| p.stays.iter().find(|(i, _)| i == id).unwrap().1.clone();
     assert!(why("pdfs").contains("attachment"));
@@ -121,7 +121,7 @@ fn a_sieve_plan_takes_what_a_script_can_do_and_says_why_for_the_rest() {
 fn a_rule_on_the_server_that_it_can_no_longer_take_goes_back_to_the_computer() {
     let mut set = set();
     set.mark_on_server(&["bills".to_string(), "tell".to_string()]);
-    let p = plan(ServerKind::Sieve, "acct", &set, &[], &[]);
+    let p = plan_server(ServerKind::Sieve, "acct", &set, &[], &[]);
     assert_eq!(p.rules, ["bills"]);
     assert_eq!(p.back_to_computer, ["tell"]);
     p.commit(&mut set);
@@ -132,7 +132,7 @@ fn a_rule_on_the_server_that_it_can_no_longer_take_goes_back_to_the_computer() {
     let mut set = RuleSet::default();
     set.save(rule("a", "A", from("x"), vec![Action::MarkRead]))
         .unwrap();
-    let p = plan(ServerKind::Sieve, "acct", &set, &[], &[]);
+    let p = plan_server(ServerKind::Sieve, "acct", &set, &[], &[]);
     assert!(p.rules.is_empty());
 }
 
@@ -142,7 +142,7 @@ fn a_graph_plan_maps_conditions_and_actions_to_outlook_rules() {
         folder(1, "Inbox", Some("inbox-id")),
         folder(2, "Receipts", Some("receipts-id")),
     ];
-    let p = plan(ServerKind::Graph, "acct", &set(), &chosen(), &folders);
+    let p = plan_server(ServerKind::Graph, "acct", &set(), &chosen(), &folders);
     assert_eq!(p.rules, ["bills", "pdfs"]);
     let why = |id: &str| p.stays.iter().find(|(i, _)| i == id).unwrap().1.clone();
     assert!(why("flag").contains("flag"));
@@ -168,7 +168,7 @@ fn a_graph_plan_maps_conditions_and_actions_to_outlook_rules() {
     );
 
     // A folder the account does not have keeps the rule on the computer.
-    let p = plan(
+    let p = plan_server(
         ServerKind::Graph,
         "acct",
         &set(),
@@ -232,7 +232,7 @@ async fn graph_rules_are_created_first_and_only_alazys_old_ones_are_removed() {
         .await;
 
     let folders = [folder(2, "Receipts", Some("receipts-id"))];
-    let p = plan(
+    let p = plan_server(
         ServerKind::Graph,
         "acct",
         &set(),

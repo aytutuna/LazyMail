@@ -177,3 +177,65 @@ impl Lease for Held {
         Ok(self.0)
     }
 }
+
+/// An engine that answers from a list and keeps what it was asked.
+pub struct Scripted {
+    pub class: lazymail_ai::EngineClass,
+    answers: Mutex<std::collections::VecDeque<lazymail_ai::Result<String>>>,
+    pub seen: Mutex<Vec<lazymail_ai::Request>>,
+}
+
+impl Scripted {
+    pub fn new(class: lazymail_ai::EngineClass, answers: Vec<lazymail_ai::Result<String>>) -> Self {
+        Scripted {
+            class,
+            answers: Mutex::new(answers.into()),
+            seen: Mutex::default(),
+        }
+    }
+
+    pub fn asked(&self) -> usize {
+        self.seen.lock().unwrap().len()
+    }
+
+    pub fn prompt(&self) -> String {
+        let seen = self.seen.lock().unwrap();
+        let r = seen.last().expect("the engine was asked");
+        let mut text = r.system.clone();
+        for m in &r.messages {
+            text.push('\n');
+            text.push_str(&m.text);
+        }
+        text
+    }
+}
+
+#[async_trait::async_trait]
+impl lazymail_ai::Engine for Scripted {
+    fn info(&self) -> lazymail_ai::EngineInfo {
+        lazymail_ai::EngineInfo {
+            class: self.class,
+            name: "scripted".into(),
+            model: "claude-haiku-5-5".into(),
+        }
+    }
+
+    async fn complete(
+        &self,
+        request: &lazymail_ai::Request,
+        _: Option<lazymail_ai::TextSink<'_>>,
+    ) -> lazymail_ai::Result<lazymail_ai::Answer> {
+        self.seen.lock().unwrap().push(request.clone());
+        let text = self
+            .answers
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("an answer is scripted")?;
+        Ok(lazymail_ai::Answer {
+            text,
+            usage: lazymail_ai::Usage::default(),
+            allowance: None,
+        })
+    }
+}

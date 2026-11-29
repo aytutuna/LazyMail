@@ -53,7 +53,7 @@ impl ServerPlan {
 /// Works out the server's side for `account`: its rules already on the server and the
 /// `chosen` ones. A rule goes only if it is for this account alone and the server can do
 /// everything it asks.
-pub fn plan(
+pub fn plan_server(
     kind: ServerKind,
     account: &str,
     set: &RuleSet,

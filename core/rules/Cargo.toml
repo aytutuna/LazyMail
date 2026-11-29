@@ -16,6 +16,7 @@ lazymail-imap = { path = "../imap" }
 lazymail-smtp = { path = "../smtp" }
 lazymail-store = { path = "../store" }
 lazymail-sync = { path = "../sync" }
+percent-encoding = "2"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-manual-roots-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
 serde = { version = "1", features = ["derive"] }

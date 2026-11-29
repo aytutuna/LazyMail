@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use lazymail_rules::{
-    apply_sieve, plan, sieve_filters, Action, Conditions, Error, ManageSieve, Rule, RuleSet,
+    apply_sieve, plan_server, sieve_filters, Action, Conditions, Error, ManageSieve, Rule, RuleSet,
     ServerKind, Transport, SCRIPT_NAME,
 };
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
@@ -287,7 +287,7 @@ async fn a_planned_rule_runs_on_the_server() {
     let mut set = RuleSet::default();
     set.save(shop_rule(&folder)).unwrap();
 
-    let p = plan(ServerKind::Sieve, "acct", &set, &["shop1".to_string()], &[]);
+    let p = plan_server(ServerKind::Sieve, "acct", &set, &["shop1".to_string()], &[]);
     assert_eq!(p.rules, ["shop1"]);
     assert!(p.stays.is_empty());
     let script = p.script.clone().unwrap();
@@ -339,7 +339,7 @@ async fn a_planned_rule_runs_on_the_server() {
 
     // Taking the rule off the server removes the script.
     set.mark_on_computer(&["shop1".to_string()]);
-    let none = plan(ServerKind::Sieve, "acct", &set, &[], &[]);
+    let none = plan_server(ServerKind::Sieve, "acct", &set, &[], &[]);
     assert!(none.rules.is_empty());
     apply_sieve(&none, &mut c).await.unwrap();
     assert!(c.list().await.unwrap().is_empty());
@@ -359,7 +359,7 @@ async fn a_script_that_is_not_alazys_is_never_replaced() {
 
     let mut set = RuleSet::default();
     set.save(shop_rule("Receipts")).unwrap();
-    let p = plan(ServerKind::Sieve, "acct", &set, &["shop1".to_string()], &[]);
+    let p = plan_server(ServerKind::Sieve, "acct", &set, &["shop1".to_string()], &[]);
     let err = apply_sieve(&p, &mut c).await.unwrap_err();
     assert!(
         matches!(err, Error::OtherScriptActive(ref n) if n == "mine"),
