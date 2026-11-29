@@ -5,7 +5,7 @@ use std::sync::atomic::Ordering;
 use common::*;
 use lazymail_ai::Error as AiError;
 use lazymail_organize::{
-    Config, Error, LabelKind, Organizer, Phase, UndoOutcome, UndoStage, UNSURE,
+    Config, Error, LabelKind, Organizer, Phase, UndoOutcome, UndoStage, Why, UNSURE,
 };
 use lazymail_store::{Flags, Scope};
 
@@ -842,4 +842,16 @@ fn the_inbox_scope_is_its_folder_or_the_inbox_label() {
         lazymail_organize::inbox_scope(&store, true).unwrap(),
         Scope::Label("\\Inbox".into())
     );
+}
+
+#[test]
+fn the_protected_list_shows_who_and_why() {
+    let s = shop();
+    let o = organizer(&s);
+    let list = o.protected_senders(&scope(&s)).unwrap();
+    let got: Vec<(&str, Why)> = list.iter().map(|p| (p.addr.as_str(), p.why)).collect();
+    assert!(got.contains(&("alerts@chase.com", Why::Bank)));
+    assert!(got.contains(&("pal@friends.example", Why::WrittenTo)));
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].count, 2);
 }

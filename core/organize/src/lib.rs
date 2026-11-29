@@ -27,12 +27,13 @@ use lazymail_store::Store;
 pub use config::{Config, DEFAULT_FOLDERS, UNSURE};
 pub use error::{Error, Result};
 pub use labels::{LabelReport, LocalLabel, Sample};
+pub use lazymail_store::{BatchCounts, Scope};
 pub use look::LookReport;
 pub use mailbox::{
     find_folder, keyword_of, GraphMailbox, ImapMailbox, LabelKind, Mailbox, MailboxError,
 };
 pub use moves::MoveReport;
-pub use plan::{inbox_scope, FolderPlan, Plan, PlanItem, UnsureSender};
+pub use plan::{inbox_scope, FolderPlan, Plan, PlanItem, ProtectedSender, UnsureSender};
 pub use propose::Proposal;
 pub use protect::{addresses, school_domains_of, Protected, Why};
 pub use undo::{Change, UndoBatch, UndoOutcome, UndoReport, UndoRow, UndoStage};

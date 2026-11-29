@@ -5,6 +5,7 @@ use lazymail_store::{Scope, SenderDecision};
 use crate::config::UNSURE;
 use crate::error::Result;
 use crate::mailbox::find_folder;
+use crate::protect::Why;
 use crate::Organizer;
 
 /// One message the plan would label and, except for Unsure, move.
@@ -42,6 +43,15 @@ pub struct Plan {
     /// Messages whose sender has no decision yet, or a mixed sender's emails not yet read.
     pub undecided: u32,
     pub items: Vec<PlanItem>,
+}
+
+/// A sender whose mail never moves, for the protected list in Organize.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProtectedSender {
+    pub addr: String,
+    pub name: String,
+    pub count: u32,
+    pub why: Why,
 }
 
 /// A sender left in Unsure, for the one-tap list.
@@ -132,6 +142,24 @@ impl Organizer<'_> {
             });
         }
         Ok(plan)
+    }
+
+    /// The senders in the scope whose mail never moves, with the reason, the largest first.
+    pub fn protected_senders(&self, scope: &Scope) -> Result<Vec<ProtectedSender>> {
+        Ok(self
+            .st()
+            .sender_groups(scope)?
+            .into_iter()
+            .filter_map(|g| {
+                let why = self.protected.covers(&g.addr)?;
+                Some(ProtectedSender {
+                    addr: g.addr,
+                    name: g.name,
+                    count: g.count,
+                    why,
+                })
+            })
+            .collect())
     }
 
     /// The senders whose mail the model could not place, the largest first.
