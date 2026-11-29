@@ -58,6 +58,17 @@ impl Store {
         )?)
     }
 
+    /// The oldest date among the scope's messages that arrived after `arrival`, None for none.
+    pub fn oldest_date_after(&self, scope: &Scope, arrival: i64) -> Result<Option<i64>> {
+        let (clause, mut args) = scope.clause();
+        args.push(Value::Integer(arrival));
+        Ok(self.conn.query_row(
+            &format!("SELECT min(m.date) FROM messages m WHERE {clause} AND m.arrival > ?"),
+            params_from_iter(args),
+            |r| r.get(0),
+        )?)
+    }
+
     /// The messages in the scope dated exactly `date`.
     pub fn ids_dated(&self, scope: &Scope, date: i64) -> Result<Vec<i64>> {
         let (clause, mut args) = scope.clause();

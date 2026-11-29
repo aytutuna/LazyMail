@@ -124,7 +124,7 @@ pub async fn run_new_mail<O: MailOps, L: Lease + Journal>(
                 // later in that second by its date, so the first is named.
                 for id in s.ids_dated(&scope, floor)? {
                     if let Some(m) = s.message(id)? {
-                        started.add(&m);
+                        started.add(&m, floor);
                     }
                 }
                 done = Some(started);
@@ -152,7 +152,14 @@ pub async fn run_new_mail<O: MailOps, L: Lease + Journal>(
         .iter()
         .filter(|r| r.enabled && r.on == RunOn::Computer && r.applies_to(cx.address))
         .collect();
+    let mut ceiling = i64::MAX;
     for (n, (id, arrival)) in ids.into_iter().take(BATCH).enumerate() {
+        if n % LEASE_CHECK_EVERY == 0 {
+            let s = store.lock().unwrap();
+            let scope = s.inbox_scope(cx.gmail)?;
+            let from = s.rules_watermark()?.unwrap_or(0);
+            ceiling = s.oldest_date_after(&scope, from)?.unwrap_or(i64::MAX);
+        }
         if n > 0 && n % LEASE_CHECK_EVERY == 0 {
             write_done(lease, &key, &mut done).await?;
             if !lease.held().await? {
@@ -190,7 +197,7 @@ pub async fn run_new_mail<O: MailOps, L: Lease + Journal>(
             }
         }
         store.lock().unwrap().set_rules_watermark(arrival)?;
-        done.add(&m);
+        done.add(&m, ceiling);
         report.processed += 1;
     }
     write_done(lease, &key, &mut done).await?;

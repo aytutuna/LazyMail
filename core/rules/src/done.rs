@@ -62,16 +62,26 @@ impl Done {
         m.date < self.floor || self.seen.contains(&key(m))
     }
 
-    pub(crate) fn add(&mut self, m: &Message) {
+    /// Notes a message as run. Entries past the size limit fall into the floor, but only those
+    /// dated before `ceiling`, the date of the oldest mail still to run: the floor must not rise
+    /// over mail that has not been through the rules, and a sync stores the newest mail first.
+    pub(crate) fn add(&mut self, m: &Message, ceiling: i64) {
         if self.seen.insert(key(m)) {
             self.ids.push((key(m), m.date));
         }
-        if self.ids.len() > KEEP {
-            let drop = self.ids.len() - KEEP;
-            for (k, date) in self.ids.drain(..drop) {
-                self.seen.remove(&k);
-                self.floor = self.floor.max(date + 1);
+        let mut excess = self.ids.len().saturating_sub(KEEP);
+        if excess > 0 {
+            let mut kept = Vec::with_capacity(KEEP + excess);
+            for (k, date) in self.ids.drain(..) {
+                if excess > 0 && date < ceiling {
+                    excess -= 1;
+                    self.seen.remove(&k);
+                    self.floor = self.floor.max(date + 1);
+                } else {
+                    kept.push((k, date));
+                }
             }
+            self.ids = kept;
         }
         self.dirty = true;
     }

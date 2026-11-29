@@ -249,6 +249,27 @@ impl Journal for Settings {
 }
 
 #[tokio::test]
+async fn mail_a_sync_stored_newest_first_is_all_run_even_past_the_size_of_the_record() {
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new("r", from("shop@"), vec![Action::Flag])]);
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    let mut settings = Settings::default();
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut settings)
+        .await
+        .unwrap();
+    let ids: Vec<i64> = (1..=450)
+        .rev()
+        .map(|i| mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW + i))
+        .collect();
+    let run = run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut settings)
+        .await
+        .unwrap();
+    assert_eq!(run.processed, 450);
+    assert!(ids.iter().all(|&id| mb.message(id).flags.flagged));
+}
+
+#[tokio::test]
 async fn the_synced_record_of_what_ran_stays_small_and_is_not_written_for_nothing() {
     let mb = Mailbox::new();
     let set = rules(vec![Rule::new("r", from("shop@"), vec![Action::MarkRead])]);
