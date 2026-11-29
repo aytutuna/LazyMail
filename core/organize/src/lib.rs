@@ -15,6 +15,8 @@ mod plan;
 mod prompt;
 mod propose;
 mod protect;
+#[cfg(feature = "testset")]
+pub mod score;
 mod undo;
 
 use std::sync::{Mutex, MutexGuard};

@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# The 500 labelled emails and the scorer that runs an engine against them.
+testset = ["lazymail-store/test-wrapper"]
 
 [dependencies]
 async-trait = "0.1"
@@ -19,8 +22,13 @@ serde_json = "1"
 thiserror = "2"
 
 [dev-dependencies]
+lazymail-organize = { path = ".", features = ["testset"] }
 lazymail-store = { path = "../store", features = ["test-wrapper"] }
 lazymail-testserver = { path = "../testserver" }
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 wiremock = "0.6"
+
+[[example]]
+name = "score"
+required-features = ["testset"]
