@@ -29,6 +29,9 @@ function start(root: HTMLElement): void {
   let pasteAsText = false;
   let dirty = false;
   let saved: Range | null = null;
+  // Where the last paste or drop was made, for the cleaned HTML that comes back.
+  let landing: Range | null = null;
+  let draggingInside = false;
 
   const toolbar = document.createElement("div");
   toolbar.className = "toolbar";
@@ -105,12 +108,27 @@ function start(root: HTMLElement): void {
     const text = data.getData("text/plain");
     if (text) document.execCommand("insertText", false, text);
   };
+  const markLanding = () => {
+    const sel = document.getSelection();
+    landing = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null;
+  };
   body.addEventListener("paste", (e) => {
     e.preventDefault();
+    markLanding();
     take(e.clipboardData);
   });
+  body.addEventListener("dragstart", () => (draggingInside = true));
+  body.addEventListener("dragend", () => (draggingInside = false));
   body.addEventListener("drop", (e) => {
+    if (draggingInside) return;
     e.preventDefault();
+    const at = document.caretRangeFromPoint(e.clientX, e.clientY);
+    const sel = document.getSelection();
+    if (at && sel && body.contains(at.startContainer)) {
+      sel.removeAllRanges();
+      sel.addRange(at);
+    }
+    markLanding();
     take(e.dataTransfer);
   });
 
@@ -163,6 +181,12 @@ function start(root: HTMLElement): void {
         break;
       case "insert-html":
         body.focus();
+        if (landing) {
+          const sel = document.getSelection();
+          sel?.removeAllRanges();
+          sel?.addRange(landing);
+          landing = null;
+        }
         if (format === "plain") document.execCommand("insertText", false, htmlToText(msg.html));
         else document.execCommand("insertHTML", false, stripActive(msg.html));
         break;
