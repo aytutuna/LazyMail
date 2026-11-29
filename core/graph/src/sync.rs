@@ -22,10 +22,8 @@ const ROLES: [(&str, &str); 6] = [
     ("archive", "archive"),
 ];
 
-/// Folders that hold no mail of the person's: the names Outlook gives its own in English, and the
-/// settings folder.
-const SYSTEM_FOLDERS: [&str; 7] = [
-    "Alazy",
+/// Folders that hold no mail of the person's: the names Outlook gives its own in English.
+const SYSTEM_FOLDERS: [&str; 6] = [
     "Outbox",
     "Sync Issues",
     "Conversation History",
@@ -367,6 +365,10 @@ impl<T: TokenSource> Graph<T> {
             // One message at a time, so a page of large mail is never held in memory and an
             // interrupted run keeps what it fetched.
             for item in &page.value {
+                // Settings messages are not mail, wherever they are found.
+                if crate::blobs::is_settings_id(&item.internet_message_id) {
+                    continue;
+                }
                 if full && item.removed.is_none() {
                     seen.insert(item.id.clone());
                 }

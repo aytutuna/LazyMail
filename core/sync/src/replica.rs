@@ -74,6 +74,9 @@ pub struct Pulled {
     /// member of the old key. Writing stops until the person has checked the
     /// devices and recovered or started again.
     pub conflict: bool,
+    /// Changes made while the folder was out of reach could not be written yet; they stay
+    /// queued for the next pull.
+    pub publish_failed: bool,
 }
 
 /// Shown before a device starts a new key because it has neither another
@@ -135,6 +138,15 @@ struct Saved {
     prev: Option<Vec<u8>>,
     adopted: Option<Vec<u8>>,
     own_rotation: Option<(String, Rotation)>,
+    /// A rival rotation was seen and is not settled yet.
+    #[serde(default)]
+    conflict: bool,
+}
+
+/// Whether a saved state holds a rival rotation that is not settled yet, for a device that has
+/// not built its replica since it started.
+pub fn saved_in_conflict(saved: &[u8]) -> bool {
+    serde_json::from_slice::<Saved>(saved).is_ok_and(|s| s.conflict)
 }
 
 impl<F: Folder> Replica<F> {
@@ -207,6 +219,7 @@ impl<F: Folder> Replica<F> {
             prev: self.prev.as_ref().map(|k| k.to_secret().to_vec()),
             adopted: self.adopted.map(|s| s.to_vec()),
             own_rotation: self.own_rotation.clone(),
+            conflict: self.conflict,
         };
         serde_json::to_vec(&saved).expect("plain data serializes")
     }
@@ -239,6 +252,12 @@ impl<F: Folder> Replica<F> {
         self.prev = prev;
         self.adopted = adopted;
         self.own_rotation = s.own_rotation;
+        self.conflict = s.conflict;
+    }
+
+    /// Whether writing is stopped because of a rival rotation.
+    pub fn in_conflict(&self) -> bool {
+        self.conflict
     }
 
     pub fn key(&self) -> Option<&SettingsKey> {
@@ -593,12 +612,13 @@ impl<F: Folder> Replica<F> {
                 .any(|m| matches!(m, Meta::Foreign { epoch, .. } if *epoch > k.epoch));
         }
         self.reveal_to_offers().await?;
-        self.publish_pending().await?;
+        let publish_failed = self.publish_pending().await.is_err();
         Ok(Pulled {
             changed,
             needs_rejoin: self.rejoin,
             key_replaced,
             conflict: self.conflict,
+            publish_failed,
         })
     }
 
@@ -896,13 +916,20 @@ impl<F: Folder> Replica<F> {
 
     /// Replaces the recovery code, for when the printed one is lost. The key changes too:
     /// the old code's message may have been copied, and it opens only the old key.
-    pub async fn reissue_recovery(&mut self) -> Result<RecoveryCode> {
+    ///
+    /// `keep` is the list of devices the person saw and agreed should keep access, as for
+    /// `remove_device`; if the folder holds a different set nothing is changed.
+    pub async fn reissue_recovery(&mut self, keep: &[DeviceId]) -> Result<RecoveryCode> {
         self.writable()?;
         self.pull().await?;
         let old = self.writable()?;
         self.own_record().await?;
-        let keep: Vec<DeviceRecord> = self.devices.values().cloned().collect();
-        self.rotate(old, keep).await
+        let have: BTreeSet<DeviceId> = self.devices.keys().copied().collect();
+        if have != keep.iter().copied().collect() {
+            return Err(Error::DevicesChanged);
+        }
+        let records: Vec<DeviceRecord> = self.devices.values().cloned().collect();
+        self.rotate(old, records).await
     }
 
     /// Gets the key from the printed code. Needs no other device.
@@ -952,6 +979,14 @@ impl<F: Folder> Replica<F> {
                 }
             }
         }
+        // What the current key holds is lost as well.
+        devices.extend(self.devices.keys().copied());
+        devices.extend(self.senders.iter().copied());
+        changes += self
+            .seen
+            .values()
+            .filter(|m| matches!(m, Meta::Change))
+            .count();
         devices.remove(&self.me.id());
         Ok(NewKeyWarning {
             devices: devices.into_iter().collect(),

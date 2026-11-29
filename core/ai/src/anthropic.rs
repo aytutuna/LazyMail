@@ -121,6 +121,11 @@ impl Engine for Anthropic {
                 .filter(|b| b.get("type").and_then(Value::as_str) == Some("text"))
                 .filter_map(|b| b.get("text").and_then(Value::as_str))
                 .collect();
+            // Thinking can use the whole limit and leave nothing to read.
+            if text.is_empty() && v.get("stop_reason").and_then(Value::as_str) == Some("max_tokens")
+            {
+                return Err(Error::CutOff);
+            }
             http::emit(&mut sink, &text);
             return Ok(Answer {
                 text,
@@ -132,6 +137,7 @@ impl Engine for Anthropic {
         let mut text = String::new();
         let mut usage = Usage::default();
         let mut failure = None;
+        let mut hit_limit = false;
         http::read_sse(response, |data| {
             let v: Value = serde_json::from_str(data)
                 .map_err(|e| Error::BadResponse(format!("stream event: {e}")))?;
@@ -149,6 +155,8 @@ impl Engine for Anthropic {
                 }
                 Some("message_delta") => {
                     usage.output_tokens = usage_of(v.get("usage")).output_tokens;
+                    hit_limit = v.pointer("/delta/stop_reason").and_then(Value::as_str)
+                        == Some("max_tokens");
                     if let Some(e) = v
                         .pointer("/delta/stop_reason")
                         .and_then(Value::as_str)
@@ -171,6 +179,7 @@ impl Engine for Anthropic {
         .await?;
         match failure {
             Some(e) => Err(e),
+            None if hit_limit && text.is_empty() => Err(Error::CutOff),
             None => Ok(Answer {
                 text,
                 usage,

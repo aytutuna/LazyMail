@@ -1000,3 +1000,66 @@ async fn a_message_deleted_before_its_body_is_fetched_is_skipped() {
     assert_eq!(sum.added, 2);
     assert!(e.store.find_by_graph_id(M2).unwrap().is_none());
 }
+
+#[tokio::test]
+async fn the_alazy_folder_is_synced_without_the_settings_messages() {
+    let e = env().await;
+    e.mailbox().await;
+    let base = e.server.uri();
+    e.json(
+        "/me/mailFolders/inbox-id/messages/delta",
+        &[("$select", SELECT)],
+        format!(
+            r#"{{"value":[
+                {{"id":"{M1}","internetMessageId":"<a1@example.com>","subject":"mine","isRead":true}},
+                {{"id":"S1","internetMessageId":"<s1@alazy.invalid>","subject":"settings","isRead":true}}
+            ],"@odata.deltaLink":"{base}/me/mailFolders/inbox-id/messages/delta?$deltatoken=d"}}"#
+        ),
+    )
+    .await;
+    e.mime(M1, "message_1.eml").await;
+    Mock::given(method("GET"))
+        .and(path("/me/messages/S1/$value"))
+        .respond_with(ResponseTemplate::new(200))
+        .expect(0)
+        .mount(&e.server)
+        .await;
+    let sum = e.graph.sync(&e.store).await.unwrap().summary;
+    assert_eq!(sum.added, 1);
+    assert!(e.store.find_by_graph_id("S1").unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_folder_called_alazy_is_a_mail_folder() {
+    let e = env().await;
+    Mock::given(method("GET"))
+        .and(path_regex(r"^/me/mailFolders/[a-z]+$"))
+        .respond_with(ResponseTemplate::new(404).set_body_raw(
+            r#"{"error":{"code":"ErrorFolderNotFound","message":"missing"}}"#,
+            "application/json",
+        ))
+        .with_priority(10)
+        .mount(&e.server)
+        .await;
+    let base = e.server.uri();
+    e.json(
+        "/me/mailFolders/delta",
+        &[],
+        format!(
+            r#"{{"value":[
+                {{"id":"inbox-id","displayName":"Inbox","parentFolderId":"root-id"}},
+                {{"id":"alazy-id","displayName":"Alazy","parentFolderId":"root-id"}}
+            ],"@odata.deltaLink":"{base}/me/mailFolders/delta?$deltatoken=t"}}"#
+        ),
+    )
+    .await;
+    e.graph.sync_folders(&e.store).await.unwrap();
+    let names: Vec<_> = e
+        .store
+        .folders()
+        .unwrap()
+        .into_iter()
+        .map(|f| f.name)
+        .collect();
+    assert!(names.iter().any(|n| n == "Alazy"));
+}

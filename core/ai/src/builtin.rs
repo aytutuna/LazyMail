@@ -5,7 +5,7 @@
 use std::num::NonZeroU32;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use async_trait::async_trait;
 use llama_cpp_2::context::params::LlamaContextParams;
@@ -49,6 +49,9 @@ struct Loaded {
     /// Most tokens of prompt and answer together.
     context: u32,
     on_gpu: bool,
+    /// One request at a time: the memory plan sized a single context, and each request makes its
+    /// own.
+    busy: Mutex<()>,
 }
 
 /// A model loaded into memory. Cloning shares the model.
@@ -90,8 +93,7 @@ impl Builtin {
         let plan = plan_load(&hardware, bytes, kv, wanted_context.min(trained))
             .map_err(|_| Error::NotEnoughMemory)?;
 
-        let params =
-            LlamaModelParams::default().with_n_gpu_layers(if plan.on_gpu { 999 } else { 0 });
+        let params = model_params(plan.on_gpu)?;
         let model = LlamaModel::load_from_file(backend, path, &params)
             .map_err(|e| Error::ModelLoad(e.to_string()))?;
         let template = model.chat_template(None).ok();
@@ -110,6 +112,7 @@ impl Builtin {
                 skips_thinking,
                 context: plan.context,
                 on_gpu: plan.on_gpu,
+                busy: Mutex::new(()),
             }),
             label: label.to_string(),
         })
@@ -122,6 +125,32 @@ impl Builtin {
     pub fn runs_on_gpu(&self) -> bool {
         self.loaded.on_gpu
     }
+}
+
+/// A model that is not planned for the GPU gets no GPU device at all, so a Vulkan or Metal build
+/// cannot touch the card either.
+fn model_params(on_gpu: bool) -> Result<LlamaModelParams> {
+    let params = LlamaModelParams::default();
+    if on_gpu {
+        return Ok(params.with_n_gpu_layers(999));
+    }
+    params
+        .with_n_gpu_layers(0)
+        .with_devices(&[])
+        .map_err(|e| Error::ModelLoad(e.to_string()))
+}
+
+/// Without the GPU plan, llama.cpp would still send large prompt batches and the cache to the
+/// GPU by default.
+fn context_params(on_gpu: bool, n_ctx: u32, n_batch: u32, threads: i32) -> LlamaContextParams {
+    LlamaContextParams::default()
+        .with_n_ctx(NonZeroU32::new(n_ctx))
+        .with_n_batch(n_batch)
+        .with_n_ubatch(n_batch)
+        .with_n_threads(threads)
+        .with_n_threads_batch(threads)
+        .with_op_offload(on_gpu)
+        .with_offload_kqv(on_gpu)
 }
 
 /// The cache size per token and the longest context the model was trained for, from the file's
@@ -164,7 +193,7 @@ fn prompt_text(loaded: &Loaded, request: &Request) -> Result<String> {
         }
         if let Ok(mut text) = loaded.model.apply_chat_template(template, &chat, true) {
             if loaded.skips_thinking {
-                text.push_str("<think>\n\n</think>\n\n");
+                skip_thinking(&mut text);
             }
             return Ok(text);
         }
@@ -176,6 +205,18 @@ fn prompt_text(loaded: &Loaded, request: &Request) -> Result<String> {
         text.push('\n');
     }
     Ok(text)
+}
+
+/// Closes the thinking block, which some templates have already opened.
+fn skip_thinking(prompt: &mut String) {
+    if prompt.trim_end().ends_with("<think>") {
+        if !prompt.ends_with('\n') {
+            prompt.push('\n');
+        }
+        prompt.push_str("\n</think>\n\n");
+    } else {
+        prompt.push_str("<think>\n\n</think>\n\n");
+    }
 }
 
 fn sampler(loaded: &Loaded, request: &Request) -> Result<LlamaSampler> {
@@ -200,6 +241,10 @@ fn generate(
     stop: &AtomicBool,
 ) -> Result<Answer> {
     let backend = backend()?;
+    let _turn = loaded.busy.lock().unwrap_or_else(|e| e.into_inner());
+    if stop.load(Ordering::Relaxed) {
+        return Err(Error::Cancelled);
+    }
     let model = &loaded.model;
     let vocab = model.vocab();
     let prompt = prompt_text(loaded, request)?;
@@ -217,12 +262,7 @@ fn generate(
         .min(loaded.context.max(256));
     let n_batch = n_ctx.min(2048);
     let threads = std::thread::available_parallelism().map_or(4, |n| n.get().min(8)) as i32;
-    let params = LlamaContextParams::default()
-        .with_n_ctx(NonZeroU32::new(n_ctx))
-        .with_n_batch(n_batch)
-        .with_n_ubatch(n_batch)
-        .with_n_threads(threads)
-        .with_n_threads_batch(threads);
+    let params = context_params(loaded.on_gpu, n_ctx, n_batch, threads);
     let mut ctx = model
         .new_context(backend, params)
         .map_err(|e| Error::ModelLoad(e.to_string()))?;
@@ -232,6 +272,9 @@ fn generate(
     let mut batch = LlamaBatch::new(n_batch as usize, 1);
     let mut position = 0i32;
     for chunk in tokens.chunks(n_batch as usize) {
+        if stop.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
         batch.clear();
         for (i, token) in chunk.iter().enumerate() {
             let last = position as usize + i + 1 == tokens.len();
@@ -338,3 +381,33 @@ impl Engine for Builtin {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod plan_tests {
+    use super::*;
+
+    #[test]
+    fn a_cpu_plan_keeps_every_offload_off() {
+        let p = context_params(false, 1024, 512, 4);
+        assert!(!p.op_offload() && !p.offload_kqv());
+        let p = context_params(true, 1024, 512, 4);
+        assert!(p.op_offload() && p.offload_kqv());
+    }
+
+    #[test]
+    fn a_cpu_plan_gives_the_model_no_gpu() {
+        let p = model_params(false).unwrap();
+        assert_eq!(p.n_gpu_layers(), 0);
+        assert!(p.devices().is_empty());
+    }
+
+    #[test]
+    fn a_template_that_opened_the_thinking_block_is_only_closed() {
+        let mut a = "<|assistant|><think>\n".to_string();
+        skip_thinking(&mut a);
+        assert_eq!(a, "<|assistant|><think>\n\n</think>\n\n");
+        let mut b = "<|assistant|>".to_string();
+        skip_thinking(&mut b);
+        assert_eq!(b, "<|assistant|><think>\n\n</think>\n\n");
+    }
+}

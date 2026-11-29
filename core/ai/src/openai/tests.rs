@@ -268,7 +268,7 @@ async fn a_cloud_engine_never_puts_a_local_only_item_on_the_wire() {
         cloud_local_items: false,
     };
     let prices = PriceTable::builtin();
-    let prepared = crate::run::prepare(&cloud.info(), &task, &policy, &prices).unwrap();
+    let prepared = crate::run::prepare(&cloud, &task, &policy, &prices).unwrap();
     crate::run::execute(&cloud, &prepared, &prices, &MemoryLog::default(), None)
         .await
         .unwrap();

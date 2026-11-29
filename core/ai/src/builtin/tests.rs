@@ -149,8 +149,8 @@ async fn a_task_runs_through_the_boundary_validation_and_log() {
     };
     let prices = PriceTable::builtin();
     // A local engine reads everything, decrypted mail included.
-    let prepared = prepare(&engine.info(), &task, &Policy::default(), &prices).unwrap();
-    assert_eq!(prepared.items_sent, 2);
+    let prepared = prepare(&engine, &task, &Policy::default(), &prices).unwrap();
+    assert_eq!(prepared.items_sent(), 2);
     let log = MemoryLog::default();
     let result = execute(&engine, &prepared, &prices, &log, None)
         .await

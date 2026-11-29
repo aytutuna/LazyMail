@@ -2,7 +2,7 @@ use std::sync::atomic::Ordering;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use lazymail_accounts::MailAccess;
-use lazymail_sync::{DeviceId, Replica, MAIN_DEVICE};
+use lazymail_sync::{DeviceId, Folder, Replica, MAIN_DEVICE};
 use tokio::sync::MutexGuard;
 
 use crate::error::{invalid, CoreError, Result};
@@ -61,6 +61,7 @@ impl Shared {
                     if let Some(saved) = saved {
                         r.restore(&saved);
                     }
+                    self.key_conflict.store(r.in_conflict(), Ordering::Relaxed);
                     r
                 }
                 None => Replica::new(folder, identity, self.clock.clone()),
@@ -141,6 +142,7 @@ impl Shared {
             needs_rejoin: p.needs_rejoin,
             key_replaced: p.key_replaced,
             conflict: p.conflict,
+            publish_failed: p.publish_failed,
         })
     }
 
@@ -257,8 +259,12 @@ impl Shared {
         self.key_conflict.store(false, Ordering::Relaxed);
     }
 
-    pub(crate) async fn reissue_recovery(&self) -> Result<String> {
-        self.with_replica(async |r| Ok(r.reissue_recovery().await?.to_string()))
+    pub(crate) async fn reissue_recovery(&self, keep: &[String]) -> Result<String> {
+        let keep = keep
+            .iter()
+            .map(|k| device_id(k))
+            .collect::<Result<Vec<_>>>()?;
+        self.with_replica(async |r| Ok(r.reissue_recovery(&keep).await?.to_string()))
             .await
     }
 
@@ -310,9 +316,20 @@ impl Shared {
             .await
     }
 
+    /// A new key wipes the folder, so only a device with no working key may start one.
+    fn check_key_is_lost(&self) -> Result<()> {
+        match self.settings_state() {
+            SettingsState::NoKey | SettingsState::NeedsRejoin | SettingsState::KeyConflict => {
+                Ok(())
+            }
+            _ => Err(invalid("this device still has a working key")),
+        }
+    }
+
     /// What starting a new key would cost, for a device that has neither another device nor
     /// the recovery code.
     pub(crate) async fn new_key_warning(&self) -> Result<NewKeyWarning> {
+        self.check_key_is_lost()?;
         let w = self
             .with_replica(async |r| r.lost_key_warning().await)
             .await?;
@@ -326,6 +343,7 @@ impl Shared {
 
     /// Starts a new key after the warning was shown, and returns its recovery code.
     pub(crate) async fn start_new_key(&self) -> Result<String> {
+        self.check_key_is_lost()?;
         let warning = self
             .new_key
             .lock()
@@ -359,22 +377,71 @@ impl Shared {
         to: &str,
         entries: Vec<SettingEntry>,
     ) -> SettingsSetup {
-        let switched = self.set_sync_account(Some(to.to_string()));
-        if let Err(e) = switched {
-            return SettingsSetup::Failed {
-                detail: e.to_string(),
-            };
-        }
-        *self.replica.lock().await = None;
-        let setup = self.setup_settings().await;
-        if matches!(setup, SettingsSetup::Created { .. }) {
-            for e in entries {
-                // The key exists now, so a setting that cannot be written is not worth
-                // hiding the recovery code for.
-                let _ = self.set_setting(&e.key, Some(&e.value)).await;
+        // With no sync account left the old key is gone with it. Otherwise it stays until the
+        // new folder has a key of its own.
+        let old_gone = self.sync_account_id().is_none();
+        let setup = match self.create_in(to).await {
+            Ok((replica, code)) => {
+                // The lease goes with the slot held, so the settings loop cannot take it again
+                // in the old folder before the switch.
+                let mut slot = self.replica.lock().await;
+                if !old_gone {
+                    if let Some(old) = slot.as_mut() {
+                        let _ = old.drop_lease().await;
+                    }
+                    self.lease_dropped();
+                }
+                if let Err(e) = self.switch_sync_account(to, &replica) {
+                    self.discard_first_key(to).await;
+                    return SettingsSetup::Failed {
+                        detail: e.to_string(),
+                    };
+                }
+                *slot = Some(replica);
+                SettingsSetup::Created {
+                    recovery_code: code.to_string(),
+                }
             }
+            Err(lazymail_sync::Error::FolderInUse) => SettingsSetup::MustJoin,
+            Err(e) => SettingsSetup::Failed {
+                detail: CoreError::from(e).to_string(),
+            },
+        };
+        match &setup {
+            SettingsSetup::Created { .. } => {
+                for e in entries {
+                    // The key exists now, so a setting that cannot be written is not worth
+                    // hiding the recovery code for.
+                    let _ = self.set_setting(&e.key, Some(&e.value)).await;
+                }
+            }
+            _ if old_gone => {
+                if let Err(e) = self.set_sync_account(Some(to.to_string())) {
+                    return SettingsSetup::Failed {
+                        detail: e.to_string(),
+                    };
+                }
+                *self.replica.lock().await = None;
+            }
+            _ => {}
         }
         setup
+    }
+
+    /// A first key in the settings folder of account `id`, made without touching what this
+    /// device keeps.
+    async fn create_in(
+        &self,
+        id: &str,
+    ) -> lazymail_sync::Result<(Replica<AccountFolder>, lazymail_sync::RecoveryCode)> {
+        let acc = self
+            .account(id)
+            .map_err(|e| lazymail_sync::Error::Folder(e.to_string()))?;
+        let folder = self
+            .folder_for(&acc)
+            .map_err(|e| lazymail_sync::Error::Folder(e.to_string()))?;
+        let identity = self.device.lock().unwrap().identity();
+        Replica::create(folder, identity, self.clock.clone()).await
     }
 
     /// Ends a device. `keep` is the list of device ids the person saw and agreed should stay.
@@ -426,10 +493,26 @@ impl Shared {
 
     pub(crate) async fn drop_lease(&self) -> Result<()> {
         self.with_replica(async |r| r.drop_lease().await).await?;
+        self.lease_dropped();
+        Ok(())
+    }
+
+    fn lease_dropped(&self) {
         if self.lease_held.swap(false, Ordering::Relaxed) {
             self.events.emit(CoreEvent::LeaseChanged { held: false });
         }
-        Ok(())
+    }
+
+    /// Takes back what `create_in` wrote when the switch to that account did not happen, so the
+    /// folder is not left holding a key that no device has.
+    async fn discard_first_key(&self, id: &str) {
+        let Ok(acc) = self.account(id) else { return };
+        let Ok(folder) = self.folder_for(&acc) else {
+            return;
+        };
+        for blob in folder.list().await.unwrap_or_default() {
+            let _ = folder.delete(&blob).await;
+        }
     }
 
     pub(crate) async fn lease_holder(&self) -> Result<Option<String>> {

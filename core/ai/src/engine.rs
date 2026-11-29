@@ -23,7 +23,7 @@ impl EngineClass {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineInfo {
     pub class: EngineClass,
     pub name: String,

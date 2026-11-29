@@ -202,3 +202,21 @@ async fn a_refusal_in_a_stream_is_an_error() {
         .unwrap_err();
     assert_eq!(err, Error::Refused("bio".into()));
 }
+
+#[tokio::test]
+async fn an_answer_with_no_text_at_the_limit_is_cut_off() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "content": [{"type": "thinking", "thinking": "hm", "signature": "s"}],
+            "stop_reason": "max_tokens",
+            "usage": {"input_tokens": 1, "output_tokens": 300}
+        })))
+        .mount(&server)
+        .await;
+    let err = engine(&server, "claude-sonnet-5-5")
+        .complete(&request(None), None)
+        .await
+        .unwrap_err();
+    assert_eq!(err, Error::CutOff);
+}

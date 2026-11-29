@@ -92,12 +92,11 @@ pub struct Downloaded {
 }
 
 fn client() -> reqwest::Client {
-    reqwest::Client::builder()
-        .use_preconfigured_tls(lazymail_accounts::tls_config())
-        .connect_timeout(Duration::from_secs(15))
-        .read_timeout(Duration::from_secs(60))
+    base_client()
         .redirect(Policy::custom(|attempt| {
-            if secure_or_loopback(attempt.url()) {
+            if attempt.previous().len() >= 10 {
+                attempt.error("too many redirects")
+            } else if secure_or_loopback(attempt.url()) {
                 attempt.follow()
             } else {
                 attempt.error("redirected to an address without https")
@@ -105,6 +104,36 @@ fn client() -> reqwest::Client {
         }))
         .build()
         .expect("http client")
+}
+
+fn base_client() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .use_preconfigured_tls(lazymail_accounts::tls_config())
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(60))
+}
+
+/// The hub states a file's checksum and size on its own address, on the redirect to the CDN, and
+/// the CDN's answer no longer carries them. So the redirect is read here and not followed.
+async fn hub_facts(url: &str) -> (Option<String>, Option<u64>) {
+    let Ok(client) = base_client().redirect(Policy::none()).build() else {
+        return (None, None);
+    };
+    let Ok(response) = client.head(url).send().await else {
+        return (None, None);
+    };
+    let headers = response.headers();
+    let sha = headers
+        .get("x-linked-etag")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.trim_matches('"'))
+        .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_ascii_lowercase);
+    let size = headers
+        .get("x-linked-size")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok());
+    (sha, size)
 }
 
 fn secure_or_loopback(url: &Url) -> bool {
@@ -188,6 +217,29 @@ pub async fn download(
         fs::remove_file(&path).await.map_err(io)?;
     }
 
+    let (linked_sha, linked_size) = if fetch.sha256.is_none() {
+        hub_facts(&fetch.url).await
+    } else {
+        (None, None)
+    };
+    let expected = fetch.sha256.clone().or(linked_sha);
+    let want_bytes = fetch.bytes.or(linked_size);
+
+    // A crash between the last write and the rename leaves a whole part behind.
+    if let (Some(sha), Some(bytes)) = (&expected, want_bytes) {
+        if fs::metadata(&part).await.is_ok_and(|m| m.len() == bytes) {
+            let (found, _) = hash_file(&part).await.map_err(io)?;
+            if found == *sha {
+                fs::rename(&part, &path).await.map_err(io)?;
+                return Ok(Downloaded {
+                    path,
+                    sha256: found,
+                    verified: true,
+                });
+            }
+        }
+    }
+
     let client = client();
     let mut restarted = false;
     loop {
@@ -195,7 +247,7 @@ pub async fn download(
             Ok(m) => m.len(),
             Err(_) => 0,
         };
-        if fetch.bytes.is_some_and(|b| start > b) {
+        if want_bytes.is_some_and(|b| start > b) {
             fs::remove_file(&part).await.map_err(io)?;
             start = 0;
         }
@@ -230,13 +282,12 @@ pub async fn download(
             start = 0;
         }
         let total = response.content_length().map(|n| n + start);
-        if let (Some(total), Some(bytes)) = (total, fetch.bytes) {
+        if let (Some(total), Some(bytes)) = (total, want_bytes) {
             if total != bytes {
                 let _ = fs::remove_file(&part).await;
                 return Err(Error::Download("the file is not the size expected".into()));
             }
         }
-        let expected = fetch.sha256.clone().or_else(|| linked_etag(&response));
 
         let mut hasher = Sha256::new();
         let mut file = if start > 0 {
@@ -304,13 +355,6 @@ pub async fn download(
     }
 }
 
-/// Hugging Face puts the sha256 of a large file in this header.
-fn linked_etag(response: &reqwest::Response) -> Option<String> {
-    let v = response.headers().get("x-linked-etag")?.to_str().ok()?;
-    let v = v.trim_matches('"');
-    (v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit())).then(|| v.to_ascii_lowercase())
-}
-
 #[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
@@ -356,6 +400,18 @@ mod tests {
                 }
                 let n = count.fetch_add(1, Ordering::SeqCst);
                 let text = String::from_utf8_lossy(&head).to_string();
+                let first_line = text.lines().next().unwrap_or("").to_string();
+                if b.etag && first_line.contains(" /m.gguf ") {
+                    let _ = stream.write_all(
+                        format!(
+                            "HTTP/1.1 302 Found\r\nlocation: /cdn.gguf\r\nx-linked-etag: \"{}\"\r\nx-linked-size: {}\r\ncontent-length: 0\r\n\r\n",
+                            sha(&body),
+                            body.len()
+                        )
+                        .as_bytes(),
+                    );
+                    continue;
+                }
                 let from = text
                     .lines()
                     .find_map(|l| {
@@ -384,11 +440,11 @@ mod tests {
                         body.len()
                     );
                 }
-                if b.etag {
-                    header += &format!("x-linked-etag: \"{}\"\r\n", sha(&body));
-                }
                 header += "\r\n";
                 let _ = stream.write_all(header.as_bytes());
+                if first_line.starts_with("HEAD ") {
+                    continue;
+                }
                 let limit = if n == 0 {
                     b.cut_first_at.unwrap_or(rest.len())
                 } else {
@@ -569,7 +625,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_link_the_person_added_uses_the_hub_checksum_when_given() {
+    async fn a_link_the_person_added_uses_the_hub_checksum_from_the_redirect() {
         let body = data(40_000);
         let (url, _) = serve(
             body.clone(),
@@ -584,6 +640,66 @@ mod tests {
         let got = run(&fetch, &dir).await.unwrap();
         assert!(got.verified);
         assert_eq!(got.sha256, sha(&body));
+    }
+
+    #[tokio::test]
+    async fn a_link_whose_file_changed_between_attempts_is_not_joined() {
+        let body = data(40_000);
+        let (url, _) = serve(
+            body.clone(),
+            Behaviour {
+                etag: true,
+                ..Default::default()
+            },
+        );
+        let dir = temp_dir("changed");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut old = data(40_000);
+        old[3] ^= 1;
+        std::fs::write(part_path(&dir.join("m.gguf")), &old[..10_000]).unwrap();
+        let mut fetch = fetch_of(url, &body, false);
+        fetch.bytes = None;
+        assert_eq!(run(&fetch, &dir).await, Err(Error::Checksum));
+        assert!(!dir.join("m.gguf").exists());
+    }
+
+    #[tokio::test]
+    async fn a_part_that_is_whole_and_right_is_renamed_without_a_request() {
+        let body = data(20_000);
+        let (url, seen) = serve(body.clone(), Behaviour::default());
+        let dir = temp_dir("crash");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(part_path(&dir.join("m.gguf")), &body).unwrap();
+        let got = run(&fetch_of(url, &body, true), &dir).await.unwrap();
+        assert_eq!(std::fs::read(&got.path).unwrap(), body);
+        assert_eq!(seen.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_redirect_loop_ends() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/m.gguf", listener.local_addr().unwrap());
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut s = stream.unwrap();
+                let mut buf = [0u8; 1024];
+                let _ = s.read(&mut buf);
+                let _ = s.write_all(
+                    b"HTTP/1.1 302 Found\r\nlocation: /m.gguf\r\ncontent-length: 0\r\n\r\n",
+                );
+            }
+        });
+        let fetch = Fetch {
+            url,
+            file_name: "m.gguf".into(),
+            bytes: None,
+            sha256: Some("0".repeat(64)),
+            licence_is_theirs: false,
+        };
+        assert!(matches!(
+            run(&fetch, &temp_dir("loop")).await,
+            Err(Error::Download(_))
+        ));
     }
 
     #[tokio::test]

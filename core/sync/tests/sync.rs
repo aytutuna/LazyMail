@@ -388,7 +388,8 @@ async fn the_printed_code_recovers_without_another_device() {
     a.pull().await.unwrap();
     assert_eq!(a.devices().len(), 2);
 
-    let fresh = a.reissue_recovery().await.unwrap();
+    let keep: Vec<_> = a.devices().iter().map(|d| d.id).collect();
+    let fresh = a.reissue_recovery(&keep).await.unwrap();
     let mut c = Replica::new(folder.clone(), Identity::generate("third"), time.clock(0));
     assert!(c.recover(&code.to_string()).await.is_err());
     c.recover(&fresh.to_string()).await.unwrap();
@@ -670,7 +671,7 @@ async fn a_lost_recovery_code_stops_working_after_a_restart() {
     // A fresh run of the app has read nothing yet.
     let key = a.key().unwrap().clone();
     let mut again = Replica::with_key(folder.clone(), ida, time.clock(0), key);
-    let fresh = again.reissue_recovery().await.unwrap();
+    let fresh = again.reissue_recovery(&[again.id()]).await.unwrap();
     let mut c = Replica::new(folder.clone(), Identity::generate("c"), time.clock(0));
     assert!(c.recover(&lost.to_string()).await.is_err());
     c.recover(&fresh.to_string()).await.unwrap();
@@ -898,7 +899,7 @@ async fn a_copied_recovery_message_opens_only_the_old_key() {
         }
         found.unwrap()
     };
-    a.reissue_recovery().await.unwrap();
+    a.reissue_recovery(&[a.id()]).await.unwrap();
     // Someone who saved the message and the old code puts them back.
     folder.append(copy).await.unwrap();
     a.pull().await.unwrap();
@@ -912,4 +913,91 @@ async fn a_copied_recovery_message_opens_only_the_old_key() {
     a.set("secret", "x").await.unwrap();
     thief.pull().await.unwrap();
     assert_eq!(thief.get("secret"), None);
+}
+
+#[tokio::test]
+async fn a_new_recovery_code_refuses_a_list_that_is_out_of_date() {
+    let time = Time::new();
+    let folder = MemoryFolder::new();
+    let mut a = first(&folder, &time, "laptop").await;
+    let b = join(&mut a, &folder, &time, "phone", 0).await;
+    let shown = vec![a.id(), b.id()];
+    // Someone who found the printed code lets a device in after the list was shown.
+    let late = join(&mut a, &folder, &time, "tablet", 0).await;
+    let res = a.reissue_recovery(&shown).await;
+    assert!(matches!(res, Err(Error::DevicesChanged)), "{res:?}");
+    let all = vec![a.id(), b.id(), late.id()];
+    a.reissue_recovery(&all).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_new_key_warning_counts_what_the_current_key_holds() {
+    let time = Time::new();
+    let folder = MemoryFolder::new();
+    let mut a = first(&folder, &time, "laptop").await;
+    let mut b = join(&mut a, &folder, &time, "phone", 0).await;
+    b.set("theme", "dark").await.unwrap();
+    let w = a.lost_key_warning().await.unwrap();
+    assert_eq!(w.devices, [b.id()]);
+    assert_eq!(w.changes, 1);
+}
+
+/// A folder that can be read but not written to.
+#[derive(Clone)]
+struct ReadOnly {
+    inner: MemoryFolder,
+    locked: Arc<AtomicBool>,
+}
+
+impl Folder for ReadOnly {
+    fn scope(&self) -> &str {
+        self.inner.scope()
+    }
+
+    async fn list(&self) -> Result<Vec<String>, Error> {
+        self.inner.list().await
+    }
+
+    async fn fetch(&self, id: &str) -> Result<Option<Vec<u8>>, Error> {
+        self.inner.fetch(id).await
+    }
+
+    async fn append(&self, body: Vec<u8>) -> Result<String, Error> {
+        if self.locked.load(Ordering::SeqCst) {
+            return Err(Error::Folder("no writes".into()));
+        }
+        self.inner.append(body).await
+    }
+
+    async fn delete(&self, id: &str) -> Result<(), Error> {
+        self.inner.delete(id).await
+    }
+}
+
+#[tokio::test]
+async fn a_failed_write_of_queued_changes_does_not_fail_the_pull() {
+    let time = Time::new();
+    let folder = MemoryFolder::new();
+    let mut a = first(&folder, &time, "laptop").await;
+    a.set("theme", "dark").await.unwrap();
+    let key = a.key().unwrap().clone();
+
+    let locked = Arc::new(AtomicBool::new(true));
+    let ro = ReadOnly {
+        inner: folder.clone(),
+        locked: locked.clone(),
+    };
+    let mut phone = Replica::with_key(ro, Identity::generate("phone"), time.clock(0), key);
+    phone.set("lang", "tr").await.unwrap();
+    a.set("font", "serif").await.unwrap();
+    // What the laptop wrote is still read, and the queued change is reported, not lost.
+    let pulled = phone.pull().await.unwrap();
+    assert!(pulled.publish_failed);
+    assert_eq!(pulled.changed, 2);
+    assert_eq!(phone.get("font"), Some("serif"));
+
+    locked.store(false, Ordering::SeqCst);
+    assert!(!phone.pull().await.unwrap().publish_failed);
+    a.pull().await.unwrap();
+    assert_eq!(a.get("lang"), Some("tr"));
 }

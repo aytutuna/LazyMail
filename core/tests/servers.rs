@@ -118,15 +118,68 @@ impl Servers {
         });
     }
 
-    /// Empties what the tests fill, and the settings folder, so the next device starts first.
-    fn wipe(&self) {
-        self.mailbox(async |c| {
-            for folder in ["INBOX", "Sent", "Archive", lazymail_imap::SETTINGS_FOLDER] {
-                for r in c.list_blobs(folder).await.unwrap() {
-                    c.delete_blob(folder, r).await.unwrap();
+    /// Sends plain IMAP commands as the first test user and returns every reply line. Used to
+    /// empty folders whatever their messages are, which the core's own calls refuse to do.
+    fn raw(&self, commands: &[String]) -> Vec<String> {
+        self.raw_as("alice", "alice-pass", commands)
+    }
+
+    fn raw_as(&self, user: &str, pass: &str, commands: &[String]) -> Vec<String> {
+        use std::io::{BufRead, BufReader, Write};
+        let stream = std::net::TcpStream::connect((self.imap.0.as_str(), self.imap.1)).unwrap();
+        let mut out = stream.try_clone().unwrap();
+        let mut lines = BufReader::new(stream);
+        let mut greeting = String::new();
+        lines.read_line(&mut greeting).unwrap();
+        let mut got = Vec::new();
+        let login = format!("LOGIN {user} {pass}");
+        for (i, c) in std::iter::once(&login).chain(commands).enumerate() {
+            write!(out, "t{i} {c}\r\n").unwrap();
+            loop {
+                let mut l = String::new();
+                assert!(
+                    lines.read_line(&mut l).unwrap() > 0,
+                    "the server closed the connection during t{i}"
+                );
+                let done = l.starts_with(&format!("t{i} "));
+                got.push(l.trim_end().to_string());
+                if done {
+                    break;
                 }
             }
-        });
+        }
+        got
+    }
+
+    /// Empties what the tests fill, and the settings folder, so the next device starts first.
+    fn wipe(&self) {
+        let mut commands = Vec::new();
+        for folder in ["INBOX", "Sent", "Archive", lazymail_imap::SETTINGS_FOLDER] {
+            commands.push(format!("SELECT \"{folder}\""));
+            commands.push(r"STORE 1:* +FLAGS.SILENT (\Deleted)".to_string());
+            commands.push("EXPUNGE".to_string());
+        }
+        self.raw(&commands);
+        // The second user only ever has a settings folder.
+        let folder = lazymail_imap::SETTINGS_FOLDER;
+        self.raw_as(
+            "bob",
+            "bob-pass",
+            &[
+                format!("SELECT \"{folder}\""),
+                r"STORE 1:* +FLAGS.SILENT (\Deleted)".to_string(),
+                "EXPUNGE".to_string(),
+            ],
+        );
+    }
+
+    /// How many messages the settings folder holds, whoever wrote them.
+    fn settings_folder_count(&self) -> usize {
+        let folder = lazymail_imap::SETTINGS_FOLDER;
+        let got = self.raw(&[format!("SELECT \"{folder}\"")]);
+        got.iter()
+            .find_map(|l| l.strip_suffix(" EXISTS")?.strip_prefix("* ")?.parse().ok())
+            .unwrap()
     }
 
     /// The files the sink took, whole.
@@ -205,7 +258,17 @@ fn first_download_search_flags_and_moves() {
             .as_deref(),
         Some("inbox")
     );
-    assert!(folders.iter().all(|f| f.name != "Alazy"));
+    // The settings folder is mail like any other, except that its settings messages are not shown.
+    let settings = core
+        .search(
+            id.clone(),
+            SearchRequest {
+                text: "do not delete".into(),
+                ..SearchRequest::default()
+            },
+        )
+        .unwrap();
+    assert!(settings.is_empty(), "{settings:?}");
 
     let hits = core
         .search(
@@ -675,4 +738,117 @@ fn a_certificate_that_is_not_the_confirmed_one_is_refused() {
     let err = core.add_account(wrong_password).unwrap_err();
     assert!(matches!(err, CoreError::SignIn { .. }), "{err:?}");
     assert!(core.accounts().is_empty());
+}
+
+// A person's own mail that ends up in the settings folder is not ours to remove, whatever
+// happens to the keys around it.
+#[test]
+#[ignore]
+fn mail_of_the_person_in_the_settings_folder_survives_key_changes() {
+    let s = servers();
+    let raw = "Subject: lunch\r\nMessage-ID: <mine@example.test>\r\n\r\nsee you at noon\r\n";
+    s.mailbox(async |c| {
+        c.append_blob(
+            lazymail_imap::SETTINGS_FOLDER,
+            raw.as_bytes(),
+            "<mine@example.test>",
+        )
+        .await
+        .unwrap();
+    });
+    let time = Time::now();
+    let dir_a = TempDir::new().unwrap();
+    let a = open(dir_a.path(), "laptop", &time);
+    let added = a.add_account(s.setup()).unwrap();
+    assert!(
+        matches!(added.settings, Some(SettingsSetup::Created { .. })),
+        "{:?}",
+        added.settings
+    );
+    a.set_setting("theme".into(), "dark".into()).unwrap();
+    assert!(s.settings_folder_count() > 1);
+
+    let keep = a.devices().unwrap().into_iter().map(|d| d.id).collect();
+    a.reissue_recovery(keep).unwrap();
+    let mine = |s: &Servers| {
+        s.mailbox(async |c| {
+            c.find_by_message_id(lazymail_imap::SETTINGS_FOLDER, "mine@example.test")
+                .await
+                .unwrap()
+                .len()
+        })
+    };
+    assert_eq!(mine(&s), 1);
+    assert_eq!(a.setting("theme".into()).unwrap().as_deref(), Some("dark"));
+
+    let dir_b = TempDir::new().unwrap();
+    let (b, _) = second_device(&s, &dir_b, &time, "phone");
+    b.new_key_warning().unwrap();
+    b.start_new_key().unwrap();
+    assert_eq!(b.settings_state(), SettingsState::Ready);
+    assert_eq!(mine(&s), 1);
+}
+
+fn bob_of(s: &Servers) -> AccountSetup {
+    let mut setup = s.setup();
+    setup.address = "bob@example.test".into();
+    setup.password = Some("bob-pass".into());
+    setup
+}
+
+// The old key is let go only once the new folder has a key of its own.
+#[test]
+#[ignore]
+fn a_sync_account_that_cannot_take_over_leaves_the_old_key_alone() {
+    let s = servers();
+    let time = Time::now();
+    let dir_c = TempDir::new().unwrap();
+    let c = open(dir_c.path(), "desktop", &time);
+    let first = c.add_account(bob_of(&s)).unwrap();
+    assert!(matches!(
+        first.settings,
+        Some(SettingsSetup::Created { .. })
+    ));
+
+    let dir = TempDir::new().unwrap();
+    let a = open(dir.path(), "laptop", &time);
+    let alice = a.add_account(s.setup()).unwrap().account.id;
+    a.set_setting("theme".into(), "dark".into()).unwrap();
+    let bob = a.add_account(bob_of(&s)).unwrap().account.id;
+
+    let moved = a.set_sync_account(bob).unwrap();
+    assert_eq!(moved, SettingsSetup::MustJoin);
+    let sync: Vec<String> = a
+        .accounts()
+        .into_iter()
+        .filter(|i| i.is_sync_account)
+        .map(|i| i.id)
+        .collect();
+    assert_eq!(sync, [alice]);
+    assert_eq!(a.settings_state(), SettingsState::Ready);
+    assert_eq!(a.setting("theme".into()).unwrap().as_deref(), Some("dark"));
+
+    drop(a);
+    let a = open(dir.path(), "laptop", &time);
+    assert_eq!(a.settings_state(), SettingsState::Ready);
+    assert_eq!(a.setting("theme".into()).unwrap().as_deref(), Some("dark"));
+}
+
+#[test]
+#[ignore]
+fn a_device_with_a_working_key_cannot_start_a_new_one() {
+    let s = servers();
+    let dir = TempDir::new().unwrap();
+    let core = open(dir.path(), "laptop", &Time::now());
+    core.add_account(s.setup()).unwrap();
+    core.set_setting("theme".into(), "dark".into()).unwrap();
+    let before = s.settings_folder_count();
+    assert!(core.new_key_warning().is_err());
+    assert!(core.start_new_key().is_err());
+    assert_eq!(s.settings_folder_count(), before);
+    assert_eq!(core.settings_state(), SettingsState::Ready);
+    assert_eq!(
+        core.setting("theme".into()).unwrap().as_deref(),
+        Some("dark")
+    );
 }
