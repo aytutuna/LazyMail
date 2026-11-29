@@ -1,3 +1,5 @@
+mod ai;
+
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -21,6 +23,14 @@ struct Cli {
     /// The name this device goes by in the device list
     #[arg(long, default_value = "lazymail-cli")]
     device: String,
+    /// The Lazy account's bearer token, for the hosted AI engine
+    #[arg(
+        long,
+        env = "LAZYMAIL_LAZY_TOKEN",
+        global = true,
+        hide_env_values = true
+    )]
+    lazy_token: Option<String>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -104,6 +114,9 @@ enum Command {
     /// Settings synced between devices
     #[command(subcommand)]
     Settings(SettingsCmd),
+    /// AI engines, models, account boundaries and the log
+    #[command(subcommand)]
+    Ai(ai::AiCmd),
 }
 
 #[derive(Subcommand)]
@@ -324,6 +337,13 @@ impl EventListener for Printer {
             CoreEvent::UsesGraph { account_id } => {
                 eprintln!("  {account_id} now reads its mail through Graph")
             }
+            CoreEvent::AiSignedOut => eprintln!("  sign in to the Lazy account to use hosted AI"),
+            CoreEvent::AiDownload {
+                file, done, total, ..
+            } => match total {
+                Some(t) => eprintln!("  {file}: {} of {} MB", done >> 20, t >> 20),
+                None => eprintln!("  {file}: {} MB", done >> 20),
+            },
             _ => {}
         }
     }
@@ -339,7 +359,7 @@ fn main() -> ExitCode {
         eprintln!("no command given; try --help");
         return ExitCode::from(2);
     };
-    match run(cli.dir, &cli.device, command) {
+    match run(cli.dir, &cli.device, cli.lazy_token, command) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("error: {e}");
@@ -350,7 +370,12 @@ fn main() -> ExitCode {
 
 type Failure = Box<dyn std::error::Error>;
 
-fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failure> {
+fn run(
+    dir: Option<PathBuf>,
+    device: &str,
+    lazy_token: Option<String>,
+    command: Command,
+) -> Result<(), Failure> {
     let dir = match dir {
         Some(d) => d,
         None => PathBuf::from(std::env::var("HOME")?).join(".local/share/lazymail-cli"),
@@ -370,6 +395,9 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
         Box::new(NoTokens),
     )?;
     core.set_listener(Some(Box::new(Printer)));
+    if let Some(token) = lazy_token {
+        core.set_lazy_account(Some(Box::new(ai::GivenToken(token))));
+    }
     match command {
         Command::Account(c) => account(&core, c),
         Command::Sync { accounts } => sync(&core, accounts),
@@ -425,6 +453,7 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
         Command::Outbox { account, action } => outbox(&core, account, action),
         Command::Devices(c) => devices(&core, c),
         Command::Settings(c) => settings(&core, c),
+        Command::Ai(c) => ai::ai(&core, c),
     }
 }
 
