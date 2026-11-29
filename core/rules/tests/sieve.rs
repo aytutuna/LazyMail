@@ -380,3 +380,19 @@ async fn a_script_that_is_not_alazys_is_never_replaced() {
     c.logout().await;
     reset(&env).await;
 }
+
+#[tokio::test]
+#[ignore]
+async fn a_server_that_offers_managesieve_is_told_from_one_that_does_not() {
+    let Some(env) = env() else { return };
+    let caps = ManageSieve::probe(&env.host, env.port).await.unwrap();
+    assert!(caps.sieve.iter().any(|e| e == "fileinto"));
+    assert!(caps.starttls);
+
+    // The IMAP port answers, but not like ManageSieve.
+    let imap = std::env::var("LAZYMAIL_TEST_IMAP").unwrap();
+    let port: u16 = imap.rsplit_once(':').unwrap().1.parse().unwrap();
+    assert!(ManageSieve::probe(&env.host, port).await.is_none());
+    // And nothing at all answers on a closed port.
+    assert!(ManageSieve::probe("127.0.0.1", 9).await.is_none());
+}

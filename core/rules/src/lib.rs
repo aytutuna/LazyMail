@@ -19,7 +19,7 @@ mod unsubscribe;
 
 pub use archive::{archive, plan_archive, ArchivePlan, ArchiveReport};
 pub use error::{Error, Result};
-pub use managesieve::{Capabilities, ManageSieve, Script, Transport};
+pub use managesieve::{Capabilities, ManageSieve, Script, Transport, PORT as MANAGESIEVE_PORT};
 pub use model::{Action, Conditions, Rule, RuleSet, RunOn, Verdict, SETTING_KEY};
 pub use ops::{DraftRef, GraphMoveUndo, GraphOps, ImapOps, Lease, MailOps, UNDO_GRAPH_MOVE};
 pub use run::{run_new_mail, Context, Effect, Notice, Outcome, Report, Stopped};

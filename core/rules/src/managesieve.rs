@@ -15,6 +15,7 @@ use tokio_rustls::TlsConnector;
 use crate::error::{Error, Result};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// A script or listing larger than this is not read.
 const MAX_LITERAL: usize = 1 << 20;
 const MAX_LINE: usize = 8192;
@@ -74,7 +75,27 @@ pub struct ManageSieve {
     caps: Capabilities,
 }
 
+/// ManageSieve's own port, the one providers that offer it listen on.
+pub const PORT: u16 = 4190;
+
 impl ManageSieve {
+    /// Whether a server offers ManageSieve: the capabilities in its greeting, which it sends
+    /// before any sign-in, or None when nothing answers like one. Nothing is sent.
+    pub async fn probe(host: &str, port: u16) -> Option<Capabilities> {
+        let ask = async {
+            let tcp = TcpStream::connect((host, port)).await.ok()?;
+            let mut r = BufReader::new(tcp);
+            // The greeting opens with a quoted capability name; another protocol does not.
+            if r.fill_buf().await.ok()?.first() != Some(&b'"') {
+                return None;
+            }
+            expect_ok(read_reply(&mut r).await.ok()?).ok()
+        };
+        let reply = tokio::time::timeout(PROBE_TIMEOUT, ask).await.ok()??;
+        let caps = capabilities(&reply);
+        (!caps.sieve.is_empty()).then_some(caps)
+    }
+
     /// Connects and signs in with PLAIN, the way app passwords work.
     pub async fn connect(
         host: &str,
