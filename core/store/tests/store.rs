@@ -1481,15 +1481,19 @@ fn sender_groups_and_organizer_queue() {
         .unwrap()
         .is_empty());
 
-    let batch = store
-        .organize_enqueue(&[(a, "Receipts".into()), (a + 1, "Bills".into())])
+    let batch = store.organize_new_run().unwrap();
+    store
+        .organize_enqueue(batch, &[(a, "Receipts".into()), (a + 1, "Bills".into())])
         .unwrap();
     let pending = store.organize_pending(batch, 1).unwrap();
     assert_eq!(pending.len(), 1);
     store.organize_mark(pending[0].id, "done", None).unwrap();
     let counts = store.organize_batches().unwrap();
     assert_eq!((counts[0].pending, counts[0].done), (1, 1));
-    assert_eq!(store.organize_enqueue(&[]).unwrap(), batch + 1);
+    assert_eq!(store.organize_new_run().unwrap(), batch + 1);
+    store.organize_set_labelled(a, Some("Bills")).unwrap();
+    store.organize_rename_category("Bills", "Invoices").unwrap();
+    assert_eq!(store.organize_labelled(a).unwrap().as_deref(), Some("Invoices"));
 
     store
         .organize_set_decision(&SenderDecision {

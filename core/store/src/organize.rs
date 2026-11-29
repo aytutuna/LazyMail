@@ -223,22 +223,76 @@ impl Store {
         Ok(())
     }
 
-    /// Queues moves as one batch and returns its number.
-    pub fn organize_enqueue(&self, items: &[(i64, String)]) -> Result<i64> {
+    /// A new number for a run of the organizer; moves and their undo entries carry it.
+    pub fn organize_new_run(&self) -> Result<i64> {
         self.atomic(|s| {
-            let batch: i64 = s.conn.query_row(
-                "SELECT coalesce(max(batch), 0) + 1 FROM organize_moves",
-                [],
-                |r| r.get(0),
-            )?;
+            let n = s
+                .organize_get("run")?
+                .and_then(|v| String::from_utf8(v).ok()?.parse::<i64>().ok())
+                .unwrap_or(0)
+                + 1;
+            s.organize_put("run", n.to_string().as_bytes())?;
+            Ok(n)
+        })
+    }
+
+    /// Queues moves for a run.
+    pub fn organize_enqueue(&self, run: i64, items: &[(i64, String)]) -> Result<()> {
+        self.atomic(|s| {
             let mut ins = s.conn.prepare_cached(
                 "INSERT INTO organize_moves(batch, message_id, dest, state)
                  VALUES (?1, ?2, ?3, 'pending')",
             )?;
             for (id, dest) in items {
-                ins.execute(params![batch, id, dest])?;
+                ins.execute(params![run, id, dest])?;
             }
-            Ok(batch)
+            Ok(())
+        })
+    }
+
+    /// The label the organizer put on a message, or None.
+    pub fn organize_labelled(&self, message_id: i64) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT label FROM organize_labelled WHERE message_id = ?1",
+                [message_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    pub fn organize_set_labelled(&self, message_id: i64, label: Option<&str>) -> Result<()> {
+        match label {
+            Some(l) => self.conn.execute(
+                "INSERT INTO organize_labelled(message_id, label) VALUES (?1, ?2)
+                 ON CONFLICT(message_id) DO UPDATE SET label = ?2",
+                params![message_id, l],
+            )?,
+            None => self.conn.execute(
+                "DELETE FROM organize_labelled WHERE message_id = ?1",
+                [message_id],
+            )?,
+        };
+        Ok(())
+    }
+
+    /// Renames a category in the decisions and in the record of applied labels.
+    pub fn organize_rename_category(&self, old: &str, new: &str) -> Result<()> {
+        self.atomic(|s| {
+            s.conn.execute(
+                "UPDATE organize_senders SET category = ?2 WHERE category = ?1",
+                params![old, new],
+            )?;
+            s.conn.execute(
+                "UPDATE organize_emails SET category = ?2 WHERE category = ?1",
+                params![old, new],
+            )?;
+            s.conn.execute(
+                "UPDATE organize_labelled SET label = ?2 WHERE label = ?1",
+                params![old, new],
+            )?;
+            Ok(())
         })
     }
 

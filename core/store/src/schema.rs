@@ -219,6 +219,10 @@ CREATE TABLE organize_emails(
     message_id INTEGER PRIMARY KEY,
     category TEXT NOT NULL
 );
+CREATE TABLE organize_labelled(
+    message_id INTEGER PRIMARY KEY,
+    label TEXT NOT NULL
+);
 CREATE TABLE organize_kv(
     key TEXT PRIMARY KEY,
     value BLOB NOT NULL
