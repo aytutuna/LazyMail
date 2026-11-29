@@ -1,0 +1,294 @@
+use lazymail_accounts::{Account, Provider};
+use lazymail_store::{Flags, NewMessage};
+use lazymail_sync::system_clock;
+
+use super::*;
+use crate::callbacks::{TokenFailure, TokenProvider, TokenResource};
+use crate::{Core, DevKey};
+
+struct NoTokens;
+
+impl TokenProvider for NoTokens {
+    fn access_token(&self, _: String, _: String, _: TokenResource) -> Result<String, TokenFailure> {
+        Err(TokenFailure::InteractionRequired)
+    }
+}
+
+/// A core with one account of this provider and no mail server behind it.
+fn core_with(provider: Provider) -> (tempfile::TempDir, Core) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    let core = Core::with_clock(
+        &dir.path().join("data"),
+        "test",
+        Box::new(DevKey::open(dir.path().join("dev.key")).unwrap()),
+        Box::new(NoTokens),
+        system_clock(),
+    )
+    .unwrap();
+    let account_dir = core.shared.dir.join("accounts").join("a1");
+    std::fs::create_dir_all(&account_dir).unwrap();
+    let acc = core
+        .shared
+        .make_account(
+            &account_dir,
+            Account::new("a1", provider, "me@example.com", "Me"),
+            None,
+            None,
+        )
+        .unwrap();
+    core.shared.accounts.lock().unwrap().push(acc);
+    (dir, core)
+}
+
+struct Mail {
+    id: &'static str,
+    reply_to: Option<&'static str>,
+    from: (&'static str, &'static str),
+    date: i64,
+    seen: bool,
+    labels: &'static [&'static str],
+}
+
+fn mail(id: &'static str, date: i64, seen: bool) -> Mail {
+    Mail {
+        id,
+        reply_to: None,
+        from: ("Ann", "ann@example.com"),
+        date,
+        seen,
+        labels: &[],
+    }
+}
+
+fn put(core: &Core, folder: i64, m: Mail) -> i64 {
+    let acc = core.shared.account("a1").unwrap();
+    let store = acc.store.lock().unwrap();
+    store
+        .insert_message(&NewMessage {
+            folder_id: folder,
+            message_id: Some(m.id.into()),
+            in_reply_to: m.reply_to.map(Into::into),
+            subject: format!("about {}", m.id),
+            from_name: m.from.0.into(),
+            from_addr: m.from.1.into(),
+            date: m.date,
+            flags: Flags {
+                seen: m.seen,
+                ..Flags::default()
+            },
+            labels: m.labels.iter().map(|l| l.to_string()).collect(),
+            body_text: Some("text".into()),
+            ..NewMessage::default()
+        })
+        .unwrap()
+}
+
+fn folder(core: &Core, name: &str, role: &str) -> i64 {
+    let acc = core.shared.account("a1").unwrap();
+    let store = acc.store.lock().unwrap();
+    store.upsert_folder(name, Some(role)).unwrap().id
+}
+
+fn read(core: &Core, id: i64) {
+    let acc = core.shared.account("a1").unwrap();
+    let store = acc.store.lock().unwrap();
+    let seen = Flags {
+        seen: true,
+        ..Flags::default()
+    };
+    store.set_flags(id, seen).unwrap();
+}
+
+fn row<'a>(views: &'a [ViewInfo], name: &str) -> &'a ViewInfo {
+    views.iter().find(|v| v.name == name).unwrap()
+}
+
+fn counts(v: &ViewInfo) -> (u32, u32) {
+    (v.total, v.unread)
+}
+
+#[test]
+fn a_gmail_account_lists_its_inbox_and_labels_though_it_has_no_folder_for_them() {
+    let (_dir, core) = core_with(Provider::Gmail);
+    let all = folder(&core, "[Gmail]/All Mail", "all");
+    let spam = folder(&core, "[Gmail]/Spam", "junk");
+    let trash = folder(&core, "[Gmail]/Trash", "trash");
+    let first = put(
+        &core,
+        all,
+        Mail {
+            labels: &["\\Inbox", "Receipts"],
+            ..mail("<1>", 10, false)
+        },
+    );
+    put(
+        &core,
+        all,
+        Mail {
+            labels: &["\\Inbox"],
+            ..mail("<2>", 20, true)
+        },
+    );
+    // My reply to the first one carries only \Sent.
+    put(
+        &core,
+        all,
+        Mail {
+            reply_to: Some("<1>"),
+            from: ("Me", "me@example.com"),
+            labels: &["\\Sent"],
+            ..mail("<3>", 30, true)
+        },
+    );
+    put(
+        &core,
+        all,
+        Mail {
+            labels: &["Receipts"],
+            ..mail("<4>", 40, false)
+        },
+    );
+    put(&core, spam, mail("<5>", 50, false));
+    put(
+        &core,
+        trash,
+        Mail {
+            labels: &["Receipts"],
+            ..mail("<6>", 60, false)
+        },
+    );
+
+    let views = core.views("a1".into()).unwrap();
+    let names: Vec<_> = views.iter().map(|v| v.name.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Inbox", "Sent", "Receipts", "All Mail", "Spam", "Trash"]
+    );
+    assert_eq!(views[0].view, MailView::Inbox);
+    assert_eq!(counts(&views[0]), (2, 1));
+    assert_eq!(row(&views, "Sent").role.as_deref(), Some("sent"));
+    // Mail in Trash is not under a label.
+    let receipts = row(&views, "Receipts");
+    assert_eq!(
+        receipts.view,
+        MailView::Label {
+            name: "Receipts".into()
+        }
+    );
+    assert_eq!(counts(receipts), (2, 2));
+    assert_eq!(counts(row(&views, "All Mail")), (4, 2));
+    assert_eq!(row(&views, "Trash").total, 1);
+
+    let inbox = core.messages("a1".into(), MailView::Inbox, 0, 0).unwrap();
+    let subjects: Vec<_> = inbox.iter().map(|m| m.subject.as_str()).collect();
+    assert_eq!(subjects, ["about <2>", "about <1>"]);
+    let label = MailView::Label {
+        name: "Receipts".into(),
+    };
+    assert_eq!(core.messages("a1".into(), label, 0, 0).unwrap().len(), 2);
+
+    // A conversation is counted over its messages in the view, and opens whole.
+    let in_all = core
+        .threads("a1".into(), MailView::Folder { id: all }, 0, 0)
+        .unwrap();
+    let reply = in_all
+        .iter()
+        .find(|t| t.newest.subject == "about <3>")
+        .unwrap();
+    assert_eq!((reply.messages, reply.unread), (2, 1));
+    let who: Vec<_> = reply.participants.iter().map(|p| p.addr.as_str()).collect();
+    assert_eq!(who, ["ann@example.com", "me@example.com"]);
+    assert_eq!(
+        core.threads("a1".into(), MailView::Inbox, 0, 0)
+            .unwrap()
+            .len(),
+        2
+    );
+    let opened = core.thread_messages("a1".into(), reply.thread_id).unwrap();
+    assert_eq!(opened.len(), 2);
+    assert_eq!(opened[0].id, first);
+
+    // Reading the unread one changes the counts at once.
+    read(&core, first);
+    let views = core.views("a1".into()).unwrap();
+    assert_eq!(counts(&views[0]), (2, 0));
+    assert_eq!(row(&views, "Receipts").unread, 1);
+}
+
+#[test]
+fn folders_of_other_servers_and_their_conversations() {
+    let (_dir, core) = core_with(Provider::Other);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let sent = folder(&core, "Sent", "sent");
+    let archive = folder(&core, "Archive", "archive");
+    put(&core, inbox, mail("<a>", 10, true));
+    put(
+        &core,
+        inbox,
+        Mail {
+            reply_to: Some("<a>"),
+            ..mail("<b>", 20, false)
+        },
+    );
+    put(
+        &core,
+        sent,
+        Mail {
+            reply_to: Some("<b>"),
+            from: ("Me", "me@example.com"),
+            ..mail("<c>", 30, true)
+        },
+    );
+    put(&core, archive, mail("<d>", 5, false));
+    put(&core, inbox, mail("<e>", 40, false));
+
+    let views = core.views("a1".into()).unwrap();
+    let names: Vec<_> = views.iter().map(|v| v.name.as_str()).collect();
+    assert_eq!(names, ["Inbox", "Sent", "Archive"]);
+    assert_eq!(counts(&views[0]), (3, 2));
+
+    let folders = core.folders("a1".into()).unwrap();
+    let shown: Vec<_> = folders
+        .iter()
+        .map(|f| (f.name.as_str(), f.total, f.unread))
+        .collect();
+    assert_eq!(shown, [("Archive", 1, 1), ("INBOX", 3, 2), ("Sent", 1, 0)]);
+
+    let threads = core.threads("a1".into(), MailView::Inbox, 0, 0).unwrap();
+    assert_eq!(threads.len(), 2);
+    assert_eq!(threads[0].newest.subject, "about <e>");
+    assert_eq!((threads[1].messages, threads[1].unread), (2, 1));
+    // The reply in Sent belongs to the conversation but not to the Inbox's count.
+    let whole = core
+        .thread_messages("a1".into(), threads[1].thread_id)
+        .unwrap();
+    assert_eq!(whole.len(), 3);
+
+    let page = core.threads("a1".into(), MailView::Inbox, 1, 1).unwrap();
+    assert_eq!(page.len(), 1);
+    assert_eq!(page[0].thread_id, threads[1].thread_id);
+    assert!(core
+        .threads("a1".into(), MailView::Inbox, 2, 5)
+        .unwrap()
+        .is_empty());
+
+    let in_sent = core
+        .messages("a1".into(), MailView::Folder { id: sent }, 0, 10)
+        .unwrap();
+    assert_eq!(in_sent.len(), 1);
+    assert_eq!(in_sent[0].folder_id, sent);
+}
+
+#[test]
+fn a_message_without_html_has_only_its_text() {
+    let (_dir, core) = core_with(Provider::Other);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let id = put(&core, inbox, mail("<a>", 10, true));
+    let m = core.message_html("a1".into(), id).unwrap();
+    assert_eq!(
+        (m.html, m.text.as_str(), m.remote_images),
+        (None, "text", 0)
+    );
+    assert!(m.links.is_empty());
+}

@@ -10,9 +10,10 @@ use crate::error::{CoreError, Result};
 use crate::shared::Shared;
 use crate::types::{
     AccountInfo, AccountSetup, AddedAccount, AppPasswordHelp, ConnectionSecurity, DeviceInfo,
-    Discovered, FlagSet, FolderInfo, JoinOffer, JoinRequest, MessageDetail, MessageSummary,
-    NewKeyWarning, OutboxEntry, OutboxReport, OutgoingMessage, ProviderKind, PullResult,
-    SearchRequest, ServerCertificate, SettingEntry, SettingsSetup, SettingsState, SyncSummary,
+    Discovered, FlagSet, FolderInfo, JoinOffer, JoinRequest, MailView, MessageDetail, MessageHtml,
+    MessageSummary, NewKeyWarning, OutboxEntry, OutboxReport, OutgoingMessage, ProviderKind,
+    PullResult, SearchRequest, ServerCertificate, SettingEntry, SettingsSetup, SettingsState,
+    SyncSummary, ThreadSummary, ViewInfo,
 };
 
 /// The mail core of one device: its accounts, their stores and the settings sync. Every call
@@ -195,23 +196,61 @@ impl Core {
 
     // Reading
 
+    /// The account's folders as the server has them, with their counts.
     pub fn folders(&self, account_id: String) -> Result<Vec<FolderInfo>, CoreError> {
         self.shared.folders(&account_id)
     }
 
-    /// A folder's messages, newest first.
+    /// The Inbox, then the folders and labels of the account with their counts. Gmail has no
+    /// folder for the Inbox or for a label, so lists are asked for through a view.
+    pub fn views(&self, account_id: String) -> Result<Vec<ViewInfo>, CoreError> {
+        self.shared.views(&account_id)
+    }
+
+    /// A view's messages, newest first. `limit` 0 means 50.
     pub fn messages(
         &self,
         account_id: String,
-        folder_id: i64,
+        view: MailView,
         offset: u32,
         limit: u32,
     ) -> Result<Vec<MessageSummary>, CoreError> {
-        self.shared.messages(&account_id, folder_id, offset, limit)
+        self.shared.messages(&account_id, &view, offset, limit)
+    }
+
+    /// A view's conversations, the one with the newest message first. A conversation is
+    /// counted over its messages that are in the view. `limit` 0 means 50.
+    pub fn threads(
+        &self,
+        account_id: String,
+        view: MailView,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<ThreadSummary>, CoreError> {
+        self.shared.threads(&account_id, &view, offset, limit)
+    }
+
+    /// Every message of a conversation, in every folder, oldest first.
+    pub fn thread_messages(
+        &self,
+        account_id: String,
+        thread_id: i64,
+    ) -> Result<Vec<MessageSummary>, CoreError> {
+        self.shared.thread_messages(&account_id, thread_id)
     }
 
     pub fn message(&self, account_id: String, message_id: i64) -> Result<MessageDetail, CoreError> {
         self.shared.message(&account_id, message_id)
+    }
+
+    /// The email's HTML made safe to show: nothing in it loads from the network, images that
+    /// come with the email are in place, and the images that would have loaded are counted.
+    pub fn message_html(
+        &self,
+        account_id: String,
+        message_id: i64,
+    ) -> Result<MessageHtml, CoreError> {
+        self.run(self.shared.message_html(&account_id, message_id))
     }
 
     /// Downloads an attachment if this device does not have it yet.

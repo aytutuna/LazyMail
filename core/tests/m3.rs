@@ -13,8 +13,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use common::{open, Events, Time};
 use lazymail_core::{
     AccountSetup, AiEngineSpec, AiProvider, ConnectionSecurity, Core, CoreError, CoreEvent,
-    DigestResult, OrganizePhase, PowerState, ProviderKind, RuleAction, RuleConditions, RuleInfo,
-    ServerConfig, ServerRulesKind, UndoResult, UnsubscribeDone, UnsubscribeMethod,
+    DigestResult, MailView, OrganizePhase, PowerState, ProviderKind, RuleAction, RuleConditions,
+    RuleInfo, ServerConfig, ServerRulesKind, UndoResult, UnsubscribeDone, UnsubscribeMethod,
 };
 use serde_json::{json, Value};
 use tempfile::TempDir;
@@ -295,7 +295,8 @@ fn in_folder(core: &Core, id: &str, name: &str) -> Vec<lazymail_core::MessageSum
         .into_iter()
         .find(|f| f.name == name)
         .unwrap_or_else(|| panic!("no folder {name}"));
-    core.messages(id.to_string(), folder.id, 0, 100).unwrap()
+    core.messages(id.to_string(), MailView::Folder { id: folder.id }, 0, 100)
+        .unwrap()
 }
 
 fn rule(name: &str, from: &str, account: Option<&str>, actions: Vec<RuleAction>) -> RuleInfo {

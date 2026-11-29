@@ -11,8 +11,8 @@ use common::{open, Events, Time};
 use lazymail_accounts::Provider;
 use lazymail_core::{
     AccountSetup, AccountStatus, ConnectionSecurity, Core, CoreError, CoreEvent, FlagSet,
-    MailAddress, OutboxStatus, OutgoingMessage, ProviderKind, SearchRequest, ServerConfig,
-    SettingsSetup, SettingsState,
+    MailAddress, MailView, OutboxStatus, OutgoingMessage, ProviderKind, SearchRequest,
+    ServerConfig, SettingsSetup, SettingsState,
 };
 use lazymail_imap::{Connection, Credential, Server, Transport};
 use lazymail_store::Flags;
@@ -310,9 +310,11 @@ fn first_download_search_flags_and_moves() {
     let archive = find("Archive");
     core.move_message(id.clone(), budget.id, archive).unwrap();
     core.sync_now(id.clone()).unwrap();
-    let in_archive = core.messages(id.clone(), archive, 0, 50).unwrap();
+    let in_archive = core
+        .messages(id.clone(), MailView::Folder { id: archive }, 0, 50)
+        .unwrap();
     assert!(in_archive.iter().any(|m| m.id == budget.id));
-    let in_inbox = core.messages(id.clone(), inbox, 0, 500).unwrap();
+    let in_inbox = core.messages(id.clone(), MailView::Inbox, 0, 500).unwrap();
     assert!(in_inbox.iter().all(|m| m.id != budget.id));
     assert!(in_inbox.iter().any(|m| m.subject.starts_with("Lunch")));
 }
@@ -888,4 +890,133 @@ fn the_folder_set_and_the_protected_list_follow_the_account_to_another_computer(
     assert_eq!(back.protected_remove, ["chase.com"]);
     assert_eq!(back.protected_add, ["bank.example"]);
     assert!(back.folders.contains(&"Taxes".to_string()));
+}
+
+fn reply_to(root: &str, from: &str, subject: &str, date: &str) -> String {
+    format!(
+        "From: {from}\r\nTo: alice@example.test\r\nSubject: Re: {subject}\r\nDate: {date}\r\n\
+         Message-ID: <{}@example.com>\r\nIn-Reply-To: {root}\r\nReferences: {root}\r\n\
+         Content-Type: text/plain; charset=utf-8\r\n\r\nme too\r\n",
+        token()
+    )
+}
+
+#[test]
+#[ignore]
+fn views_conversations_and_cleaned_html_follow_what_the_server_holds() {
+    let s = servers();
+    let t = token();
+    let root = format!("<root-{t}@example.com>");
+    s.deliver(format!(
+        "From: Ann <ann@example.com>\r\nTo: alice@example.test\r\nSubject: Plans {t}\r\n\
+         Date: Tue, 03 Jan 2023 10:00:00 +0000\r\nMessage-ID: {root}\r\n\
+         Content-Type: text/plain; charset=utf-8\r\n\r\nshall we\r\n"
+    ));
+    s.deliver(reply_to(
+        &root,
+        "Bob <bob@example.com>",
+        &format!("Plans {t}"),
+        "Tue, 03 Jan 2023 11:00:00 +0000",
+    ));
+    s.deliver(format!(
+        "From: News <news@example.org>\r\nTo: alice@example.test\r\nSubject: Newsletter {t}\r\n\
+         Date: Tue, 03 Jan 2023 12:00:00 +0000\r\nMessage-ID: <news-{t}@example.org>\r\n\
+         MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=\"b1\"\r\n\r\n\
+         --b1\r\nContent-Type: text/html; charset=utf-8\r\n\r\n\
+         <p>Hello <a href=\"https://example.org/x\">the site</a></p>\
+         <img src=\"cid:logo@example.org\"><img src=\"http://tracker.example/p.gif\">\
+         <script>alert(1)</script>\r\n\
+         --b1\r\nContent-Type: image/png\r\nContent-Transfer-Encoding: base64\r\n\
+         Content-ID: <logo@example.org>\r\nContent-Disposition: inline; filename=\"logo.png\"\r\n\r\n\
+         iVBORw0KGgo=\r\n--b1--\r\n"
+    ));
+    s.deliver(mail(&format!("Lunch {t}"), "pizza"));
+
+    let dir = TempDir::new().unwrap();
+    let core = open(dir.path(), "laptop", &Time::now());
+    let id = core.add_account(s.setup()).unwrap().account.id;
+    core.sync_now(id.clone()).unwrap();
+
+    let views = core.views(id.clone()).unwrap();
+    assert_eq!(views[0].view, MailView::Inbox);
+    assert_eq!((views[0].total, views[0].unread), (4, 4));
+    assert_eq!(
+        views
+            .iter()
+            .filter(|v| v.name.eq_ignore_ascii_case("inbox"))
+            .count(),
+        1
+    );
+
+    let threads = core.threads(id.clone(), MailView::Inbox, 0, 0).unwrap();
+    assert_eq!(threads.len(), 3, "{threads:?}");
+    let order: Vec<_> = threads.iter().map(|t| t.newest.subject.clone()).collect();
+    assert_eq!(
+        order,
+        [
+            format!("Newsletter {t}"),
+            format!("Re: Plans {t}"),
+            format!("Lunch {t}")
+        ]
+    );
+    let plans = threads
+        .iter()
+        .find(|t| t.newest.subject.starts_with("Re: Plans"))
+        .unwrap();
+    assert_eq!((plans.messages, plans.unread), (2, 2));
+    let who: Vec<_> = plans.participants.iter().map(|p| p.addr.as_str()).collect();
+    assert_eq!(who, ["ann@example.com", "bob@example.com"]);
+    let whole = core.thread_messages(id.clone(), plans.thread_id).unwrap();
+    assert_eq!(whole.len(), 2);
+    assert!(whole[0].date < whole[1].date);
+
+    core.set_flags(
+        id.clone(),
+        whole[0].id,
+        FlagSet {
+            seen: true,
+            ..FlagSet::default()
+        },
+    )
+    .unwrap();
+    let views = core.views(id.clone()).unwrap();
+    assert_eq!((views[0].total, views[0].unread), (4, 3));
+    let threads = core.threads(id.clone(), MailView::Inbox, 0, 0).unwrap();
+    let plans = threads.iter().find(|t| t.messages == 2).unwrap();
+    assert_eq!(plans.unread, 1);
+    let inbox = core
+        .folders(id.clone())
+        .unwrap()
+        .into_iter()
+        .find(|f| f.name == "INBOX")
+        .unwrap();
+    assert_eq!((inbox.total, inbox.unread), (4, 3));
+
+    // The newsletter's inline image is fetched when its HTML is asked for.
+    let news = core
+        .search(
+            id.clone(),
+            SearchRequest {
+                text: format!("Newsletter {t}"),
+                ..SearchRequest::default()
+            },
+        )
+        .unwrap()[0]
+        .id;
+    assert!(!core.message(id.clone(), news).unwrap().attachments[0].stored);
+    let page = core.message_html(id.clone(), news).unwrap();
+    let html = page.html.unwrap();
+    assert!(
+        html.contains("src=\"data:image/png;base64,iVBORw0KGgo=\""),
+        "{html}"
+    );
+    assert!(
+        !html.contains("script") && !html.contains("tracker.example"),
+        "{html}"
+    );
+    assert_eq!(page.remote_images, 1);
+    assert_eq!(page.links.len(), 1);
+    assert_eq!(page.links[0].url, "https://example.org/x");
+    assert_eq!(page.links[0].text, "the site");
+    assert!(core.message(id, news).unwrap().attachments[0].stored);
 }

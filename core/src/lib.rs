@@ -5,6 +5,7 @@ mod callbacks;
 mod devkey;
 mod error;
 mod facade;
+mod html;
 mod mail;
 mod mailfolder;
 mod onserver;
@@ -16,6 +17,7 @@ mod run;
 mod settings;
 mod shared;
 mod types;
+mod views;
 
 uniffi::setup_scaffolding!();
 
@@ -41,6 +43,17 @@ pub struct CoreInfo {
 #[uniffi::export]
 pub fn core_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
+}
+
+/// Cleans HTML from anywhere, such as pasted text, with the same rules as an email's own HTML
+/// except that style blocks, classes and ids are dropped.
+#[uniffi::export]
+pub fn clean_html(html: String) -> CleanedHtml {
+    let cleaned = html::clean(&html, html::Mode::Fragment, Default::default());
+    CleanedHtml {
+        html: cleaned.html,
+        remote_images: cleaned.remote_images,
+    }
 }
 
 #[uniffi::export]

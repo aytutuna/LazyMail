@@ -188,6 +188,8 @@ pub struct FolderInfo {
     pub name: String,
     /// "inbox", "sent", "drafts", "trash", "junk", "archive" or "all".
     pub role: Option<String>,
+    pub unread: u32,
+    pub total: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, uniffi::Record)]
@@ -570,4 +572,99 @@ pub struct PullResult {
     pub key_replaced: bool,
     pub conflict: bool,
     pub publish_failed: bool,
+}
+
+/// What a message list shows. A Gmail account has no folder for the Inbox or for a label, and
+/// its Inbox is the mail that carries the \Inbox label, so lists are asked for through a view.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum MailView {
+    Inbox,
+    Folder { id: i64 },
+    Label { name: String },
+}
+
+impl MailView {
+    pub(crate) fn scope(
+        &self,
+        store: &store::Store,
+        gmail: bool,
+    ) -> crate::error::Result<store::Scope> {
+        Ok(match self {
+            MailView::Inbox => store.inbox_scope(gmail)?,
+            MailView::Folder { id } => store::Scope::Folders(vec![*id]),
+            MailView::Label { name } => store::Scope::Label(name.clone()),
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ViewInfo {
+    pub view: MailView,
+    /// Gmail's own labels are shown by their plain names, "Sent" for \Sent.
+    pub name: String,
+    /// "inbox", "sent", "drafts", "trash", "junk", "archive" or "all".
+    pub role: Option<String>,
+    pub unread: u32,
+    pub total: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Participant {
+    pub name: String,
+    pub addr: String,
+}
+
+/// A conversation as one row of a list, counted over its messages that are in the view.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ThreadSummary {
+    pub thread_id: i64,
+    pub newest: MessageSummary,
+    pub messages: u32,
+    pub unread: u32,
+    pub has_attachments: bool,
+    /// Distinct senders, the oldest message's first, at most 10.
+    pub participants: Vec<Participant>,
+}
+
+impl From<store::ThreadRow> for ThreadSummary {
+    fn from(t: store::ThreadRow) -> Self {
+        ThreadSummary {
+            thread_id: t.thread_id,
+            newest: t.newest.into(),
+            messages: t.messages,
+            unread: t.unread,
+            has_attachments: t.has_attachments,
+            participants: t
+                .participants
+                .into_iter()
+                .map(|(name, addr)| Participant { name, addr })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LinkInfo {
+    /// The address the link goes to.
+    pub url: String,
+    /// What the email shows for it, which may name another place.
+    pub text: String,
+}
+
+/// An email made safe to show. Nothing in it loads from the network.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MessageHtml {
+    /// None when the email has no HTML part, or its body is not on this device.
+    pub html: Option<String>,
+    /// The text part, or the text of the HTML.
+    pub text: String,
+    /// Images, in the HTML and in its CSS, that are left out until the person allows them.
+    pub remote_images: u32,
+    pub links: Vec<LinkInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CleanedHtml {
+    pub html: String,
+    pub remote_images: u32,
 }

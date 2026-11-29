@@ -4,7 +4,7 @@ use lazymail_store::{Message, SearchQuery};
 use crate::error::{invalid, not_found, CoreError, Result};
 use crate::shared::{AccountRt, Shared};
 use crate::types::{
-    AttachmentInfo, FlagSet, FolderInfo, MessageDetail, MessageSummary, SearchRequest, SyncSummary,
+    AttachmentInfo, FlagSet, MessageDetail, MessageSummary, SearchRequest, SyncSummary,
 };
 
 fn summary(m: &Message) -> MessageSummary {
@@ -41,38 +41,6 @@ fn query(r: &SearchRequest) -> SearchQuery {
 }
 
 impl Shared {
-    pub(crate) fn folders(&self, account_id: &str) -> Result<Vec<FolderInfo>> {
-        let acc = self.account(account_id)?;
-        let folders = acc.store.lock().unwrap().folders()?;
-        Ok(folders
-            .into_iter()
-            .map(|f| FolderInfo {
-                id: f.id,
-                name: f.name,
-                role: f.role,
-            })
-            .collect())
-    }
-
-    /// The folder's messages, newest first.
-    pub(crate) fn messages(
-        &self,
-        account_id: &str,
-        folder_id: i64,
-        offset: u32,
-        limit: u32,
-    ) -> Result<Vec<MessageSummary>> {
-        self.search(
-            account_id,
-            &SearchRequest {
-                folder_id: Some(folder_id),
-                limit,
-                offset,
-                ..SearchRequest::default()
-            },
-        )
-    }
-
     pub(crate) fn search(
         &self,
         account_id: &str,

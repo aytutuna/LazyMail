@@ -1,0 +1,249 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use base64::{engine::general_purpose::STANDARD, Engine};
+use lazymail_accounts::Provider;
+use lazymail_store::Counts;
+
+use crate::error::{not_found, Result};
+use crate::html::{self, Cids, Mode};
+use crate::shared::{AccountRt, Shared};
+use crate::types::{FolderInfo, MailView, MessageHtml, MessageSummary, ThreadSummary, ViewInfo};
+
+/// An inline image above this is left out of the HTML, and so are images past the total.
+const MAX_INLINE_IMAGE: usize = 5 << 20;
+const MAX_INLINE_TOTAL: usize = 20 << 20;
+
+/// What a list returns when it is asked for no particular number.
+const PAGE: usize = 50;
+
+fn page(limit: u32) -> usize {
+    if limit == 0 {
+        PAGE
+    } else {
+        limit as usize
+    }
+}
+
+fn is_gmail(acc: &AccountRt) -> bool {
+    acc.account.lock().unwrap().provider == Provider::Gmail
+}
+
+/// Gmail's own labels by their plain names, with the role a list can recognise them by.
+fn label_name(label: &str) -> (String, Option<&'static str>) {
+    match label {
+        "\\Sent" => ("Sent".into(), Some("sent")),
+        "\\Draft" => ("Drafts".into(), Some("drafts")),
+        _ => (label.trim_start_matches('\\').to_string(), None),
+    }
+}
+
+/// Sent and Drafts first, then the person's own folders and labels, then the places mail is
+/// kept out of the way.
+fn rank(role: Option<&str>) -> u8 {
+    match role {
+        Some("sent") => 0,
+        Some("drafts") => 1,
+        Some("archive") => 3,
+        Some("all") => 4,
+        Some("junk") => 5,
+        Some("trash") => 6,
+        _ => 2,
+    }
+}
+
+impl Shared {
+    pub(crate) fn folders(&self, account_id: &str) -> Result<Vec<FolderInfo>> {
+        let acc = self.account(account_id)?;
+        let store = acc.store.lock().unwrap();
+        let counts: HashMap<i64, Counts> = store.folder_counts()?.into_iter().collect();
+        Ok(store
+            .folders()?
+            .into_iter()
+            .map(|f| {
+                let c = counts.get(&f.id);
+                FolderInfo {
+                    id: f.id,
+                    name: f.name,
+                    role: f.role,
+                    unread: c.map_or(0, |c| c.unread),
+                    total: c.map_or(0, |c| c.total),
+                }
+            })
+            .collect())
+    }
+
+    /// The Inbox, then the folders and labels of the account with their counts.
+    pub(crate) fn views(&self, account_id: &str) -> Result<Vec<ViewInfo>> {
+        let acc = self.account(account_id)?;
+        let gmail = is_gmail(&acc);
+        let store = acc.store.lock().unwrap();
+        let inbox = store.scope_counts(&store.inbox_scope(gmail)?)?;
+        let counts: HashMap<i64, Counts> = store.folder_counts()?.into_iter().collect();
+
+        let mut rest = Vec::new();
+        for f in store.folders()? {
+            if f.role.as_deref() == Some("inbox") {
+                continue;
+            }
+            let c = counts.get(&f.id);
+            let name = f
+                .name
+                .strip_prefix("[Gmail]/")
+                .or_else(|| f.name.strip_prefix("[Google Mail]/"))
+                .filter(|_| gmail)
+                .unwrap_or(&f.name)
+                .to_string();
+            rest.push(ViewInfo {
+                view: MailView::Folder { id: f.id },
+                name,
+                role: f.role,
+                unread: c.map_or(0, |c| c.unread),
+                total: c.map_or(0, |c| c.total),
+            });
+        }
+        for l in store.label_counts()? {
+            if l.label == "\\Inbox" {
+                continue;
+            }
+            let (name, role) = label_name(&l.label);
+            rest.push(ViewInfo {
+                view: MailView::Label { name: l.label },
+                name,
+                role: role.map(String::from),
+                unread: l.counts.unread,
+                total: l.counts.total,
+            });
+        }
+        rest.sort_by_cached_key(|v| (rank(v.role.as_deref()), v.name.to_lowercase()));
+
+        let mut out = vec![ViewInfo {
+            view: MailView::Inbox,
+            name: "Inbox".into(),
+            role: Some("inbox".into()),
+            unread: inbox.unread,
+            total: inbox.total,
+        }];
+        out.extend(rest);
+        Ok(out)
+    }
+
+    /// The view's messages, newest first.
+    pub(crate) fn messages(
+        &self,
+        account_id: &str,
+        view: &MailView,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<MessageSummary>> {
+        let acc = self.account(account_id)?;
+        let store = acc.store.lock().unwrap();
+        let scope = view.scope(&store, is_gmail(&acc))?;
+        Ok(store
+            .scope_page(&scope, offset as usize, page(limit))?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// The view's conversations, the one with the newest message first.
+    pub(crate) fn threads(
+        &self,
+        account_id: &str,
+        view: &MailView,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<ThreadSummary>> {
+        let acc = self.account(account_id)?;
+        let store = acc.store.lock().unwrap();
+        let scope = view.scope(&store, is_gmail(&acc))?;
+        Ok(store
+            .scope_threads(&scope, offset as usize, page(limit))?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
+    /// Every message of a conversation, in every folder, oldest first.
+    pub(crate) fn thread_messages(
+        &self,
+        account_id: &str,
+        thread_id: i64,
+    ) -> Result<Vec<MessageSummary>> {
+        let acc = self.account(account_id)?;
+        let hits = acc.store.lock().unwrap().thread_hits(thread_id)?;
+        Ok(hits.into_iter().map(Into::into).collect())
+    }
+
+    /// The email's HTML made safe to show, with the images it carries put in place. Images
+    /// the account has not downloaded yet are fetched, when the server can be reached.
+    pub(crate) async fn message_html(
+        &self,
+        account_id: &str,
+        message_id: i64,
+    ) -> Result<MessageHtml> {
+        let acc = self.account(account_id)?;
+        let m = acc
+            .store
+            .lock()
+            .unwrap()
+            .message(message_id)?
+            .ok_or_else(|| not_found("message"))?;
+        let text = m.body_text.unwrap_or_default();
+        let Some(source) = m.body_html else {
+            return Ok(MessageHtml {
+                html: None,
+                text,
+                remote_images: 0,
+                links: Vec::new(),
+            });
+        };
+
+        let wanted = html::cid_references(&source);
+        let mut cids = Cids::new();
+        let mut total = 0;
+        for a in m.attachments {
+            let Some(key) = a.content_id.as_deref().map(html::cid_key) else {
+                continue;
+            };
+            if !wanted.contains(&key)
+                || cids.contains_key(&key)
+                || !is_image_type(&a.mime)
+                || a.size as usize > MAX_INLINE_IMAGE
+            {
+                continue;
+            }
+            let Ok(data) = self.attachment(account_id, message_id, a.id).await else {
+                continue;
+            };
+            if data.len() > MAX_INLINE_IMAGE || total + data.len() > MAX_INLINE_TOTAL {
+                continue;
+            }
+            total += data.len();
+            cids.insert(
+                key,
+                format!("data:{};base64,{}", a.mime, STANDARD.encode(data)),
+            );
+        }
+
+        let cleaned = html::clean(&source, Mode::Email, Arc::new(cids));
+        Ok(MessageHtml {
+            html: Some(cleaned.html),
+            text,
+            remote_images: cleaned.remote_images,
+            links: cleaned.links,
+        })
+    }
+}
+
+/// An image type that is safe to write into a data: URL.
+fn is_image_type(mime: &str) -> bool {
+    mime.strip_prefix("image/").is_some_and(|s| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"+.-".contains(&b))
+    })
+}
+
+#[cfg(test)]
+mod tests;
