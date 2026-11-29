@@ -7,13 +7,22 @@
 //! an unsubscribe by `mailto:`, goes into the Outbox only when the person has confirmed it.
 
 mod error;
+mod managesieve;
 mod model;
 mod ops;
 mod run;
+mod server;
+mod sieve;
 mod undo;
 
 pub use error::{Error, Result};
+pub use managesieve::{Capabilities, ManageSieve, Script, Transport};
 pub use model::{Action, Conditions, Rule, RuleSet, RunOn, Verdict, SETTING_KEY};
 pub use ops::{DraftRef, GraphMoveUndo, GraphOps, ImapOps, Lease, MailOps, UNDO_GRAPH_MOVE};
 pub use run::{run_new_mail, Context, Effect, Notice, Outcome, Report, Stopped};
+pub use server::{
+    apply_graph, apply_sieve, graph_filters, plan, sieve_filters, ServerFilter, ServerKind,
+    ServerPlan,
+};
+pub use sieve::SCRIPT_NAME;
 pub use undo::{revert, DraftUndo, FlagsUndo, LabelUndo, Reverted};
