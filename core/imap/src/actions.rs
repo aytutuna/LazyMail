@@ -31,6 +31,16 @@ pub struct MoveUndo {
     pub to_uid: Option<u32>,
 }
 
+/// What became of a draft Alazy saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DraftFate {
+    /// Moved to the Trash.
+    Trashed,
+    Gone,
+    /// Edited, sent or filed since: left alone.
+    Changed,
+}
+
 struct Located {
     folder_id: i64,
     uidvalidity: Option<u32>,
@@ -324,15 +334,46 @@ impl Connection {
         Ok(())
     }
 
-    /// Deletes the messages in a folder that carry this Message-ID, for a draft Alazy saved
-    /// and the person has not touched since. Returns how many went.
-    pub async fn delete_by_message_id(&mut self, folder: &str, message_id: &str) -> Result<usize> {
-        let uids = self.find_by_message_id(folder, message_id).await?;
-        for uid in &uids {
-            self.check_expungeable(*uid).await?;
-            self.expunge(*uid).await?;
+    /// Moves a draft Alazy saved to `trash`, if it is still there as it was saved: a draft, not
+    /// deleted, `size` bytes. A message with that Message-ID that was edited or filed since
+    /// is left alone.
+    pub async fn trash_draft(
+        &mut self,
+        folder: &str,
+        message_id: &str,
+        size: usize,
+        trash: &str,
+    ) -> Result<DraftFate> {
+        if self
+            .find_by_message_id(folder, message_id)
+            .await?
+            .is_empty()
+        {
+            return Ok(DraftFate::Gone);
         }
-        Ok(uids.len())
+        let id = message_id.trim().trim_matches(['<', '>']);
+        let same = self
+            .uid_search(&format!(
+                "DRAFT UNDELETED LARGER {} SMALLER {} HEADER Message-ID {}",
+                size.saturating_sub(1),
+                size + 1,
+                quote(id)?
+            ))
+            .await?;
+        if same.is_empty() {
+            return Ok(DraftFate::Changed);
+        }
+        let dest = quote(&utf7::encode(trash))?;
+        for uid in &same {
+            if self.caps.move_ {
+                self.exec(&format!("UID MOVE {uid} {dest}")).await?;
+            } else {
+                self.check_expungeable(*uid).await?;
+                self.exec(&format!("UID COPY {uid} {dest}")).await?;
+                self.expunge(*uid).await?;
+            }
+        }
+        Ok(DraftFate::Trashed)
     }
 
     // Plain EXPUNGE takes every message that carries \Deleted, so without UIDPLUS it can run

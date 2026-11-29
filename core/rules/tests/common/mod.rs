@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use lazymail_imap::MoveUndo;
 use lazymail_rules::{
-    DraftRef, GmailMoveUndo, Journal, Lease, MailOps, Result, INBOX_LABEL, UNDO_GMAIL_MOVE,
-    UNDO_IMAP_MOVE,
+    DraftFate, DraftRef, GmailMoveUndo, Journal, Lease, MailOps, Result, INBOX_LABEL,
+    UNDO_GMAIL_MOVE, UNDO_IMAP_MOVE,
 };
 use lazymail_store::{Flags, NewMessage, Store, StoreKey, TestWrapper};
 use tempfile::TempDir;
@@ -124,6 +124,8 @@ pub struct FakeOps {
     pub drafts: Vec<Vec<u8>>,
     /// Calls with this word in them fail.
     pub fail: Option<&'static str>,
+    /// What undoing a draft finds.
+    pub draft_fate: DraftFate,
 }
 
 impl FakeOps {
@@ -133,6 +135,7 @@ impl FakeOps {
             calls: Vec::new(),
             drafts: Vec::new(),
             fail: None,
+            draft_fate: DraftFate::Trashed,
         }
     }
 
@@ -200,6 +203,7 @@ impl MailOps for FakeOps {
         Ok(DraftRef::Imap {
             folder: "Drafts".into(),
             message_id: message_id.into(),
+            size: raw.len(),
         })
     }
 
@@ -231,10 +235,12 @@ impl MailOps for FakeOps {
         Ok(())
     }
 
-    async fn delete_draft(&mut self, draft: &DraftRef) -> Result<()> {
-        self.calls.push(format!("delete draft {draft:?}"));
-        self.drafts.pop();
-        Ok(())
+    async fn trash_draft(&mut self, draft: &DraftRef) -> Result<DraftFate> {
+        self.calls.push(format!("trash draft {draft:?}"));
+        if self.draft_fate == DraftFate::Trashed {
+            self.drafts.pop();
+        }
+        Ok(self.draft_fate)
     }
 }
 

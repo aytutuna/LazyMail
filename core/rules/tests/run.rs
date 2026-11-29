@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use common::{FakeOps, Held, Mailbox, NOW};
 use lazymail_rules::{
-    revert, run_new_mail, Action, Conditions, Context, Effect, Journal, Lease, Reverted, Rule,
-    RuleSet, RunOn, Stopped,
+    revert, run_new_mail, Action, Conditions, Context, DraftFate, Effect, Journal, Lease, Reverted,
+    Rule, RuleSet, RunOn, Stopped,
 };
 use lazymail_smtp::Address;
 use lazymail_sync::{Clock, Identity, MemoryFolder, Replica, MAIN_DEVICE};
@@ -433,6 +433,56 @@ async fn undo_puts_back_what_the_rules_changed_unless_it_changed_since() {
         revert(&mb.store, &mut ops, &other, NOW).await.unwrap(),
         Reverted::NotMine
     );
+}
+
+#[tokio::test]
+async fn undoing_a_forward_draft_that_was_edited_or_sent_leaves_it_alone() {
+    let mb = Mailbox::new();
+    let set = rules(vec![Rule::new(
+        "r",
+        from("shop@"),
+        vec![Action::ForwardDraft {
+            to: "books@example.org".into(),
+        }],
+    )]);
+    started(&mb, &set).await;
+    for n in 0..3 {
+        mb.add(mb.inbox, "shop@example.com", "Order", "x", NOW + n);
+    }
+    let me = me();
+    let mut ops = FakeOps::new(&mb);
+    run_new_mail(&cx(&me), &mb.store, &set, &mut ops, &mut Held(true))
+        .await
+        .unwrap();
+    let entries = mb.store.lock().unwrap().undo_entries(NOW).unwrap();
+    assert_eq!(entries.len(), 3);
+    assert_eq!(ops.drafts.len(), 3);
+
+    let mut results = Vec::new();
+    for (e, fate) in entries
+        .iter()
+        .zip([DraftFate::Changed, DraftFate::Gone, DraftFate::Trashed])
+    {
+        ops.draft_fate = fate;
+        results.push(revert(&mb.store, &mut ops, e, NOW).await.unwrap());
+    }
+    assert_eq!(
+        results,
+        [
+            Reverted::Skipped("the draft was changed or sent since"),
+            Reverted::Skipped("the draft is gone"),
+            Reverted::Restored
+        ]
+    );
+    // Only the draft that was still as saved went.
+    assert_eq!(ops.drafts.len(), 2);
+    assert!(mb
+        .store
+        .lock()
+        .unwrap()
+        .undo_entries(NOW)
+        .unwrap()
+        .is_empty());
 }
 
 #[tokio::test]

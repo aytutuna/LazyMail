@@ -9,12 +9,36 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, Result};
 
-/// A draft that Alazy saved, as far as it takes to delete it again.
+/// A draft that Alazy saved, with what it takes to tell later whether it is still the draft that
+/// was saved. The fields added after the first version are empty in older entries, which then
+/// never match.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum DraftRef {
-    Imap { folder: String, message_id: String },
-    Graph { id: String },
+    Imap {
+        folder: String,
+        message_id: String,
+        /// The saved message's size in bytes.
+        #[serde(default)]
+        size: usize,
+    },
+    Graph {
+        id: String,
+        #[serde(default)]
+        modified: String,
+        #[serde(default)]
+        parent: String,
+    },
+}
+
+/// What became of a draft when its Undo came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DraftFate {
+    /// Moved to the Trash.
+    Trashed,
+    Gone,
+    /// Edited, sent or filed since: left alone.
+    Changed,
 }
 
 /// What rules, archiving and Undo do to an account's mail. A method that moves a message
@@ -28,7 +52,8 @@ pub trait MailOps {
     async fn set_label(&mut self, message_id: i64, label: &str, on: bool) -> Result<()>;
     /// Saves the finished message in the account's Drafts without sending it.
     async fn save_draft(&mut self, raw: &[u8], message_id: &str) -> Result<DraftRef>;
-    async fn delete_draft(&mut self, draft: &DraftRef) -> Result<()>;
+    /// Moves the draft to the Trash when it is still as it was saved; otherwise leaves it.
+    async fn trash_draft(&mut self, draft: &DraftRef) -> Result<DraftFate>;
     /// Gmail files mail by label: takes the message out of the Inbox and puts `to` on it, and
     /// leaves an Undo entry. Other accounts refuse.
     async fn leave_inbox(&mut self, message_id: i64, to: Option<&str>, now: i64) -> Result<()>;
@@ -114,6 +139,7 @@ impl MailOps for ImapOps<'_> {
         Ok(DraftRef::Imap {
             folder,
             message_id: message_id.to_string(),
+            size: raw.len(),
         })
     }
 
@@ -145,11 +171,23 @@ impl MailOps for ImapOps<'_> {
         Ok(())
     }
 
-    async fn delete_draft(&mut self, draft: &DraftRef) -> Result<()> {
+    async fn trash_draft(&mut self, draft: &DraftRef) -> Result<DraftFate> {
         match draft {
-            DraftRef::Imap { folder, message_id } => {
-                self.conn.delete_by_message_id(folder, message_id).await?;
-                Ok(())
+            DraftRef::Imap {
+                folder,
+                message_id,
+                size,
+            } => {
+                let trash = role_folder(&self.store.lock().unwrap(), "trash", "Trash")?;
+                let fate = self
+                    .conn
+                    .trash_draft(folder, message_id, *size, &trash)
+                    .await?;
+                Ok(match fate {
+                    lazymail_imap::DraftFate::Trashed => DraftFate::Trashed,
+                    lazymail_imap::DraftFate::Gone => DraftFate::Gone,
+                    lazymail_imap::DraftFate::Changed => DraftFate::Changed,
+                })
             }
             DraftRef::Graph { .. } => Err(Error::Invalid("not a draft of this account".into())),
         }
@@ -157,12 +195,16 @@ impl MailOps for ImapOps<'_> {
 }
 
 fn drafts_folder(store: &Store) -> Result<String> {
+    role_folder(store, "drafts", "Drafts")
+}
+
+fn role_folder(store: &Store, role: &str, shown: &str) -> Result<String> {
     store
         .folders()?
         .into_iter()
-        .find(|f| f.role.as_deref() == Some("drafts"))
+        .find(|f| f.role.as_deref() == Some(role))
         .map(|f| f.name)
-        .ok_or_else(|| Error::NoFolder("Drafts".into()))
+        .ok_or_else(|| Error::NoFolder(shown.into()))
 }
 
 /// A Microsoft 365 account read through Graph. The store is the account's own handle, not the
@@ -228,8 +270,12 @@ impl<T: TokenSource> MailOps for GraphOps<'_, T> {
     }
 
     async fn save_draft(&mut self, raw: &[u8], _message_id: &str) -> Result<DraftRef> {
-        let id = self.graph.create_draft(raw).await?;
-        Ok(DraftRef::Graph { id })
+        let saved = self.graph.create_draft(raw).await?;
+        Ok(DraftRef::Graph {
+            id: saved.id,
+            modified: saved.last_modified_date_time,
+            parent: saved.parent_folder_id,
+        })
     }
 
     async fn leave_inbox(&mut self, _: i64, _: Option<&str>, _: i64) -> Result<()> {
@@ -240,9 +286,24 @@ impl<T: TokenSource> MailOps for GraphOps<'_, T> {
         Err(Error::Invalid("only Gmail files mail by label".into()))
     }
 
-    async fn delete_draft(&mut self, draft: &DraftRef) -> Result<()> {
+    async fn trash_draft(&mut self, draft: &DraftRef) -> Result<DraftFate> {
         match draft {
-            DraftRef::Graph { id } => Ok(self.graph.delete_draft(id).await?),
+            DraftRef::Graph {
+                id,
+                modified,
+                parent,
+            } => {
+                let saved = lazymail_graph::SavedDraft {
+                    id: id.clone(),
+                    last_modified_date_time: modified.clone(),
+                    parent_folder_id: parent.clone(),
+                };
+                Ok(match self.graph.trash_draft(&saved).await? {
+                    lazymail_graph::DraftFate::Trashed => DraftFate::Trashed,
+                    lazymail_graph::DraftFate::Gone => DraftFate::Gone,
+                    lazymail_graph::DraftFate::Changed => DraftFate::Changed,
+                })
+            }
             DraftRef::Imap { .. } => Err(Error::Invalid("not a draft of this account".into())),
         }
     }

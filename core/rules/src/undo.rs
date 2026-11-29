@@ -7,8 +7,8 @@ use crate::error::Result;
 use lazymail_imap::MoveUndo;
 
 use crate::ops::{
-    DraftRef, GmailMoveUndo, GraphMoveUndo, MailOps, INBOX_LABEL, UNDO_GMAIL_MOVE, UNDO_GRAPH_MOVE,
-    UNDO_IMAP_MOVE,
+    DraftFate, DraftRef, GmailMoveUndo, GraphMoveUndo, MailOps, INBOX_LABEL, UNDO_GMAIL_MOVE,
+    UNDO_GRAPH_MOVE, UNDO_IMAP_MOVE,
 };
 
 /// Kinds of Undo entry this crate writes, with the move kinds of `ops`. "imap-move", the plain
@@ -151,8 +151,11 @@ pub async fn revert<O: MailOps>(
         }
         DRAFT => {
             let e: DraftUndo = serde_json::from_slice(&entry.payload)?;
-            ops.delete_draft(&e.draft).await?;
-            Reverted::Restored
+            match ops.trash_draft(&e.draft).await? {
+                DraftFate::Trashed => Reverted::Restored,
+                DraftFate::Gone => Reverted::Skipped("the draft is gone"),
+                DraftFate::Changed => Reverted::Skipped("the draft was changed or sent since"),
+            }
         }
         _ => return Ok(Reverted::NotMine),
     };

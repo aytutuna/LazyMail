@@ -34,6 +34,26 @@ struct Created {
     id: String,
 }
 
+/// A draft made by `create_draft`, with what is needed to tell later whether it is still the
+/// message that was made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedDraft {
+    pub id: String,
+    pub last_modified_date_time: String,
+    pub parent_folder_id: String,
+}
+
+/// What became of a draft Alazy saved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DraftFate {
+    /// Moved to Deleted Items.
+    Trashed,
+    Gone,
+    /// Edited, sent or filed since: left alone.
+    Changed,
+}
+
 impl<T: TokenSource> Graph<T> {
     /// The Inbox rules, which are the ones Outlook shows.
     pub async fn message_rules(&self) -> Result<Vec<MessageRule>> {
@@ -59,11 +79,11 @@ impl<T: TokenSource> Graph<T> {
         Ok(())
     }
 
-    /// Saves a finished MIME message in Drafts without sending it; returns the draft's id.
-    pub async fn create_draft(&self, raw: &[u8]) -> Result<String> {
+    /// Saves a finished MIME message in Drafts without sending it.
+    pub async fn create_draft(&self, raw: &[u8]) -> Result<SavedDraft> {
         let url = self.url(&["me", "messages"], &[]);
         let body = STANDARD.encode(raw);
-        let created: Created = self
+        let created: SavedDraft = self
             .send(|c| {
                 c.post(url.clone())
                     .header(CONTENT_TYPE, "text/plain")
@@ -73,14 +93,39 @@ impl<T: TokenSource> Graph<T> {
             .json()
             .await
             .map_err(|e| Error::BadResponse(e.to_string()))?;
-        Ok(created.id)
+        Ok(created)
     }
 
-    /// Deletes a draft made by `create_draft`; one that is already gone is not an error.
-    pub async fn delete_draft(&self, id: &str) -> Result<()> {
-        let url = self.url(&["me", "messages", id], &[]);
-        match self.send(|c| c.delete(url.clone())).await {
-            Ok(_) | Err(Error::NotFound) => Ok(()),
+    /// Moves a draft made by `create_draft` to Deleted Items, if it is still that draft: in the
+    /// folder it was made in, not sent, not changed since. Otherwise it is left as it is.
+    pub async fn trash_draft(&self, draft: &SavedDraft) -> Result<DraftFate> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Now {
+            is_draft: bool,
+            last_modified_date_time: String,
+            parent_folder_id: String,
+        }
+        let url = self.url(
+            &["me", "messages", &draft.id],
+            &[("$select", "isDraft,lastModifiedDateTime,parentFolderId")],
+        );
+        let now: Now = match self.get_json(url).await {
+            Ok(now) => now,
+            Err(Error::NotFound) => return Ok(DraftFate::Gone),
+            Err(e) => return Err(e),
+        };
+        if !now.is_draft
+            || now.last_modified_date_time != draft.last_modified_date_time
+            || now.parent_folder_id != draft.parent_folder_id
+        {
+            return Ok(DraftFate::Changed);
+        }
+        let url = self.url(&["me", "messages", &draft.id, "move"], &[]);
+        let body = serde_json::json!({ "destinationId": "deleteditems" });
+        match self.send(|c| c.post(url.clone()).json(&body)).await {
+            Ok(_) => Ok(DraftFate::Trashed),
+            Err(Error::NotFound) => Ok(DraftFate::Gone),
             Err(e) => Err(e),
         }
     }

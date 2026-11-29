@@ -18,7 +18,7 @@ use tempfile::TempDir;
 use crate::conn::{Connection, Credential, Server, Transport};
 use crate::folders;
 use crate::sync::{sync_folder, Policy, Progress, Summary};
-use crate::{Error, Imap, Stop, Update};
+use crate::{DraftFate, Error, Imap, Stop, Update};
 
 mod transcripts;
 
@@ -1264,33 +1264,76 @@ async fn labels_are_keywords_on_the_server() {
 
 #[tokio::test]
 #[ignore]
-async fn a_message_is_deleted_by_its_message_id() {
+async fn a_draft_goes_to_the_trash_only_while_it_is_as_it_was_saved() {
     servers!(env);
     let mut conn = env.open().await;
-    let name = unique("del");
-    create(&mut conn, &name).await;
-    for id in ["keep@example.com", "drop@example.com"] {
-        let raw = plain("d", id, "Tue, 03 Jan 2023 10:00:00 +0000");
-        conn.append_message(&name, &raw, Flags::default())
-            .await
-            .unwrap();
-    }
+    let drafts = unique("drafts");
+    let trash = unique("trash");
+    create(&mut conn, &drafts).await;
+    create(&mut conn, &trash).await;
+    let draft = Flags {
+        draft: true,
+        ..Flags::default()
+    };
+    let saved = plain("d", "drop@example.com", "Tue, 03 Jan 2023 10:00:00 +0000");
+    let keep = plain("d", "keep@example.com", "Tue, 03 Jan 2023 10:00:00 +0000");
+    let edited = plain(
+        "d2",
+        "edited@example.com",
+        "Tue, 03 Jan 2023 10:00:00 +0000",
+    );
+    let sent = plain("d", "sent@example.com", "Tue, 03 Jan 2023 10:00:00 +0000");
+    conn.append_message(&drafts, &saved, draft).await.unwrap();
+    conn.append_message(&drafts, &keep, draft).await.unwrap();
+    // The person edited this one: same Message-ID, other size.
+    conn.append_message(&drafts, &edited, draft).await.unwrap();
+    // This one lost its draft flag, as a sent message filed in the same folder would.
+    conn.append_message(&drafts, &sent, Flags::default())
+        .await
+        .unwrap();
+
+    let fate = |m: &Vec<u8>| m.len();
     assert_eq!(
-        conn.delete_by_message_id(&name, "<drop@example.com>")
+        conn.trash_draft(&drafts, "<drop@example.com>", fate(&saved), &trash)
             .await
             .unwrap(),
-        1
+        DraftFate::Trashed
     );
     assert!(conn
-        .find_by_message_id(&name, "drop@example.com")
+        .find_by_message_id(&drafts, "drop@example.com")
         .await
         .unwrap()
         .is_empty());
     assert_eq!(
-        conn.find_by_message_id(&name, "keep@example.com")
+        conn.find_by_message_id(&trash, "drop@example.com")
             .await
             .unwrap()
             .len(),
         1
     );
+    assert_eq!(
+        conn.trash_draft(&drafts, "<drop@example.com>", fate(&saved), &trash)
+            .await
+            .unwrap(),
+        DraftFate::Gone
+    );
+    assert_eq!(
+        conn.trash_draft(&drafts, "<edited@example.com>", fate(&edited) - 3, &trash)
+            .await
+            .unwrap(),
+        DraftFate::Changed
+    );
+    assert_eq!(
+        conn.trash_draft(&drafts, "<sent@example.com>", fate(&sent), &trash)
+            .await
+            .unwrap(),
+        DraftFate::Changed
+    );
+    for id in ["keep@example.com", "edited@example.com", "sent@example.com"] {
+        assert_eq!(
+            conn.find_by_message_id(&drafts, id).await.unwrap().len(),
+            1,
+            "{id} stays"
+        );
+    }
 }

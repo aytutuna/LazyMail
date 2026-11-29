@@ -15,7 +15,7 @@ pub mod utf7;
 #[cfg(test)]
 mod tests;
 
-pub use actions::{MoveUndo, Placed};
+pub use actions::{DraftFate, MoveUndo, Placed};
 pub use blobs::BlobRef;
 pub use conn::{Capabilities, Connection, Credential, RemoteFolder, Server, Transport};
 pub use error::{Error, Result};
