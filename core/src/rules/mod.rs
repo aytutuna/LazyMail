@@ -208,14 +208,25 @@ impl Shared {
                     ),
                 )
             }
-            _ => (
-                vec![rule.id.clone()],
-                format!(
-                    "Remove it on the server yourself: the Sieve script \"{}\" or the Outlook rule \"Alazy: {}\".",
-                    lazymail_rules::SCRIPT_NAME,
-                    rule.name
-                ),
-            ),
+            _ => {
+                // The account is not on this device, so its kind is unknown: release all of its
+                // server rules, since removing the Sieve script would stop every one of them.
+                let account = rule.conditions.account.as_deref().unwrap_or_default();
+                let all: Vec<&Rule> = set
+                    .rules()
+                    .iter()
+                    .filter(|r| r.id == rule.id || (r.on == RunOn::Server && r.only_for(account)))
+                    .collect();
+                let names: Vec<&str> = all.iter().map(|r| r.name.as_str()).collect();
+                (
+                    all.iter().map(|r| r.id.clone()).collect(),
+                    format!(
+                        "Remove it on the server yourself: the Sieve script \"{}\" or the Outlook rules \"Alazy: <name>\". All of this account's server rules ({}) run on the computer from now on.",
+                        lazymail_rules::SCRIPT_NAME,
+                        names.join(", ")
+                    ),
+                )
+            }
         };
         set.mark_on_computer(&ids);
         self.save_rule_set(&set).await?;
