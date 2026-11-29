@@ -24,7 +24,7 @@ if ($LASTEXITCODE -ne 0) { $lines | Write-Host; throw "lazymail-cli exited with 
 $lines | Write-Host
 
 function Field([string] $name) { $lines | Where-Object { $_ -like "${name}: *" } | ForEach-Object { $_.Substring($name.Length + 2) } }
-function Same([string] $a, [string] $b) { ($a -replace '^\\\?\', '').TrimEnd('\') -eq ($b -replace '^\\\?\', '').TrimEnd('\') }
+function Same([string] $a, [string] $b) { [IO.Path]::GetFullPath($a).TrimEnd('\') -ieq [IO.Path]::GetFullPath($b).TrimEnd('\') }
 
 $from = Field 'backends from'
 if (-not (Same $from $Dir)) { throw "the backends came from '$from', not '$Dir'" }
