@@ -792,6 +792,42 @@ async fn of_two_computers_nothing_is_done_twice_when_the_lease_moves() {
 }
 
 #[tokio::test]
+async fn a_device_that_takes_over_finds_mail_a_sync_stored_newest_first() {
+    let (mut a, mut b, time) = two_devices().await;
+    a.set(MAIN_DEVICE, &a.id().to_string()).await.unwrap();
+    b.pull().await.unwrap();
+    let set = rules(vec![Rule::new("r", from("shop@"), vec![Action::Flag])]);
+    let (mb_a, mb_b) = (Mailbox::new(), Mailbox::new());
+    mb_a.add(mb_a.inbox, "shop@example.com", "There", "x", NOW);
+    let me = me();
+    let mut ops_a = FakeOps::new(&mb_a);
+    let first = run_new_mail(&cx(&me), &mb_a.store, &set, &mut ops_a, &mut a)
+        .await
+        .unwrap();
+    assert!(first.first_run);
+
+    // The other computer downloads the Inbox newest first, so the old mail gets the highest
+    // arrival numbers. The main computer went offline before it ran any of this.
+    let mut new = Vec::new();
+    for (subject, date) in [("C", NOW + 3), ("B", NOW + 2), ("A", NOW + 1), ("Same", NOW)] {
+        new.push(mb_b.add(mb_b.inbox, "shop@example.com", subject, "x", date));
+    }
+    let older = mb_b.add(mb_b.inbox, "shop@example.com", "Older", "x", NOW - 50);
+    b.pull().await.unwrap();
+    time.advance_minutes(13);
+    let mut ops_b = FakeOps::new(&mb_b);
+    let took = run_new_mail(&cx(&me), &mb_b.store, &set, &mut ops_b, &mut b)
+        .await
+        .unwrap();
+    assert_eq!(took.stopped, None);
+    assert_eq!(took.processed, 4, "{took:?}");
+    for id in new {
+        assert!(mb_b.message(id).flags.flagged);
+    }
+    assert!(!mb_b.message(older).flags.flagged);
+}
+
+#[tokio::test]
 async fn a_folder_that_is_loaded_again_does_not_run_the_rules_again() {
     let (mut a, _, _) = two_devices().await;
     let mb = Mailbox::new();

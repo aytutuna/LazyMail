@@ -58,14 +58,24 @@ impl Store {
         )?)
     }
 
-    /// The newest arrival number among the scope's messages dated `date` or earlier, 0 for none.
-    pub fn arrival_dated_by(&self, scope: &Scope, date: i64) -> Result<i64> {
+    /// The messages in the scope dated exactly `date`.
+    pub fn ids_dated(&self, scope: &Scope, date: i64) -> Result<Vec<i64>> {
+        let (clause, mut args) = scope.clause();
+        args.push(Value::Integer(date));
+        let mut st = self
+            .conn
+            .prepare(&format!("SELECT m.id FROM messages m WHERE {clause} AND m.date = ?"))?;
+        let rows = st.query_map(params_from_iter(args), |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The lowest arrival number among the scope's messages dated `date` or later. A sync stores
+    /// the newest mail first, so arrival order says nothing about dates beyond this.
+    pub fn first_arrival_from(&self, scope: &Scope, date: i64) -> Result<Option<i64>> {
         let (clause, mut args) = scope.clause();
         args.push(Value::Integer(date));
         Ok(self.conn.query_row(
-            &format!(
-                "SELECT coalesce(max(m.arrival), 0) FROM messages m WHERE {clause} AND m.date <= ?"
-            ),
+            &format!("SELECT min(m.arrival) FROM messages m WHERE {clause} AND m.date >= ?"),
             params_from_iter(args),
             |r| r.get(0),
         )?)

@@ -118,12 +118,26 @@ pub async fn run_new_mail<O: MailOps, L: Lease + Journal>(
             (Some(mark), _) => mark,
             (None, None) => {
                 s.set_rules_watermark(s.last_arrival()?)?;
-                done = Some(Done::starting_at(s.newest_date(&scope)?));
+                let floor = s.newest_date(&scope)?;
+                let mut started = Done::starting_at(floor);
+                // Mail dated the second of the floor cannot be told from mail that arrives
+                // later in that second by its date, so the first is named.
+                for id in s.ids_dated(&scope, floor)? {
+                    if let Some(m) = s.message(id)? {
+                        started.add(&m);
+                    }
+                }
+                done = Some(started);
                 report.first_run = true;
                 0
             }
-            // Another device has started: what was there then is left alone here too.
-            (None, Some(d)) => s.arrival_dated_by(&scope, d.floor())?,
+            // Another device has started: mail dated before its floor is left alone here too,
+            // which `Done::has` sees. Arrival order does not follow date order, so the start is
+            // the first arrival of anything from the floor on.
+            (None, Some(d)) => match s.first_arrival_from(&scope, d.floor())? {
+                Some(first) => first - 1,
+                None => s.last_arrival()?,
+            },
         };
         if report.first_run {
             Vec::new()
