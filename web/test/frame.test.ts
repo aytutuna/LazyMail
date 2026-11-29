@@ -24,3 +24,23 @@ test("the html passes through unchanged", () => {
   const email = `<p class="a">5 &lt; 6 & "q" '</p><script>x</script>`;
   assert.ok(frameDocument(email).includes(email));
 });
+
+test("allowed sources reach the frame policy", () => {
+  const doc = frameDocument("hi", { allowed: ["https://img.example.com"] });
+  assert.ok(doc.includes("img-src cid: data: https://img.example.com;"));
+});
+
+test("dark mode recolours an email that sets no colours", () => {
+  const doc = frameDocument("<p>hi</p>", { dark: true });
+  assert.ok(doc.includes("background:#1c1c1e"));
+});
+
+test("dark mode leaves an email with its own colours on a light page", () => {
+  const doc = frameDocument(`<p style="color:#333">hi</p>`, { dark: true });
+  assert.ok(doc.includes("background:#fff"));
+  assert.ok(!doc.includes("#1c1c1e"));
+});
+
+test("light mode adds no style", () => {
+  assert.ok(!frameDocument("<p>hi</p>").includes("<style>"));
+});
