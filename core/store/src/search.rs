@@ -116,6 +116,28 @@ fn plan(text: &str) -> Text {
 }
 
 impl Store {
+    /// The list row of one message, with its preview as the snippet.
+    pub(crate) fn hit(&self, id: i64) -> Result<SearchHit> {
+        let mut head = self.conn.prepare_cached(
+            "SELECT folder_id, thread_id, subject, from_name, from_addr, date, flags, has_attachments, preview
+             FROM messages WHERE id = ?1",
+        )?;
+        Ok(head.query_row([id], |r| {
+            Ok(SearchHit {
+                message_id: id,
+                folder_id: r.get(0)?,
+                thread_id: r.get(1)?,
+                subject: r.get(2)?,
+                from_name: r.get(3)?,
+                from_addr: r.get(4)?,
+                date: r.get(5)?,
+                flags: Flags::from_bits(r.get(6)?),
+                has_attachments: r.get(7)?,
+                snippet: r.get(8)?,
+            })
+        })?)
+    }
+
     /// Keyword search, newest first.
     pub fn search(&self, q: &SearchQuery) -> Result<Vec<SearchHit>> {
         let mut sql = String::from("SELECT m.id FROM messages m");
@@ -224,25 +246,8 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?;
 
         let mut hits = Vec::with_capacity(ids.len());
-        let mut head = self.conn.prepare_cached(
-            "SELECT folder_id, thread_id, subject, from_name, from_addr, date, flags, has_attachments, preview
-             FROM messages WHERE id = ?1",
-        )?;
         for id in ids {
-            let mut hit = head.query_row([id], |r| {
-                Ok(SearchHit {
-                    message_id: id,
-                    folder_id: r.get(0)?,
-                    thread_id: r.get(1)?,
-                    subject: r.get(2)?,
-                    from_name: r.get(3)?,
-                    from_addr: r.get(4)?,
-                    date: r.get(5)?,
-                    flags: Flags::from_bits(r.get(6)?),
-                    has_attachments: r.get(7)?,
-                    snippet: r.get(8)?,
-                })
-            })?;
+            let mut hit = self.hit(id)?;
             if let (Some(t), Some(m)) = (table, &matcher) {
                 let mut sn = self.conn.prepare_cached(&format!(
                     "SELECT snippet({t}, -1, char(1), char(2), '…', 16) FROM {t} WHERE {t} MATCH ?1 AND rowid = ?2"

@@ -12,6 +12,7 @@ mod rules;
 mod schema;
 mod search;
 mod secrets;
+mod views;
 mod wrap;
 
 use std::cell::{Cell, RefCell};
@@ -29,6 +30,7 @@ pub use messages::{Attachment, Flags, Message, NewAttachment, NewMessage};
 pub use organize::{BatchCounts, Brief, OrganizeMove, Scope, SenderDecision, SenderGroup};
 pub use outbox::{OutboxItem, OutboxState};
 pub use search::{SearchHit, SearchQuery, MARK_END, MARK_START};
+pub use views::{Counts, LabelCount, ThreadRow};
 #[cfg(feature = "test-wrapper")]
 pub use wrap::TestWrapper;
 pub use wrap::{load_or_create_key, write_durably, StoreKey, Wrapper};
