@@ -12,7 +12,7 @@ pub enum Scope {
 }
 
 impl Scope {
-    fn clause(&self) -> (String, Vec<Value>) {
+    pub(crate) fn clause(&self) -> (String, Vec<Value>) {
         match self {
             Scope::Folders(ids) if ids.is_empty() => ("0".into(), Vec::new()),
             Scope::Folders(ids) => {

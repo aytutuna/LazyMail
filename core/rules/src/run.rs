@@ -5,7 +5,7 @@ use lazymail_store::{Flags, Message, Store};
 
 use crate::error::{Error, Result};
 use crate::model::{plain_text, Action, Rule, RuleSet, RunOn, Verdict};
-use crate::ops::{Lease, MailOps};
+use crate::ops::{Lease, MailOps, INBOX_LABEL};
 use crate::undo::{self, DraftUndo, FlagsUndo, LabelUndo};
 
 /// Most messages one run looks at; the next run takes the rest.
@@ -26,6 +26,9 @@ pub struct Context<'a> {
     pub me: &'a Address,
     /// Unix seconds.
     pub now: i64,
+    /// A Gmail account files mail by label: its Inbox is the \Inbox label on All Mail rows, and
+    /// a move is a label change.
+    pub gmail: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,19 +102,13 @@ pub async fn run_new_mail<O: MailOps, L: Lease>(
     }
     let ids = {
         let s = store.lock().unwrap();
-        let Some(inbox) = s
-            .folders()?
-            .into_iter()
-            .find(|f| f.role.as_deref() == Some("inbox"))
-        else {
-            return Ok(report);
-        };
+        let scope = s.inbox_scope(cx.gmail)?;
         let Some(mark) = s.rules_watermark()? else {
             s.set_rules_watermark(s.last_arrival()?)?;
             report.first_run = true;
             return Ok(report);
         };
-        s.messages_after(mark, inbox.id, BATCH + 1)?
+        s.messages_after(&scope, mark, BATCH + 1)?
     };
     report.more = ids.len() > BATCH;
     let mine: Vec<&Rule> = rules
@@ -215,6 +212,17 @@ async fn act<O: MailOps>(
                 .lock()
                 .unwrap()
                 .push_undo(undo::LABEL, &serde_json::to_vec(&entry)?, cx.now)?;
+            Ok(Effect::Done)
+        }
+        Action::Move { folder } if cx.gmail => {
+            let out = !now.labels.iter().any(|l| l == INBOX_LABEL);
+            let has = now.labels.contains(folder);
+            if out && has {
+                return Ok(Effect::Unchanged);
+            }
+            // Only a label this rule put on is taken off again by Undo.
+            let to = Some(folder.as_str()).filter(|_| !has);
+            ops.leave_inbox(m.id, to, cx.now).await?;
             Ok(Effect::Done)
         }
         Action::Move { folder } => {

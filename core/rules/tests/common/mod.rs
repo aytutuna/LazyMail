@@ -3,7 +3,9 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-use lazymail_rules::{DraftRef, Lease, MailOps, Result};
+use lazymail_rules::{
+    DraftRef, GmailMoveUndo, Lease, MailOps, Result, INBOX_LABEL, UNDO_GMAIL_MOVE,
+};
 use lazymail_store::{Flags, NewMessage, Store, StoreKey, TestWrapper};
 use tempfile::TempDir;
 
@@ -42,6 +44,31 @@ impl Mailbox {
             drafts,
             _dir: dir,
         }
+    }
+
+    /// A Gmail account: no Inbox folder, all mail in All Mail, the Inbox a label on the rows.
+    pub fn gmail() -> Mailbox {
+        let mut mb = Mailbox::new();
+        {
+            let s = mb.store.lock().unwrap();
+            s.remove_folder(mb.inbox).unwrap();
+            s.remove_folder(mb.archive).unwrap();
+        }
+        let all = mb
+            .store
+            .lock()
+            .unwrap()
+            .upsert_folder("[Gmail]/All Mail", Some("all"))
+            .unwrap()
+            .id;
+        mb.inbox = all;
+        mb.archive = all;
+        mb
+    }
+
+    pub fn label(&self, id: i64, labels: &[&str]) {
+        let labels: Vec<String> = labels.iter().map(|l| l.to_string()).collect();
+        self.store.lock().unwrap().set_labels(id, &labels).unwrap();
     }
 
     pub fn add(&self, folder: i64, from: &str, subject: &str, body: &str, date: i64) -> i64 {
@@ -161,6 +188,34 @@ impl MailOps for FakeOps {
             folder: "Drafts".into(),
             message_id: message_id.into(),
         })
+    }
+
+    async fn leave_inbox(&mut self, message_id: i64, to: Option<&str>, now: i64) -> Result<()> {
+        let call = format!("leave inbox {message_id} {to:?}");
+        self.check(&call)?;
+        self.calls.push(call);
+        let s = self.store.lock().unwrap();
+        let mut labels = s.labels(message_id)?;
+        labels.retain(|l| l != INBOX_LABEL);
+        labels.extend(to.map(str::to_string));
+        s.set_labels(message_id, &labels)?;
+        let undo = GmailMoveUndo {
+            message_id,
+            label: to.map(str::to_string),
+        };
+        s.push_undo(UNDO_GMAIL_MOVE, &serde_json::to_vec(&undo).unwrap(), now)?;
+        Ok(())
+    }
+
+    async fn return_to_inbox(&mut self, message_id: i64, from: Option<&str>) -> Result<()> {
+        self.calls
+            .push(format!("return to inbox {message_id} {from:?}"));
+        let s = self.store.lock().unwrap();
+        let mut labels = s.labels(message_id)?;
+        labels.retain(|l| Some(l.as_str()) != from);
+        labels.push(INBOX_LABEL.to_string());
+        s.set_labels(message_id, &labels)?;
+        Ok(())
     }
 
     async fn delete_draft(&mut self, draft: &DraftRef) -> Result<()> {

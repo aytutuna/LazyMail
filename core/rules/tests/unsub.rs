@@ -238,7 +238,7 @@ async fn archiving_by_sender_moves_the_inbox_mail_but_not_flagged_mail_and_each_
         )
         .unwrap();
 
-    let plan = plan_archive(&mb.store.lock().unwrap(), "news@news.example").unwrap();
+    let plan = plan_archive(&mb.store.lock().unwrap(), "news@news.example", false).unwrap();
     assert_eq!(plan.messages, [b, a]);
     assert_eq!(plan.kept_flagged, 1);
     assert_eq!(plan.folder, "Archive");
@@ -265,7 +265,7 @@ async fn a_message_that_cannot_move_does_not_stop_the_others() {
     let mb = Mailbox::new();
     mb.add(mb.inbox, "news@news.example", "One", "x", NOW - 2);
     mb.add(mb.inbox, "news@news.example", "Two", "x", NOW - 1);
-    let plan = plan_archive(&mb.store.lock().unwrap(), "news@news.example").unwrap();
+    let plan = plan_archive(&mb.store.lock().unwrap(), "news@news.example", false).unwrap();
     let mut ops = FakeOps::new(&mb);
     ops.fail = Some("move 1 ");
     let report = archive(&plan, &mut ops, NOW).await;
@@ -280,6 +280,6 @@ fn archiving_needs_an_archive_folder() {
         let s = mb.store.lock().unwrap();
         s.remove_folder(mb.archive).unwrap();
     }
-    let err = plan_archive(&mb.store.lock().unwrap(), "news@news.example").unwrap_err();
+    let err = plan_archive(&mb.store.lock().unwrap(), "news@news.example", false).unwrap_err();
     assert!(matches!(err, Error::NoFolder(_)));
 }

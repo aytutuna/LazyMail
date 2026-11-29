@@ -7,7 +7,7 @@ mod types;
 
 use std::sync::Arc;
 
-use lazymail_accounts::{tls_config, MailAccess};
+use lazymail_accounts::{tls_config, MailAccess, Provider};
 use lazymail_imap::Server;
 use lazymail_rules::{
     plan_server, run_new_mail, Context, Effect, GraphOps, ImapOps, Lease, ManageSieve, Rule,
@@ -22,11 +22,12 @@ use crate::types::CoreEvent;
 
 pub use types::*;
 
-const RULE_UNDO_KINDS: [&str; 4] = [
+const RULE_UNDO_KINDS: [&str; 5] = [
     "rule-flags",
     "rule-label",
     "rule-draft",
     lazymail_rules::UNDO_GRAPH_MOVE,
+    lazymail_rules::UNDO_GMAIL_MOVE,
 ];
 /// The engine choices the person made for these kinds of task (`ai_set_task_engine`).
 const PROPOSE_TASK: &str = "rules";
@@ -150,6 +151,7 @@ impl Shared {
             account: &acc.id,
             me: &me,
             now: self.now(),
+            gmail: acc.account.lock().unwrap().provider == Provider::Gmail,
         };
         let mut lease = MainComputer {
             shared: self,
@@ -505,9 +507,11 @@ impl Shared {
 
     pub(crate) fn archive_offer(&self, account_id: &str, sender: &str) -> Result<ArchiveOffer> {
         let acc = self.account(account_id)?;
+        let gmail = acc.account.lock().unwrap().provider == Provider::Gmail;
         let plan = self.rules_result(lazymail_rules::plan_archive(
             &acc.store.lock().unwrap(),
             sender,
+            gmail,
         ))?;
         Ok(ArchiveOffer {
             sender: plan.sender,
@@ -524,9 +528,11 @@ impl Shared {
         sender: &str,
     ) -> Result<ArchiveResult> {
         let acc = self.account(account_id)?;
+        let gmail = acc.account.lock().unwrap().provider == Provider::Gmail;
         let plan = self.rules_result(lazymail_rules::plan_archive(
             &acc.store.lock().unwrap(),
             sender,
+            gmail,
         ))?;
         let now = self.now();
         let report = on_server!(self, acc, ImapOps, GraphOps, |ops| {

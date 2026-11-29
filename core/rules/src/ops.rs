@@ -29,6 +29,11 @@ pub trait MailOps {
     /// Saves the finished message in the account's Drafts without sending it.
     async fn save_draft(&mut self, raw: &[u8], message_id: &str) -> Result<DraftRef>;
     async fn delete_draft(&mut self, draft: &DraftRef) -> Result<()>;
+    /// Gmail files mail by label: takes the message out of the Inbox and puts `to` on it, and
+    /// leaves an Undo entry. Other accounts refuse.
+    async fn leave_inbox(&mut self, message_id: i64, to: Option<&str>, now: i64) -> Result<()>;
+    /// What `leave_inbox` did, the other way, without an entry of its own.
+    async fn return_to_inbox(&mut self, message_id: i64, from: Option<&str>) -> Result<()>;
 }
 
 /// Whether this device may do scheduled work now.
@@ -92,6 +97,34 @@ impl MailOps for ImapOps<'_> {
         })
     }
 
+    async fn leave_inbox(&mut self, message_id: i64, to: Option<&str>, now: i64) -> Result<()> {
+        if !self.conn.is_gmail() {
+            return Err(Error::Invalid("only Gmail files mail by label".into()));
+        }
+        let add: Vec<String> = to.map(str::to_string).into_iter().collect();
+        self.conn
+            .set_gmail_labels(self.store, message_id, &add, &[INBOX_LABEL.to_string()])
+            .await?;
+        let undo = GmailMoveUndo {
+            message_id,
+            label: to.map(str::to_string),
+        };
+        let payload = serde_json::to_vec(&undo)?;
+        self.store
+            .lock()
+            .unwrap()
+            .push_undo(UNDO_GMAIL_MOVE, &payload, now)?;
+        Ok(())
+    }
+
+    async fn return_to_inbox(&mut self, message_id: i64, from: Option<&str>) -> Result<()> {
+        let remove: Vec<String> = from.map(str::to_string).into_iter().collect();
+        self.conn
+            .set_gmail_labels(self.store, message_id, &[INBOX_LABEL.to_string()], &remove)
+            .await?;
+        Ok(())
+    }
+
     async fn delete_draft(&mut self, draft: &DraftRef) -> Result<()> {
         match draft {
             DraftRef::Imap { folder, message_id } => {
@@ -120,6 +153,17 @@ pub struct GraphOps<'a, T> {
 }
 
 pub const UNDO_GRAPH_MOVE: &str = "graph-move";
+pub const UNDO_GMAIL_MOVE: &str = "rule-gmail-move";
+
+/// Gmail's label for mail in the Inbox.
+pub const INBOX_LABEL: &str = "\\Inbox";
+
+/// A Gmail message that left the Inbox, and the label it got instead.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GmailMoveUndo {
+    pub message_id: i64,
+    pub label: Option<String>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GraphMoveUndo {
@@ -162,6 +206,14 @@ impl<T: TokenSource> MailOps for GraphOps<'_, T> {
     async fn save_draft(&mut self, raw: &[u8], _message_id: &str) -> Result<DraftRef> {
         let id = self.graph.create_draft(raw).await?;
         Ok(DraftRef::Graph { id })
+    }
+
+    async fn leave_inbox(&mut self, _: i64, _: Option<&str>, _: i64) -> Result<()> {
+        Err(Error::Invalid("only Gmail files mail by label".into()))
+    }
+
+    async fn return_to_inbox(&mut self, _: i64, _: Option<&str>) -> Result<()> {
+        Err(Error::Invalid("only Gmail files mail by label".into()))
     }
 
     async fn delete_draft(&mut self, draft: &DraftRef) -> Result<()> {

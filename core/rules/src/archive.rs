@@ -10,6 +10,8 @@ pub struct ArchivePlan {
     pub sender: String,
     pub folder_id: i64,
     pub folder: String,
+    /// The account files mail by label, so archiving takes the message out of the Inbox label.
+    pub gmail: bool,
     /// The Inbox messages from the sender that will move, newest first.
     pub messages: Vec<i64>,
     /// Flagged messages from the sender, which stay.
@@ -17,15 +19,23 @@ pub struct ArchivePlan {
 }
 
 /// What would move: the Inbox mail from one address, except flagged mail. Nothing moves until
-/// `archive` is called with the plan.
-pub fn plan_archive(store: &Store, sender: &str) -> Result<ArchivePlan> {
+/// `archive` is called with the plan. Gmail has no Archive folder: archiving there only takes
+/// the message out of the Inbox, and the plan names All Mail.
+pub fn plan_archive(store: &Store, sender: &str, gmail: bool) -> Result<ArchivePlan> {
     let folders = store.folders()?;
     let role = |r: &str| folders.iter().find(|f| f.role.as_deref() == Some(r));
-    let inbox = role("inbox").ok_or_else(|| Error::NoFolder("Inbox".into()))?;
-    let archive = role("archive").ok_or_else(|| Error::NoFolder("Archive".into()))?;
+    if !gmail {
+        role("inbox").ok_or_else(|| Error::NoFolder("Inbox".into()))?;
+    }
+    let archive = if gmail {
+        role("all").ok_or_else(|| Error::NoFolder("All Mail".into()))?
+    } else {
+        role("archive").ok_or_else(|| Error::NoFolder("Archive".into()))?
+    };
+    let scope = store.inbox_scope(gmail)?;
     let mut messages = Vec::new();
     let mut kept_flagged = 0;
-    for id in store.messages_from(sender, inbox.id)? {
+    for id in store.messages_from(sender, &scope)? {
         match store.message(id)? {
             Some(m) if m.flags.flagged => kept_flagged += 1,
             Some(_) => messages.push(id),
@@ -36,6 +46,7 @@ pub fn plan_archive(store: &Store, sender: &str) -> Result<ArchivePlan> {
         sender: sender.to_string(),
         folder_id: archive.id,
         folder: archive.name.clone(),
+        gmail,
         messages,
         kept_flagged,
     })
@@ -53,7 +64,12 @@ pub struct ArchiveReport {
 pub async fn archive<O: MailOps>(plan: &ArchivePlan, ops: &mut O, now: i64) -> ArchiveReport {
     let mut report = ArchiveReport::default();
     for id in &plan.messages {
-        match ops.move_to(*id, plan.folder_id, now).await {
+        let moved = if plan.gmail {
+            ops.leave_inbox(*id, None, now).await
+        } else {
+            ops.move_to(*id, plan.folder_id, now).await
+        };
+        match moved {
             Ok(()) => report.moved += 1,
             Err(e) => report.failed.push((*id, e.to_string())),
         }

@@ -102,14 +102,15 @@ fn arrival_numbers_start_from_the_row_numbers_of_an_older_store() {
     .unwrap();
     drop(conn);
     let store = Store::open(dir.path(), &key, wrapper).unwrap();
+    let scope = store.inbox_scope(false).unwrap();
     assert_eq!(store.last_arrival().unwrap(), b);
     assert_eq!(
-        store.messages_after(0, inbox.id, 10).unwrap(),
+        store.messages_after(&scope, 0, 10).unwrap(),
         vec![(a, a), (b, b)]
     );
     let c = store.insert_message(&msg(inbox.id, "c", "x", 3)).unwrap();
     assert_eq!(
-        store.messages_after(b, inbox.id, 10).unwrap(),
+        store.messages_after(&scope, b, 10).unwrap(),
         vec![(c, b + 1)]
     );
 }
@@ -1555,11 +1556,36 @@ fn sender_groups_and_organizer_queue() {
 }
 
 #[test]
+fn the_gmail_inbox_is_the_label_not_a_folder() {
+    let dir = TempDir::new().unwrap();
+    let (store, ..) = open(&dir);
+    let all = store
+        .upsert_folder("[Gmail]/All Mail", Some("all"))
+        .unwrap();
+    let a = store.insert_message(&msg(all.id, "a", "x", 100)).unwrap();
+    let b = store.insert_message(&msg(all.id, "b", "x", 200)).unwrap();
+    store.set_labels(b, &[r"\Inbox".to_string()]).unwrap();
+    let scope = store.inbox_scope(true).unwrap();
+    assert_eq!(store.messages_after(&scope, 0, 10).unwrap(), vec![(b, b)]);
+    assert_eq!(
+        store.messages_from("ANN@example.com", &scope).unwrap(),
+        vec![b]
+    );
+    // Without the label a message is not in the Inbox; without an Inbox folder nothing is.
+    assert!(store
+        .messages_after(&store.inbox_scope(false).unwrap(), 0, 10)
+        .unwrap()
+        .is_empty());
+    let _ = a;
+}
+
+#[test]
 fn rules_progress_new_mail_and_digests() {
     let dir = TempDir::new().unwrap();
     let (store, ..) = open(&dir);
     let inbox = store.upsert_folder("INBOX", Some("inbox")).unwrap();
     let other = store.upsert_folder("Other", None).unwrap();
+    let scope = store.inbox_scope(false).unwrap();
     assert_eq!(store.rules_watermark().unwrap(), None);
     assert_eq!(store.last_arrival().unwrap(), 0);
 
@@ -1570,7 +1596,7 @@ fn rules_progress_new_mail_and_digests() {
     assert_eq!(store.last_arrival().unwrap(), d);
     let rows = |after: i64, limit: usize| -> Vec<i64> {
         store
-            .messages_after(after, inbox.id, limit)
+            .messages_after(&scope, after, limit)
             .unwrap()
             .into_iter()
             .map(|(id, _)| id)
@@ -1589,18 +1615,18 @@ fn rules_progress_new_mail_and_digests() {
     let reused = store.insert_message(&msg(inbox.id, "e", "x", 500)).unwrap();
     assert_eq!(reused, d);
     assert_eq!(
-        store.messages_after(d, inbox.id, 10).unwrap(),
+        store.messages_after(&scope, d, 10).unwrap(),
         vec![(reused, d + 1)]
     );
     assert_eq!(store.last_arrival().unwrap(), d + 1);
     store.set_rules_watermark(d + 1).unwrap();
 
     assert_eq!(
-        store.messages_from("ANN@example.com", inbox.id).unwrap(),
+        store.messages_from("ANN@example.com", &scope).unwrap(),
         vec![d, b, a]
     );
     assert!(store
-        .messages_from("nobody@example.com", inbox.id)
+        .messages_from("nobody@example.com", &scope)
         .unwrap()
         .is_empty());
     assert_eq!(store.messages_between(200, 400).unwrap(), vec![b, c]);

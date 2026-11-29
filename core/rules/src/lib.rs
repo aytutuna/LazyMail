@@ -26,7 +26,10 @@ pub use digest::{
 pub use error::{Error, Result};
 pub use managesieve::{Capabilities, ManageSieve, Script, Transport, PORT as MANAGESIEVE_PORT};
 pub use model::{Action, Conditions, Rule, RuleSet, RunOn, Verdict, SETTING_KEY};
-pub use ops::{DraftRef, GraphMoveUndo, GraphOps, ImapOps, Lease, MailOps, UNDO_GRAPH_MOVE};
+pub use ops::{
+    DraftRef, GmailMoveUndo, GraphMoveUndo, GraphOps, ImapOps, Lease, MailOps, INBOX_LABEL,
+    UNDO_GMAIL_MOVE, UNDO_GRAPH_MOVE,
+};
 pub use propose::{propose_rule, Proposal, ProposalRequest};
 pub use run::{run_new_mail, Context, Effect, Notice, Outcome, Report, Stopped};
 pub use server::{

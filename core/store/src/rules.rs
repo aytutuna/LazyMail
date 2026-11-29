@@ -1,6 +1,6 @@
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{params, params_from_iter, types::Value, OptionalExtension};
 
-use crate::{Result, Store};
+use crate::{Result, Scope, Store};
 
 impl Store {
     /// The newest arrival number the rules have been through, None before the first run.
@@ -30,31 +30,49 @@ impl Store {
             .query_row("SELECT last FROM arrivals WHERE id = 1", [], |r| r.get(0))?)
     }
 
-    /// Messages that arrived after `arrival` in a folder, oldest first, as (row, arrival).
+    /// Messages in the scope that arrived after `arrival`, oldest first, as (row, arrival).
     pub fn messages_after(
         &self,
+        scope: &Scope,
         arrival: i64,
-        folder_id: i64,
         limit: usize,
     ) -> Result<Vec<(i64, i64)>> {
-        let mut st = self.conn.prepare(
-            "SELECT id, arrival FROM messages WHERE arrival > ?1 AND folder_id = ?2
-             ORDER BY arrival LIMIT ?3",
-        )?;
-        let rows = st.query_map(params![arrival, folder_id, limit as i64], |r| {
-            Ok((r.get(0)?, r.get(1)?))
-        })?;
+        let (clause, mut args) = scope.clause();
+        args.push(Value::Integer(arrival));
+        args.push(Value::Integer(limit as i64));
+        let mut st = self.conn.prepare(&format!(
+            "SELECT m.id, m.arrival FROM messages m WHERE {clause} AND m.arrival > ?
+             ORDER BY m.arrival LIMIT ?"
+        ))?;
+        let rows = st.query_map(params_from_iter(args), |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Messages in a folder from one address, newest first.
-    pub fn messages_from(&self, address: &str, folder_id: i64) -> Result<Vec<i64>> {
-        let mut st = self.conn.prepare(
-            "SELECT id FROM messages WHERE folder_id = ?1 AND lower(from_addr) = lower(?2)
-             ORDER BY date DESC, id DESC",
-        )?;
-        let rows = st.query_map(params![folder_id, address], |r| r.get(0))?;
+    /// Messages in the scope from one address, newest first.
+    pub fn messages_from(&self, address: &str, scope: &Scope) -> Result<Vec<i64>> {
+        let (clause, mut args) = scope.clause();
+        args.push(Value::Text(address.to_string()));
+        let mut st = self.conn.prepare(&format!(
+            "SELECT m.id FROM messages m WHERE {clause} AND lower(m.from_addr) = lower(?)
+             ORDER BY m.date DESC, m.id DESC"
+        ))?;
+        let rows = st.query_map(params_from_iter(args), |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The scope of the Inbox: its folder, or on Gmail, where one row serves every label, the
+    /// mail that carries the \Inbox label.
+    pub fn inbox_scope(&self, gmail: bool) -> Result<Scope> {
+        if gmail {
+            return Ok(Scope::Label("\\Inbox".into()));
+        }
+        let inboxes = self
+            .folders()?
+            .into_iter()
+            .filter(|f| f.role.as_deref() == Some("inbox"))
+            .map(|f| f.id)
+            .collect();
+        Ok(Scope::Folders(inboxes))
     }
 
     /// Messages dated in `from..to` (Unix seconds), oldest first, in every folder.

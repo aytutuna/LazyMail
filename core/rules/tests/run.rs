@@ -20,6 +20,7 @@ fn cx(me: &Address) -> Context<'_> {
         account: "acct",
         me,
         now: NOW,
+        gmail: false,
     }
 }
 

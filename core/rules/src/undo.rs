@@ -4,7 +4,9 @@ use lazymail_store::{Store, UndoEntry};
 use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
-use crate::ops::{DraftRef, GraphMoveUndo, MailOps, UNDO_GRAPH_MOVE};
+use crate::ops::{
+    DraftRef, GmailMoveUndo, GraphMoveUndo, MailOps, INBOX_LABEL, UNDO_GMAIL_MOVE, UNDO_GRAPH_MOVE,
+};
 
 /// Kinds of Undo entry this crate writes. IMAP moves are entered by `lazymail-imap` as
 /// "imap-move"; `revert` leaves those to the code that knows them.
@@ -94,6 +96,23 @@ pub async fn revert<O: MailOps>(
                 }
                 Some(m) => {
                     ops.move_to(m.id, e.from_folder, now).await?;
+                    Reverted::Restored
+                }
+            }
+        }
+        UNDO_GMAIL_MOVE => {
+            let e: GmailMoveUndo = serde_json::from_slice(&entry.payload)?;
+            let current = store.lock().unwrap().message(e.message_id)?;
+            match current {
+                None => Reverted::Skipped("the message is gone"),
+                Some(m) if m.labels.iter().any(|l| l == INBOX_LABEL) => {
+                    Reverted::Skipped("the message is back in the Inbox")
+                }
+                Some(m) if e.label.as_ref().is_some_and(|l| !m.labels.contains(l)) => {
+                    Reverted::Skipped("the label was removed since")
+                }
+                Some(m) => {
+                    ops.return_to_inbox(m.id, e.label.as_deref()).await?;
                     Reverted::Restored
                 }
             }

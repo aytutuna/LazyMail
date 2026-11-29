@@ -103,6 +103,7 @@ async fn a_proposal_runs_only_once_it_is_saved() {
         account: "acct",
         me: &me,
         now: NOW,
+        gmail: false,
     };
     let mut ops = common::FakeOps::new(&mb);
     run_new_mail(&cx, &mb.store, &set, &mut ops, &mut Held(true))
