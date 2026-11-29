@@ -35,7 +35,7 @@ pub use error::{Error, Result};
 pub use gemini::Gemini;
 pub use hosted::{
     valid_task_name, Hosted, HostedError, HostedErrorBody, HostedRequest, HostedResponse,
-    HOSTED_ADDRESS, HOSTED_MAX_OUTPUT_TOKENS, HOSTED_MODEL,
+    HOSTED_ADDRESS, HOSTED_MAX_BODY, HOSTED_MAX_OUTPUT_TOKENS, HOSTED_MODEL,
 };
 pub use http::Endpoint;
 pub use local::{discover, discover_at, FoundServer};

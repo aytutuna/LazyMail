@@ -17,6 +17,8 @@ pub const HOSTED_MODEL: &str = "claude-haiku-5-5";
 pub const HOSTED_ADDRESS: &str = "https://alazy.ai/api";
 /// The server's own limits; a request outside them is refused here, before it is sent.
 pub const HOSTED_MAX_OUTPUT_TOKENS: u32 = 8192;
+/// The largest request body the hosted server takes.
+pub const HOSTED_MAX_BODY: usize = 256 * 1024;
 pub const HOSTED_MAX_TASK_NAME: usize = 32;
 
 /// Task names are a lowercase letter, then lowercase letters, digits and underscores.
@@ -54,7 +56,8 @@ pub struct HostedResponse {
 /// Status and code pairs: 400 `bad_request` (`message` is a fixed reason that never repeats the
 /// input), 401 `signed_out`, 402 `allowance_used`, 403 `plan_required`, 422 `refused`
 /// (Anthropic's safeguards declined; `message` carries the category), 422 `cut_off` (the answer
-/// hit `max_output_tokens`), 429 `rate_limited`, and any 5xx for an engine that is down.
+/// hit `max_output_tokens`), 413 `too_large` (the body is over `HOSTED_MAX_BODY`), 429
+/// `rate_limited`, and any 5xx for an engine that is down.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct HostedError {
     pub error: HostedErrorBody,
@@ -98,6 +101,7 @@ fn typed_error(status: u16, body: &str) -> Error {
         Some("plan_required") => Error::PlanRequired,
         Some("refused") => Error::Refused(parsed.map(|e| e.error.message).unwrap_or_default()),
         Some("rate_limited") => Error::RateLimited,
+        Some("too_large") => Error::BadRequest(parsed.map(|e| e.error.message).unwrap_or_default()),
         Some("cut_off") => Error::CutOff,
         Some("bad_request") => {
             Error::BadRequest(parsed.map(|e| e.error.message).unwrap_or_default())
@@ -141,6 +145,10 @@ impl Engine for Hosted {
             schema: request.schema.clone(),
             max_output_tokens: request.max_output_tokens,
         };
+        // The server refuses a bigger body after the person has confirmed the cost.
+        if serde_json::to_vec(&body).is_ok_and(|b| b.len() > HOSTED_MAX_BODY) {
+            return Err(Error::BadRequest("the request is too large".into()));
+        }
         let response = self
             .client
             .post(self.endpoint.url("/ai/complete"))
@@ -234,6 +242,22 @@ mod tests {
             serde_json::from_slice(&server.received_requests().await.unwrap()[0].body).unwrap();
         assert_eq!(sent.task, "sort");
         assert_eq!(sent.schema, Some(json!({"type": "object"})));
+    }
+
+    #[tokio::test]
+    async fn a_body_the_server_would_refuse_is_not_sent() {
+        let server = MockServer::start().await;
+        let mut big = request();
+        big.messages[0].text = "x".repeat(HOSTED_MAX_BODY);
+        let err = hosted(&server)
+            .await
+            .complete(&big, None)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, Error::BadRequest(_)));
+        assert!(server.received_requests().await.unwrap().is_empty());
+        let err = failing(413, err_body("too_large")).await;
+        assert!(matches!(err, Error::BadRequest(_)));
     }
 
     #[tokio::test]
