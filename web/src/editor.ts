@@ -162,7 +162,7 @@ function start(root: HTMLElement): void {
     dirty = false;
     const sig = signature.hidden ? "" : stripActive(signature.innerHTML);
     if (format === "plain") {
-      const text = body.innerText.replace(/\r\n?/g, "\n").replace(/ /g, " ");
+      const text = body.innerText.replace(/\r\n?/g, "\n").replace(/ /g, " ").replace(/ +$/gm, "");
       const withSig = sig ? `${text}\n-- \n${htmlToText(sig)}` : text;
       send({ type: "content", id, format, html: plainToHtml(withSig), text: withSig });
     } else {

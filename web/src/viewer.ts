@@ -37,19 +37,11 @@ function blockedNotice(msg: Show): HTMLElement | null {
 // The real address of every link comes first, not the text the sender chose.
 function linkList(msg: Show): HTMLElement | null {
   const given = msg.text !== undefined ? textLinks(msg.text) : msg.links;
-  const shown = given
-    .slice(0, MAX_SHOWN_LINKS)
-    .map((l) => {
-      try {
-        return normaliseLink(l.href, l.text);
-      } catch {
-        return null;
-      }
-    })
-    .filter((l) => l !== null);
-  if (shown.length === 0) return null;
+  const all = given.map((l) => normaliseLink(l.href, l.text)).filter((l) => l !== null);
+  if (all.length === 0) return null;
+  const shown = all.slice(0, MAX_SHOWN_LINKS);
   const details = el("details", undefined, "links");
-  details.append(el("summary", words.links(shown.length)));
+  details.append(el("summary", words.links(all.length)));
   for (const link of shown) {
     const row = el("div", undefined, link.mismatch ? "link warn" : "link");
     row.append(el("strong", link.host), el("span", " " + link.href));
