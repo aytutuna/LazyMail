@@ -1129,14 +1129,46 @@ fn headings_lose_their_tags_in_a_fragment_and_stay_in_an_email() {
 }
 
 #[test]
-fn a_letter_keeps_at_most_four_combining_marks_in_a_fragment() {
+fn a_letter_keeps_at_most_two_combining_marks_in_a_fragment() {
     let tower = format!("a{}b", "\u{301}".repeat(300));
     let c = fragment(&format!("<p>{tower}</p>"));
-    assert_eq!(c.html, "<p>a\u{301}\u{301}\u{301}\u{301}b</p>");
-    let c = fragment("<p>e\u{301}\u{323}\u{302}a\u{301}</p>");
-    assert_eq!(c.html, "<p>e\u{301}\u{323}\u{302}a\u{301}</p>");
+    assert_eq!(c.html, "<p>a\u{301}\u{301}b</p>");
+    let c = fragment("<p>e\u{323}\u{302}a\u{301}</p>");
+    assert_eq!(c.html, "<p>e\u{323}\u{302}a\u{301}</p>");
     let c = fragment(&format!("<p>{}</p>", "\u{20e3}".repeat(9)));
-    assert_eq!(c.html.chars().count(), "<p></p>".len() + 4);
+    assert_eq!(c.html.chars().count(), "<p></p>".len() + 2);
+}
+
+#[test]
+fn invisible_characters_do_not_start_a_new_run_of_marks() {
+    for gap in ["\u{200d}", "\u{200c}", "\u{2060}", "\u{ad}", "\u{fe0f}"] {
+        let groups = format!(
+            "a{}",
+            format!("\u{346}\u{34a}\u{342}\u{343}{gap}").repeat(20)
+        );
+        let c = fragment(&format!("<p>{groups}</p>"));
+        let marks = c
+            .html
+            .chars()
+            .filter(|c| ('\u{300}'..'\u{370}').contains(c))
+            .count();
+        assert_eq!(marks, 2, "{gap:?}");
+    }
+}
+
+#[test]
+fn a_fragment_reads_large_font_sizes_as_five() {
+    let size = |v: &str| fragment(&format!("<font size=\"{v}\">x</font>")).html;
+    for v in ["7", "6", "+4", "+3", "99999999999999999999", "9px"] {
+        assert_eq!(size(v), "<font size=\"5\">x</font>", "{v}");
+    }
+    for v in ["5", "+2", "-3", "1"] {
+        assert_eq!(size(v), format!("<font size=\"{v}\">x</font>"), "{v}");
+    }
+    assert_eq!(size("big"), "<font>x</font>");
+    assert!(email("<font size=\"7\">x</font>")
+        .html
+        .contains("size=\"7\""));
 }
 
 #[test]

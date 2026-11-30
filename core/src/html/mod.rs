@@ -103,25 +103,53 @@ fn limit(html: &str) -> &str {
     html
 }
 
-/// At most four combining marks in a row, so one letter cannot grow into a tower of marks.
+/// Characters that draw nothing of their own, so they neither end a run of marks nor count in it.
+fn invisible(c: char) -> bool {
+    matches!(c, '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
+        || get_general_category(c) == GeneralCategory::Format
+}
+
+/// At most two combining marks in a row (precomposed Vietnamese needs no more when written in
+/// parts), so one letter cannot grow into a tower of marks.
 fn cap_marks(text: &str) -> String {
     let mut run = 0;
     text.chars()
         .filter(|&c| {
-            if matches!(
+            if invisible(c) {
+                true
+            } else if matches!(
                 get_general_category(c),
                 GeneralCategory::NonspacingMark
                     | GeneralCategory::SpacingMark
                     | GeneralCategory::EnclosingMark
             ) {
                 run += 1;
-                run <= 4
+                run <= 2
             } else {
                 run = 0;
                 true
             }
         })
         .collect()
+}
+
+/// A font size above 5 (32px in the browsers' table) is read as 5, in the plain and the relative
+/// form, so quoted text stays within what the style rules allow.
+fn font_size(value: &str) -> Option<Cow<'_, str>> {
+    let v = value.trim();
+    let (sign, digits) = match v.as_bytes().first()? {
+        b'+' => (1, &v[1..]),
+        b'-' => (-1, &v[1..]),
+        _ => (0, v),
+    };
+    let end = digits.bytes().take_while(u8::is_ascii_digit).count();
+    let n: i64 = digits[..end].parse().ok().or((end > 0).then_some(1000))?;
+    let size = if sign == 0 { n } else { 3 + sign * n };
+    Some(if size > 5 {
+        Cow::Borrowed("5")
+    } else {
+        Cow::Borrowed(value)
+    })
 }
 
 pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
@@ -213,6 +241,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
             None
         }
         ("a", "href") => link(value),
+        ("font", "size") if mode == Mode::Fragment => font_size(value),
         (_, "bgcolor") | ("font", "color") => {
             if !value.trim().is_empty() {
                 own.store(true, Ordering::Relaxed);
