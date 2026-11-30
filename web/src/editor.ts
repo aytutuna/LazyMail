@@ -1,7 +1,8 @@
 import { listen, MAX_TEXT, send, type Format, type ToPage } from "./host.ts";
+import { escapeAttr, escapeHtml } from "./markup.ts";
 import { linkTarget } from "./links.ts";
 import { buildQuote, buildQuotePlain, stripActive } from "./quote.ts";
-import { htmlToText, plainToHtml } from "./text.ts";
+import { htmlToText, plainToHtml, toFlowed } from "./text.ts";
 
 type SetContent = Extract<ToPage, { type: "set-content" }>;
 
@@ -77,7 +78,8 @@ function start(root: HTMLElement): void {
       sel.removeAllRanges();
       sel.addRange(saved);
     }
-    exec("createLink", false, href);
+    if (saved?.collapsed) exec("insertHTML", false, `<a href="${escapeAttr(href)}">${escapeHtml(address.value.trim())}</a>`);
+    else exec("createLink", false, href);
     address.value = "";
   };
   link.addEventListener("click", applyLink);
@@ -104,8 +106,8 @@ function start(root: HTMLElement): void {
   const take = (data: DataTransfer | null) => {
     if (!data) return;
     const html = data.getData("text/html");
-    if (html && format === "rich" && !pasteAsText) {
-      if (html.length <= MAX_TEXT) send({ type: "paste-html", html });
+    if (html && html.length <= MAX_TEXT && format === "rich" && !pasteAsText) {
+      send({ type: "paste-html", html });
       return;
     }
     const text = data.getData("text/plain");
@@ -167,7 +169,7 @@ function start(root: HTMLElement): void {
     if (format === "plain") {
       const text = body.innerText.replace(/\r\n?/g, "\n").replace(/ /g, " ").replace(/ +$/gm, "");
       const withSig = sig ? `${text}\n-- \n${htmlToText(sig)}` : text;
-      send({ type: "content", id, format, html: plainToHtml(withSig), text: withSig });
+      send({ type: "content", id, format, html: plainToHtml(withSig), text: toFlowed(withSig) });
     } else {
       const html = stripActive(body.innerHTML) + sig;
       send({ type: "content", id, format, html, text: htmlToText(html) });

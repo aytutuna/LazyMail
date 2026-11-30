@@ -1,7 +1,19 @@
 import { decodeEntities, escapeAttr, escapeHtml, tokenize } from "./markup.ts";
 
 const LINKABLE = /https?:\/\/[^\s<>"']+|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/g;
-const TRAILING = /[.,;:!?)\]]+$/;
+
+// Trailing punctuation is not part of an address; a ")" is, when it closes a "(" inside it.
+function trimAddress(text: string): string {
+  let end = text.length;
+  while (end > 0 && /[.,;:!?)\]]/.test(text[end - 1])) {
+    if (text[end - 1] === ")") {
+      const kept = text.slice(0, end);
+      if (kept.split(")").length <= kept.split("(").length) break;
+    }
+    end--;
+  }
+  return text.slice(0, end);
+}
 
 type Piece = { text: string; href?: string };
 
@@ -9,7 +21,7 @@ function pieces(text: string): Piece[] {
   const out: Piece[] = [];
   let at = 0;
   for (const m of text.matchAll(LINKABLE)) {
-    const found = m[0].replace(TRAILING, "");
+    const found = trimAddress(m[0]);
     if (m.index > at) out.push({ text: text.slice(at, m.index) });
     out.push({ text: found, href: found.includes("://") ? found : "mailto:" + found });
     at = m.index + found.length;
@@ -24,6 +36,36 @@ export function plainToHtml(text: string): string {
     .map((p) => (p.href ? `<a href="${escapeAttr(p.href)}">${escapeHtml(p.text)}</a>` : escapeHtml(p.text)))
     .join("");
   return `<div style="white-space:pre-wrap;word-wrap:break-word">${body}</div>`;
+}
+
+const FLOWED_WIDTH = 76;
+
+function softWrap(text: string, width: number): string[] {
+  const out: string[] = [];
+  let rest = text;
+  while (rest.length > width) {
+    let at = rest.lastIndexOf(" ", width - 1);
+    if (at <= 0) at = rest.indexOf(" ", width);
+    if (at <= 0) break;
+    out.push(rest.slice(0, at + 1));
+    rest = rest.slice(at + 1);
+  }
+  out.push(rest);
+  return out;
+}
+
+// Plain text as a format=flowed body (RFC 3676): long lines break after a space,
+// lines the reader could take for quoting or "From " envelopes are space-stuffed.
+export function toFlowed(text: string): string {
+  return text
+    .split("\n")
+    .flatMap((line) => {
+      if (line === "-- " || line === "") return [line];
+      const quoted = /^(>+) ?(.*)$/.exec(line);
+      if (quoted) return softWrap(quoted[2], FLOWED_WIDTH - quoted[1].length - 1).map((part) => `${quoted[1]} ${part}`);
+      return softWrap(line, FLOWED_WIDTH).map((part) => (/^( |From )/.test(part) ? " " + part : part));
+    })
+    .join("\n");
 }
 
 const BLOCKS = new Set([
@@ -90,7 +132,10 @@ export function htmlToText(html: string): string {
     } else if (tok.kind === "tag") {
       const { name, closing } = tok;
       if (name === "br") {
-        if (line.trim() === "" && pre === 0) blank = true;
+        if (pre > 0) {
+          push(line);
+          line = "";
+        } else if (line.trim() === "") blank = true;
         else flush();
       } else if (name === "img" && !closing) {
         const alt = tok.attrs.find((a) => a.name === "alt")?.value;
@@ -137,5 +182,5 @@ export function htmlToText(html: string): string {
     }
   }
   newline();
-  return lines.join("\n").replace(/ /g, " ").replace(/\n{3,}/g, "\n\n").trim();
+  return lines.join("\n").replace(/ /g, " ").replace(/\n{3,}/g, "\n\n").replace(/^\n+|\n+$/g, "");
 }

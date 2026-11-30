@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { htmlToText, plainToHtml } from "../src/text.ts";
+import { htmlToText, plainToHtml, toFlowed } from "../src/text.ts";
 
 test("paragraphs and line breaks", () => {
   assert.equal(htmlToText("<p>One</p><p>Two<br>three</p>"), "One\n\nTwo\nthree");
@@ -85,4 +85,29 @@ test("a signature separator keeps its trailing space", () => {
 test("a link around a block puts its address after the block's text", () => {
   assert.equal(htmlToText('<a href="https://x.example/a"><p>Read it</p></a>'), "Read it <https://x.example/a>");
   assert.equal(htmlToText('<a href="https://x.example/a"><div>x.example/a</div></a>'), "x.example/a");
+});
+
+test("preformatted indentation and blank lines survive", () => {
+  assert.equal(htmlToText("<pre>    code()</pre>"), "    code()");
+  assert.equal(htmlToText("<pre>a<br><br>b</pre>"), "a\n\nb");
+});
+
+test("an address ending in a balanced parenthesis keeps it", () => {
+  assert.ok(plainToHtml("see https://a.test/(x) now").includes('href="https://a.test/(x)"'));
+  assert.ok(plainToHtml("(see https://a.test/x)").includes('href="https://a.test/x"'));
+});
+
+test("flowed text breaks long lines after a space and stuffs risky starts", () => {
+  const long = "word ".repeat(30).trim();
+  const lines = toFlowed(long).split("\n");
+  assert.ok(lines.length > 1);
+  assert.ok(lines.slice(0, -1).every((l) => l.endsWith(" ") && l.length <= 76));
+  assert.equal(lines.join(""), long);
+  assert.equal(toFlowed(" indented\nFrom me\nplain"), "  indented\n From me\nplain");
+});
+
+test("flowed text keeps quotes and the signature separator", () => {
+  assert.equal(toFlowed("> a\n>> b\n-- \nme"), "> a\n>> b\n-- \nme");
+  const quoted = toFlowed("> " + "word ".repeat(30).trim()).split("\n");
+  assert.ok(quoted.length > 1 && quoted.every((l) => l.startsWith("> ") && l.length <= 76));
 });
