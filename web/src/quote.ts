@@ -40,7 +40,7 @@ const DROP_TAG = new Set([
   "applet", "form", "input", "button", "select",
 ]);
 const URL_ATTRS = new Set(["href", "src", "xlink:href", "action", "background", "poster", "data"]);
-const DROP_ATTRS = new Set(["srcdoc", "formaction", "srcset", "ping"]);
+const DROP_ATTRS = new Set(["srcdoc", "formaction", "srcset", "ping", "name", "id", "form"]);
 const SAFE_URL = /^(https?:|mailto:|cid:|#|data:image\/)/i;
 const URL_ENTITIES: Record<string, string> = { tab: "\t", newline: "\n", colon: ":" };
 

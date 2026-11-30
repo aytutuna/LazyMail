@@ -25,6 +25,9 @@ const commands: [string, string, string][] = [
 ];
 
 function start(root: HTMLElement): void {
+  // Taken once, so an <img name=...> in the content cannot shadow them later.
+  const exec = document.execCommand.bind(document);
+  const getSelection = document.getSelection.bind(document);
   let format: Format = "rich";
   let pasteAsText = false;
   let dirty = false;
@@ -54,7 +57,7 @@ function start(root: HTMLElement): void {
     b.title = name;
     b.setAttribute("aria-label", name);
     b.addEventListener("mousedown", (e) => e.preventDefault());
-    b.addEventListener("click", () => document.execCommand(command));
+    b.addEventListener("click", () => exec(command));
     toolbar.append(b);
   }
 
@@ -69,12 +72,12 @@ function start(root: HTMLElement): void {
     address.setAttribute("aria-invalid", String(href === null));
     if (href === null) return;
     body.focus();
-    const sel = document.getSelection();
+    const sel = getSelection();
     if (saved && sel) {
       sel.removeAllRanges();
       sel.addRange(saved);
     }
-    document.execCommand("createLink", false, href);
+    exec("createLink", false, href);
     address.value = "";
   };
   link.addEventListener("click", applyLink);
@@ -87,7 +90,7 @@ function start(root: HTMLElement): void {
   toolbar.append(address, link);
 
   document.addEventListener("selectionchange", () => {
-    const sel = document.getSelection();
+    const sel = getSelection();
     if (sel && sel.rangeCount > 0 && body.contains(sel.anchorNode)) saved = sel.getRangeAt(0).cloneRange();
   });
 
@@ -106,10 +109,10 @@ function start(root: HTMLElement): void {
       return;
     }
     const text = data.getData("text/plain");
-    if (text) document.execCommand("insertText", false, text);
+    if (text) exec("insertText", false, text);
   };
   const markLanding = () => {
-    const sel = document.getSelection();
+    const sel = getSelection();
     landing = sel && sel.rangeCount > 0 ? sel.getRangeAt(0).cloneRange() : null;
   };
   body.addEventListener("paste", (e) => {
@@ -123,7 +126,7 @@ function start(root: HTMLElement): void {
     if (draggingInside) return;
     e.preventDefault();
     const at = document.caretRangeFromPoint(e.clientX, e.clientY);
-    const sel = document.getSelection();
+    const sel = getSelection();
     if (at && sel && body.contains(at.startContainer)) {
       sel.removeAllRanges();
       sel.addRange(at);
@@ -148,7 +151,7 @@ function start(root: HTMLElement): void {
     signature.innerHTML = stripActive(msg.signature);
     signature.hidden = msg.signature === "";
     dirty = false;
-    const sel = document.getSelection();
+    const sel = getSelection();
     if (sel) {
       sel.removeAllRanges();
       const start = document.createRange();
@@ -182,13 +185,13 @@ function start(root: HTMLElement): void {
       case "insert-html":
         body.focus();
         if (landing) {
-          const sel = document.getSelection();
+          const sel = getSelection();
           sel?.removeAllRanges();
           sel?.addRange(landing);
           landing = null;
         }
-        if (format === "plain") document.execCommand("insertText", false, htmlToText(msg.html));
-        else document.execCommand("insertHTML", false, stripActive(msg.html));
+        if (format === "plain") exec("insertText", false, htmlToText(msg.html));
+        else exec("insertHTML", false, stripActive(msg.html));
         break;
       case "focus":
         body.focus();

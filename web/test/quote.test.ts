@@ -137,3 +137,12 @@ test("a self-closed foreign element keeps what follows", () => {
   assert.equal(stripActive("<svg/><p>after svg</p>"), "<p>after svg</p>");
   assert.equal(stripActive("<template/><math/><p>x</p>"), "<p>x</p>");
 });
+
+test("a quote of div lines has no blank lines between them", () => {
+  const text = buildQuotePlain("reply", { ...src, html: '<div dir="ltr">Line one<div>Line two</div></div>' });
+  assert.equal(text, "\n\nOn Mon, 2 Nov 2026 09:30, Ana <ana@example.com> wrote:\n> Line one\n> Line two");
+});
+
+test("name, id and form attributes are dropped so content cannot shadow document methods", () => {
+  assert.equal(stripActive('<img name="execCommand" id="x" form="f" src="cid:a">'), '<img src="cid:a">');
+});
