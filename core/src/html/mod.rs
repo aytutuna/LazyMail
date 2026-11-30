@@ -163,9 +163,11 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
 /// The text of an email's HTML: tags gone, blocks and line breaks kept as lines.
 pub(crate) fn to_text(html: &str) -> String {
     let mut b = Builder::empty();
-    b.add_clean_content_tags(["title"]).add_tags([
-        "br", "p", "div", "li", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6",
-    ]);
+    b.generic_attributes(HashSet::new())
+        .add_clean_content_tags(["title"])
+        .add_tags([
+            "br", "p", "div", "li", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6",
+        ]);
     let mut s = b.clean(html).to_string();
     for t in [
         "<br>", "</p>", "</div>", "</li>", "</tr>", "</h1>", "</h2>", "</h3>", "</h4>", "</h5>",
