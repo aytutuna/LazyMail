@@ -14,17 +14,29 @@ enum End {
 struct Piece<'a> {
     text: &'a str,
     end: End,
+    /// A string in it ran into a line break, which CSS reads as a broken declaration.
+    bad: bool,
 }
 
-/// Splits at `;`, `{` and `}` that are outside strings and parentheses.
+/// Splits at `;`, `{` and `}` that are outside strings and parentheses. A string ends at the first
+/// unescaped line break, as in CSS, so what follows it is read as new declarations here too.
 fn pieces(css: &str) -> Vec<Piece<'_>> {
     let mut out = Vec::new();
-    let (mut start, mut depth, mut quote) = (0, 0usize, None);
+    let (mut start, mut depth, mut quote, mut bad) = (0, 0usize, None, false);
     let mut chars = css.char_indices();
     while let Some((i, c)) = chars.next() {
         let end = match c {
             '\\' => {
-                chars.next();
+                if let Some((j, '\r')) = chars.next() {
+                    if css[j + 1..].starts_with('\n') {
+                        chars.next();
+                    }
+                }
+                continue;
+            }
+            '\n' | '\r' | '\x0c' if quote.is_some() => {
+                quote = None;
+                bad = true;
                 continue;
             }
             _ if quote == Some(c) => {
@@ -52,13 +64,16 @@ fn pieces(css: &str) -> Vec<Piece<'_>> {
         out.push(Piece {
             text: &css[start..i],
             end,
+            bad,
         });
+        bad = false;
         start = i + 1;
     }
     if !css[start..].trim().is_empty() {
         out.push(Piece {
             text: &css[start..],
             end: End::Eof,
+            bad,
         });
     }
     out
@@ -218,7 +233,7 @@ pub(super) fn sheet(css: &str) -> (String, u32) {
                 count += n;
                 false
             }
-            None => true,
+            None => !(p.bad && p.end != End::Open),
         };
         if keep {
             out.push_str(p.text);
@@ -247,6 +262,7 @@ pub(super) fn declarations(css: &str, contained: bool) -> (String, u32) {
         }
         match dropped(&norm) {
             Some(n) => count += n,
+            None if p.bad => {}
             None => {
                 out.push_str(p.text);
                 if p.end == End::Semi {
@@ -321,11 +337,9 @@ const FRAGMENT_NAMES: &[&str] = &[
     "padding-bottom",
     "padding-left",
     "width",
-    "height",
     "min-width",
     "max-width",
     "min-height",
-    "max-height",
 ];
 const FRAGMENT_DISPLAY: [&str; 12] = [
     "block",
@@ -342,9 +356,9 @@ const FRAGMENT_DISPLAY: [&str; 12] = [
     "none",
 ];
 
-/// A declaration a quoted part must lose. Margins stay when they are plain lengths, since a
-/// negative one, or one worked out by a function or a variable, pulls the part over its
-/// neighbours.
+/// A declaration a quoted part must lose. Margins stay when they are plain non-negative lengths:
+/// a minus sign anywhere (`0-900px` is 0 and -900px), a function or a variable can pull the part
+/// over its neighbours.
 fn escapes_box(norm: &str) -> bool {
     let Some((name, value)) = norm.split_once(':') else {
         return true;
@@ -360,30 +374,61 @@ fn escapes_box(norm: &str) -> bool {
         );
     }
     if name.starts_with("margin") {
-        return value.contains('(') || negative(value);
+        return value.contains(['(', '-']);
     }
     let value = value.trim_end_matches("!important").trim();
-    if name == "display" {
-        return !FRAGMENT_DISPLAY.contains(&value);
-    }
-    if name == "text-decoration" {
-        // A thickness in the shorthand is a length, which no colour or keyword starts like.
-        return value
-            .split_whitespace()
-            .any(|t| t.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-' | '+')));
+    match name {
+        "display" => return !FRAGMENT_DISPLAY.contains(&value),
+        // Glyphs of a line shorter than its text are drawn above the box.
+        "line-height" => return !line_height_ok(value),
+        "font" => return value.contains('/'),
+        "text-decoration" => return !value_tokens(value).iter().all(|t| keyword_or_colour(t)),
+        "list-style" | "list-style-type" => return value.contains(['"', '\'', '(']),
+        _ => {}
     }
     !FRAGMENT_NAMES.contains(&name)
 }
 
-/// Whether a value has a number below zero in it.
-fn negative(value: &str) -> bool {
-    let b = value.as_bytes();
-    (0..b.len()).any(|i| {
-        b[i] == b'-'
-            && (i == 0 || matches!(b[i - 1], b' ' | b'(' | b','))
-            && b.get(i + 1)
-                .is_some_and(|c| c.is_ascii_digit() || *c == b'.')
-    })
+fn line_height_ok(value: &str) -> bool {
+    match value.strip_suffix('%') {
+        Some(n) => n.trim().parse::<f64>().is_ok_and(|n| n >= 100.0),
+        None => value == "normal" || value.parse::<f64>().is_ok_and(|n| n >= 1.0),
+    }
+}
+
+/// The value split at spaces outside parentheses.
+fn value_tokens(value: &str) -> Vec<&str> {
+    let (mut out, mut depth, mut start) = (Vec::new(), 0usize, None);
+    for (i, c) in value.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        match (c.is_whitespace() && depth == 0, start) {
+            (true, Some(s)) => {
+                out.push(&value[s..i]);
+                start = None;
+            }
+            (false, None) => start = Some(i),
+            _ => {}
+        }
+    }
+    out.extend(start.map(|s| &value[s..]));
+    out
+}
+
+/// A keyword, a hex colour or a plain colour function, which cannot hold a length.
+fn keyword_or_colour(token: &str) -> bool {
+    if let Some(hex) = token.strip_prefix('#') {
+        return hex.chars().all(|c| c.is_ascii_hexdigit());
+    }
+    if let Some((name, rest)) = token.split_once('(') {
+        return matches!(name, "rgb" | "rgba" | "hsl" | "hsla")
+            && rest.ends_with(')')
+            && !rest[..rest.len() - 1].contains(['(', ')']);
+    }
+    token.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
 }
 
 /// Whether a style sheet or attribute sets a text or background colour. Other colours, such as

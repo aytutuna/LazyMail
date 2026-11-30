@@ -555,3 +555,124 @@ fn srcset_and_image_functions_are_not_counted_twice() {
     let c = email("<p style=\"background:image-set(url(http://t.example/a.png) 1x)\">x</p>");
     assert_eq!(c.remote_images, 1, "{}", c.html);
 }
+
+#[test]
+fn a_line_break_ends_a_string_in_a_style_attribute() {
+    for br in ["\n", "&#10;", "&#13;", "&#12;", "\r\n"] {
+        let c = fragment(&format!(
+            "<p style='color: red; font-family:\"a{br}; position:fixed; top:0; z-index:9; x\"'>x</p>"
+        ));
+        for gone in ["fixed", "position", "z-index", "font-family"] {
+            assert!(!c.html.contains(gone), "{br:?}: {}", c.html);
+        }
+        assert!(c.html.contains("color: red"), "{br:?}: {}", c.html);
+    }
+    // An escaped line break continues the string.
+    let c = fragment("<p style='font-family:\"a\\n b\"; color: red'>x</p>");
+    assert!(c.html.contains("font-family"), "{}", c.html);
+}
+
+#[test]
+fn a_fragment_keeps_text_inside_its_line() {
+    for bad in [
+        "line-height:0",
+        "line-height:0.5",
+        "line-height:50%",
+        "line-height:-1",
+        "line-height:calc(0px)",
+        "font:900px/0 serif",
+        "font:12px/1.2 serif",
+    ] {
+        let c = fragment(&format!("<p style=\"{bad}; color: red\">x</p>"));
+        assert!(!c.html.contains(&bad[..4]), "{bad}: {}", c.html);
+    }
+    for good in ["line-height:normal", "line-height:1.4", "line-height:150%"] {
+        let c = fragment(&format!("<p style=\"{good}\">x</p>"));
+        assert!(c.html.contains(good), "{good}: {}", c.html);
+    }
+}
+
+#[test]
+fn text_decoration_takes_only_keywords_and_colours() {
+    for bad in [
+        "text-decoration: overline calc(300px) red",
+        "text-decoration: overline max(300px, 1px) red",
+        "text-decoration: overline min(300px, 400px) red",
+        "text-decoration: overline clamp(1px, 300px, 400px) red",
+    ] {
+        let c = fragment(&format!("<p style=\"{bad}\">x</p>"));
+        assert!(!c.html.contains("decoration"), "{bad}: {}", c.html);
+    }
+    for good in [
+        "text-decoration: underline rgb(1, 2, 3)",
+        "text-decoration: line-through solid #abc",
+    ] {
+        let c = fragment(&format!("<p style=\"{good}\">x</p>"));
+        assert!(c.html.contains("decoration"), "{good}: {}", c.html);
+    }
+}
+
+#[test]
+fn margins_with_a_minus_sign_anywhere_go() {
+    for bad in [
+        "margin:0 0 0-900px",
+        "margin:5%-900px",
+        "margin-left:-5px",
+        "margin:0 calc(1px)",
+    ] {
+        let c = fragment(&format!("<p style=\"{bad}; color: red\">x</p>"));
+        assert!(!c.html.contains("margin"), "{bad}: {}", c.html);
+    }
+    let c = fragment("<p style=\"margin:0 auto 4px 1.5em\">x</p>");
+    assert!(c.html.contains("margin:0 auto 4px 1.5em"), "{}", c.html);
+}
+
+#[test]
+fn a_fragment_has_no_height_and_no_string_markers() {
+    for bad in [
+        "height:0",
+        "max-height:0",
+        "list-style:\"x\" inside",
+        "list-style-type:&#39;x&#39;",
+        "list-style-type:symbols(cyclic \"a\")",
+    ] {
+        let c = fragment(&format!("<ul style='{bad}; color: red'><li>x</li></ul>"));
+        assert!(
+            !c.html.contains("height") && !c.html.contains("list-style"),
+            "{bad}: {}",
+            c.html
+        );
+    }
+    let c = fragment("<ul style=\"list-style:square inside\"><li>x</li></ul>");
+    assert!(c.html.contains("square inside"), "{}", c.html);
+}
+
+#[test]
+fn ordinary_quoted_mail_keeps_its_look() {
+    let html = "<blockquote style=\"color:#333; font-family:'Segoe UI', Arial, sans-serif; \
+                font-size:14px; line-height:1.5; border-left:2px solid #ccc; padding:0 0 0 12px; \
+                margin:0 0 0 4px; background:rgb(250, 250, 250); text-decoration:underline #123\">x</blockquote>";
+    let c = fragment(html);
+    for kept in [
+        "color:#333",
+        "font-family:'Segoe UI', Arial, sans-serif",
+        "font-size:14px",
+        "line-height:1.5",
+        "border-left:2px solid #ccc",
+        "padding:0 0 0 12px",
+        "margin:0 0 0 4px",
+        "background:rgb(250, 250, 250)",
+        "text-decoration:underline #123",
+    ] {
+        assert!(c.html.contains(kept), "{kept}: {}", c.html);
+    }
+}
+
+#[test]
+fn a_broken_string_in_an_email_still_loses_what_it_names() {
+    let c = email(
+        "<p style='font-family:\"a\n; background:url(http://t.example/a.png); color:red'>x</p>",
+    );
+    assert!(!c.html.contains("url("), "{}", c.html);
+    assert_eq!(c.remote_images, 1);
+}
