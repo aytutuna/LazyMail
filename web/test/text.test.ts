@@ -111,3 +111,8 @@ test("flowed text keeps quotes and the signature separator", () => {
   const quoted = toFlowed("> " + "word ".repeat(30).trim()).split("\n");
   assert.ok(quoted.length > 1 && quoted.every((l) => l.startsWith("> ") && l.length <= 76));
 });
+
+test("flowed text stuffs a wrapped line that starts with >", () => {
+  const lines = toFlowed("x".repeat(74) + " > quoted-looking continuation").split("\n");
+  assert.equal(lines[1], " > quoted-looking continuation");
+});

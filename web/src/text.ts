@@ -63,7 +63,7 @@ export function toFlowed(text: string): string {
       if (line === "-- " || line === "") return [line];
       const quoted = /^(>+) ?(.*)$/.exec(line);
       if (quoted) return softWrap(quoted[2], FLOWED_WIDTH - quoted[1].length - 1).map((part) => `${quoted[1]} ${part}`);
-      return softWrap(line, FLOWED_WIDTH).map((part) => (/^( |From )/.test(part) ? " " + part : part));
+      return softWrap(line, FLOWED_WIDTH).map((part) => (/^( |From |>)/.test(part) ? " " + part : part));
     })
     .join("\n");
 }
