@@ -110,6 +110,8 @@ export function htmlToText(html: string): string {
           const href = decodeEntities(tok.attrs.find((a) => a.name === "href")?.value ?? "");
           anchors.push({ href: /^(https?:|mailto:)/i.test(href) ? href : "", from: line.length });
         }
+      } else if ((name === "td" || name === "th") && !closing) {
+        if (line !== "" && !line.endsWith(" ")) line += " ";
       } else if (BLOCKS.has(name)) {
         newline();
         if (!TIGHT.has(name)) blank = true;

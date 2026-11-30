@@ -59,3 +59,7 @@ test("links found in plain text", () => {
     { href: "mailto:b@c.example", text: "b@c.example" },
   ]);
 });
+
+test("table cells are kept apart and rows break the line", () => {
+  assert.equal(htmlToText("<table><tr><td>Total</td><td>$40</td></tr><tr><th>Tax</th><td>$5</td></tr></table>"), "Total $40\nTax $5");
+});
