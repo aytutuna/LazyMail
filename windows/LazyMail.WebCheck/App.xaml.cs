@@ -481,6 +481,7 @@ public partial class App : Application
 
         var killed = await Kill(web, CoreWebView2ProcessKind.Gpu);
         report.Add($"info: gpu processes killed: {killed}");
+        Expect(killed > 0, "a GPU process was killed");
         await Task.Delay(3000);
         Expect(view.NoticeText != Strings.Get("MailViewFailed"), "a lost GPU process does not show the failure notice");
         Expect(view.NoticeShown, "the images notice is still there after a GPU process was lost");
