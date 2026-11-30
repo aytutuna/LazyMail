@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { htmlToText, plainToHtml, textLinks } from "../src/text.ts";
+import { htmlToText, plainToHtml } from "../src/text.ts";
 
 test("paragraphs and line breaks", () => {
   assert.equal(htmlToText("<p>One</p><p>Two<br>three</p>"), "One\n\nTwo\nthree");
@@ -53,13 +53,6 @@ test("plain text cannot inject markup", () => {
   assert.ok(!html.includes("<img"));
 });
 
-test("links found in plain text", () => {
-  assert.deepEqual(textLinks("go to https://a.example/x). Or b@c.example"), [
-    { href: "https://a.example/x", text: "https://a.example/x" },
-    { href: "mailto:b@c.example", text: "b@c.example" },
-  ]);
-});
-
 test("table cells are kept apart and rows break the line", () => {
   assert.equal(htmlToText("<table><tr><td>Total</td><td>$40</td></tr><tr><th>Tax</th><td>$5</td></tr></table>"), "Total $40\nTax $5");
 });
@@ -83,4 +76,13 @@ test("a list item that wraps its text in a paragraph keeps the marker on the lin
 
 test("nested lists stay tight and indented", () => {
   assert.equal(htmlToText("<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>"), "- a\n  - b\n- c");
+});
+
+test("a signature separator keeps its trailing space", () => {
+  assert.equal(htmlToText("<div>Thanks</div><div>-- </div><div>Ann</div>"), "Thanks\n-- \nAnn");
+});
+
+test("a link around a block puts its address after the block's text", () => {
+  assert.equal(htmlToText('<a href="https://x.example/a"><p>Read it</p></a>'), "Read it <https://x.example/a>");
+  assert.equal(htmlToText('<a href="https://x.example/a"><div>x.example/a</div></a>'), "x.example/a");
 });

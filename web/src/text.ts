@@ -1,7 +1,5 @@
 import { decodeEntities, escapeAttr, escapeHtml, tokenize } from "./markup.ts";
 
-export type TextLink = { href: string; text: string };
-
 const LINKABLE = /https?:\/\/[^\s<>"']+|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/g;
 const TRAILING = /[.,;:!?)\]]+$/;
 
@@ -18,10 +16,6 @@ function pieces(text: string): Piece[] {
   }
   if (at < text.length) out.push({ text: text.slice(at) });
   return out;
-}
-
-export function textLinks(text: string): TextLink[] {
-  return pieces(text).flatMap((p) => (p.href ? [{ href: p.href, text: p.text }] : []));
 }
 
 // Plain text with its line breaks kept and web and email addresses linked.
@@ -61,7 +55,7 @@ export function htmlToText(html: string): string {
     lines.push(prefix() + text);
   };
   const flush = () => {
-    const text = line.replace(/[ 	]+$/, "");
+    const text = line === "-- " ? line : line.replace(/[ 	]+$/, "");
     line = "";
     if (text !== "") push(text);
   };
@@ -105,9 +99,14 @@ export function htmlToText(html: string): string {
         if (closing) {
           const a = anchors.pop();
           if (a?.href) {
-            const shown = line.slice(Math.min(a.from, line.length)).trim();
+            // A block inside the link has already ended its line; the address then follows that line.
+            const ended = line === "" && lines.length > 0;
+            const shown = ended ? lines[lines.length - 1].replace(/^>+ ?/, "").trim() : line.slice(Math.min(a.from, line.length)).trim();
             const bare = a.href.replace(/^(https?:\/\/|mailto:)/i, "").replace(/\/$/, "");
-            if (shown.replace(/^(https?:\/\/)/i, "").replace(/\/$/, "") !== bare) line += ` <${a.href}>`;
+            if (shown.replace(/^(https?:\/\/)/i, "").replace(/\/$/, "") !== bare) {
+              if (ended) lines[lines.length - 1] += ` <${a.href}>`;
+              else line += ` <${a.href}>`;
+            }
           }
         } else {
           const href = decodeEntities(tok.attrs.find((a) => a.name === "href")?.value ?? "");
