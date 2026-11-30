@@ -76,7 +76,7 @@ function parseSetContent(o: Obj): Parsed<ToPage> {
   const html = str(o.html ?? "");
   const text = str(o.text ?? "");
   const signature = str(o.signature ?? "");
-  const q = o.quote === undefined ? undefined : quote(o.quote);
+  const q = o.quote == null ? undefined : quote(o.quote);
   const pasteAsText = o.pasteAsText ?? false;
   if (html === null) return refuse(o.html);
   if (text === null) return refuse(o.text);

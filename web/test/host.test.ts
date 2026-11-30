@@ -56,3 +56,8 @@ test("messages to the host", () => {
   assert.equal(parseToHost({ type: "content", id: "1", format: "rtf", html: "", text: "" }).ok, false);
   assert.equal(parseToHost({ type: "loaded", id: "1" }).ok, false);
 });
+
+test("set-content takes a null quote", () => {
+  const r = parseToPage({ type: "set-content", format: "rich", html: "<p>x</p>", quote: null });
+  assert.equal(r.ok, true);
+});
