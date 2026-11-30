@@ -128,6 +128,9 @@ const BANNED: [&str; 7] = [
 fn images(norm: &str) -> (u32, u32) {
     let (mut all, mut remote) = (0, 0);
     for (i, _) in norm.match_indices("url(") {
+        if in_image_set(norm, i) {
+            continue;
+        }
         let target = norm[i + 4..].trim_start().trim_start_matches(['"', '\'']);
         if target.starts_with("data:image/") {
             continue;
@@ -139,6 +142,22 @@ fn images(norm: &str) -> (u32, u32) {
     }
     let functions: usize = FUNCTIONS.iter().map(|f| norm.matches(f).count()).sum();
     (all + functions as u32, remote + functions as u32)
+}
+
+/// Whether the `url(` at `at` sits inside an `image-set(` that is counted on its own.
+fn in_image_set(norm: &str, at: usize) -> bool {
+    let Some(start) = norm[..at].rfind("image-set(") else {
+        return false;
+    };
+    let mut depth = 0i32;
+    for c in norm[start..at].chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    depth > 0
 }
 
 /// Some(images dropped) when a declaration or statement must go.
@@ -240,38 +259,87 @@ pub(super) fn declarations(css: &str, contained: bool) -> (String, u32) {
 }
 
 /// Properties a quoted part may keep: how its text and boxes look, nothing that places it. The
-/// rest (offsets, inset, outline, shadows, offset-path, transforms, z-index, custom properties)
-/// can move or paint over the page the quote sits in.
-const FRAGMENT_PREFIXES: [&str; 12] = [
-    "font",
-    "text-",
-    "background",
-    "border",
-    "padding",
-    "list-style",
-    "min-",
-    "max-",
-    "word-",
-    "line-",
-    "letter-",
-    "white-",
-];
-const FRAGMENT_NAMES: [&str; 15] = [
+/// rest (offsets, inset, outline, shadows, text-indent, border-image, negative spacing,
+/// offset-path, transforms, z-index, custom properties) can move or paint over the page the
+/// quote sits in.
+const FRAGMENT_NAMES: &[&str] = &[
     "color",
-    "width",
-    "height",
-    "display",
+    "background",
+    "background-color",
+    "background-image",
+    "background-repeat",
+    "background-position",
+    "background-size",
+    "font",
+    "font-family",
+    "font-size",
+    "font-style",
+    "font-weight",
+    "font-variant",
+    "line-height",
+    "text-align",
+    "text-decoration",
+    "text-decoration-line",
+    "text-decoration-color",
+    "text-decoration-style",
+    "text-transform",
+    "white-space",
+    "word-break",
+    "overflow-wrap",
     "direction",
     "unicode-bidi",
     "vertical-align",
-    "table-layout",
-    "empty-cells",
-    "caption-side",
-    "box-sizing",
-    "visibility",
-    "quotes",
-    "-webkit-text-fill-color",
-    "-webkit-text-size-adjust",
+    "list-style",
+    "list-style-type",
+    "list-style-position",
+    "border",
+    "border-top",
+    "border-right",
+    "border-bottom",
+    "border-left",
+    "border-width",
+    "border-style",
+    "border-color",
+    "border-top-width",
+    "border-right-width",
+    "border-bottom-width",
+    "border-left-width",
+    "border-top-style",
+    "border-right-style",
+    "border-bottom-style",
+    "border-left-style",
+    "border-top-color",
+    "border-right-color",
+    "border-bottom-color",
+    "border-left-color",
+    "border-collapse",
+    "border-spacing",
+    "border-radius",
+    "padding",
+    "padding-top",
+    "padding-right",
+    "padding-bottom",
+    "padding-left",
+    "width",
+    "height",
+    "min-width",
+    "max-width",
+    "min-height",
+    "max-height",
+];
+const FRAGMENT_DISPLAY: [&str; 12] = [
+    "block",
+    "inline",
+    "inline-block",
+    "table",
+    "table-row",
+    "table-cell",
+    "table-row-group",
+    "table-header-group",
+    "table-footer-group",
+    "table-column",
+    "list-item",
+    "none",
 ];
 
 /// A declaration a quoted part must lose. Margins stay when they are plain lengths, since a
@@ -294,7 +362,17 @@ fn escapes_box(norm: &str) -> bool {
     if name.starts_with("margin") {
         return value.contains('(') || negative(value);
     }
-    !(FRAGMENT_NAMES.contains(&name) || FRAGMENT_PREFIXES.iter().any(|p| name.starts_with(p)))
+    let value = value.trim_end_matches("!important").trim();
+    if name == "display" {
+        return !FRAGMENT_DISPLAY.contains(&value);
+    }
+    if name == "text-decoration" {
+        // A thickness in the shorthand is a length, which no colour or keyword starts like.
+        return value
+            .split_whitespace()
+            .any(|t| t.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-' | '+')));
+    }
+    !FRAGMENT_NAMES.contains(&name)
 }
 
 /// Whether a value has a number below zero in it.
