@@ -34,6 +34,7 @@ sealed class MailView : UserControl
     ulong navigation;
     TaskCompletionSource? loaded;
     int renders;
+    Task rendering = Task.CompletedTask;
     string page = "";
     bool imagesAllowed;
     double zoom = 1;
@@ -135,10 +136,12 @@ sealed class MailView : UserControl
         if (mail is not null && view.CoreWebView2 is not null) await Measure();
     }
 
-    // Only the latest render goes on to load and measure; an earlier one that is overtaken stops.
-    async Task Render()
+    // Only the latest render loads and measures; one that is overtaken waits for it, so the
+    // caller that started it returns when the view shows the newest state.
+    Task Render() => rendering = Render(++renders);
+
+    async Task Render(int version)
     {
-        var version = ++renders;
         loaded?.TrySetResult();
         try
         {
@@ -148,9 +151,14 @@ sealed class MailView : UserControl
         {
             starting = null;
             if (version == renders) ShowFailure();
+            else await rendering;
             return;
         }
-        if (version != renders) return;
+        if (version != renders)
+        {
+            await rendering;
+            return;
+        }
         var web = view.CoreWebView2;
         expected = policy.Open(++lastId, imagesAllowed ? ImageUrls.Find(mail!.Html) : []);
         page = MailPage.Build(mail!, ActualTheme == ElementTheme.Dark, zoom);
@@ -158,6 +166,7 @@ sealed class MailView : UserControl
         web.Navigate(expected.AbsoluteUri);
         await done.Task;
         if (version == renders) await Measure();
+        else await rendering;
     }
 
     void ShowFailure()
