@@ -16,6 +16,9 @@ namespace LazyMail;
 // so a thread can stack several of them in one scroll viewer.
 sealed class MailView : UserControl
 {
+    // How long the page may take to answer a measurement before the render counts as failed.
+    static readonly TimeSpan MeasureTimeout = TimeSpan.FromSeconds(10);
+
     static int lastId;
 
     readonly WebView2 view = new();
@@ -32,7 +35,9 @@ sealed class MailView : UserControl
     Task? starting;
     Uri? expected;
     ulong navigation;
-    TaskCompletionSource? loaded;
+    TaskCompletionSource<bool>? loaded;
+    TaskCompletionSource failure = new();
+    bool failedNotice;
     int renders;
     Task rendering = Task.CompletedTask;
     string page = "";
@@ -67,7 +72,15 @@ sealed class MailView : UserControl
     // Addresses the view was asked to open and dropped, for the check.
     internal IReadOnlyList<string> Refused => refused;
 
+    // The check holds the answer for the email's page until this completes, to keep a render waiting.
+    internal Task? PageHold { get; set; }
+
+    // The check runs this between the page loading and the measuring, to let a process die there.
+    internal Func<Task>? BeforeMeasure { get; set; }
+
     internal CoreWebView2? Core => view.CoreWebView2;
+
+    internal string NoticeText => noticeText.Text;
 
     internal bool NoticeShown => notice.Visibility == Visibility.Visible;
 
@@ -90,9 +103,8 @@ sealed class MailView : UserControl
     {
         mail = content;
         imagesAllowed = false;
-        noticeText.Text = string.Format(Strings.Get("MailImagesBlocked"), content.RemoteImages);
-        allow.Visibility = Visibility.Visible;
-        notice.Visibility = content.RemoteImages > 0 ? Visibility.Visible : Visibility.Collapsed;
+        failedNotice = false;
+        ShowNotice();
         ShowLinks(content.Links);
         await Render();
     }
@@ -121,7 +133,7 @@ sealed class MailView : UserControl
     {
         if (mail is null) return;
         imagesAllowed = true;
-        notice.Visibility = Visibility.Collapsed;
+        ShowNotice();
         Refresh();
     }
 
@@ -142,7 +154,7 @@ sealed class MailView : UserControl
         width = newWidth;
         try
         {
-            if (mail is not null && view.CoreWebView2 is not null) await Measure();
+            if (mail is not null && view.CoreWebView2 is not null) await Measure(failure.Task);
         }
         catch (Exception)
         {
@@ -157,7 +169,7 @@ sealed class MailView : UserControl
 
     async Task Render(int version)
     {
-        loaded?.TrySetResult();
+        loaded?.TrySetResult(true);
         try
         {
             await (starting ??= Start());
@@ -181,28 +193,78 @@ sealed class MailView : UserControl
             var document = ++lastId;
             expected = policy.Open(document, imagesAllowed ? ImageUrls.Find(mail!.Html) : []);
             page = MailPage.Build(mail!, ActualTheme == ElementTheme.Dark, zoom, document);
-            var done = loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            // An id of 0 is never a navigation's, so a late event of an earlier one cannot match.
+            navigation = 0;
+            var done = loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var died = failure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             web.Navigate(expected.AbsoluteUri);
-            await done.Task;
-            if (version == renders) await Measure();
-            else await rendering;
+            var ok = await done.Task;
+            if (version != renders)
+            {
+                await rendering;
+                return;
+            }
+            if (!ok)
+            {
+                Fail();
+                return;
+            }
+            if (check && BeforeMeasure is { } hook) await hook();
+            await Measure(died.Task);
+            failedNotice = false;
+            ShowNotice();
         }
         catch (Exception)
         {
-            if (version == renders) ShowFailure();
+            if (version == renders) Fail();
         }
+    }
+
+    // The notice above the email: the failure, or how many images were left out.
+    void ShowNotice()
+    {
+        if (failedNotice)
+        {
+            noticeText.Text = Strings.Get("MailViewFailed");
+            allow.Visibility = Visibility.Collapsed;
+            notice.Visibility = Visibility.Visible;
+            return;
+        }
+        var remote = mail?.RemoteImages ?? 0;
+        noticeText.Text = string.Format(Strings.Get("MailImagesBlocked"), remote);
+        allow.Visibility = Visibility.Visible;
+        notice.Visibility = remote > 0 && !imagesAllowed ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void ShowFailure()
     {
-        noticeText.Text = Strings.Get("MailViewFailed");
-        allow.Visibility = Visibility.Collapsed;
-        notice.Visibility = Visibility.Visible;
+        failedNotice = true;
+        ShowNotice();
     }
 
-    async Task Measure()
+    // The view shows nothing rather than the email before, whose links are no longer the list's.
+    void Fail()
     {
-        var height = await view.CoreWebView2.ExecuteScriptAsync("document.documentElement.getBoundingClientRect().height");
+        ShowFailure();
+        try
+        {
+            expected = new Uri("about:blank");
+            navigation = 0;
+            view.CoreWebView2.Navigate("about:blank");
+        }
+        catch (Exception)
+        {
+            // The web view is gone; the notice is all there is to show.
+        }
+    }
+
+    // A page whose renderer died never answers the script, so the answer races the failure and a time limit.
+    async Task Measure(Task died)
+    {
+        var script = view.CoreWebView2.ExecuteScriptAsync("document.documentElement.getBoundingClientRect().height").AsTask();
+        if (await Task.WhenAny(script, died, Task.Delay(MeasureTimeout)) != script)
+            throw new TimeoutException("The page did not answer.");
+        var height = await script;
         if (double.TryParse(height, NumberStyles.Float, CultureInfo.InvariantCulture, out var h)) view.Height = Math.Ceiling(h);
     }
 
@@ -241,12 +303,18 @@ sealed class MailView : UserControl
         web.WebResourceRequested += OnRequest;
         web.NavigationCompleted += (_, e) =>
         {
-            if (e.NavigationId == navigation) loaded?.TrySetResult();
+            if (e.NavigationId == navigation) loaded?.TrySetResult(e.IsSuccess);
         };
-        web.ProcessFailed += (_, _) =>
+        // The other kinds (a GPU or utility process) leave the page working.
+        // TODO: after BrowserProcessExited the environment is gone and the view stays failed; slice 4a recreates it.
+        web.ProcessFailed += (_, e) =>
         {
+            if (e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.RenderProcessExited
+                or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive or CoreWebView2ProcessFailedKind.BrowserProcessExited))
+                return;
+            failure.TrySetResult();
+            loaded?.TrySetResult(false);
             ShowFailure();
-            loaded?.TrySetResult();
         };
         web.NavigationStarting += (_, e) =>
         {
@@ -302,10 +370,15 @@ sealed class MailView : UserControl
         var deferral = e.GetDeferral();
         try
         {
+            if (check && PageHold is { } hold) await hold;
             var stream = new InMemoryRandomAccessStream();
             await stream.WriteAsync(Encoding.UTF8.GetBytes(page).AsBuffer());
             stream.Seek(0);
             e.Response = sender.Environment.CreateWebResourceResponse(stream, 200, "OK", policy.Headers("text/html; charset=utf-8", !(check && OmitPolicyHeader)));
+        }
+        catch (Exception)
+        {
+            e.Response = sender.Environment.CreateWebResourceResponse(null, 500, "Internal Server Error", "");
         }
         finally
         {

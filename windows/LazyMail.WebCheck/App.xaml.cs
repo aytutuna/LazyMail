@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using System.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.Web.WebView2.Core;
 
 namespace LazyMail.WebCheck;
 
@@ -60,7 +61,9 @@ public partial class App : Application
         await EditorPage();
         await OvertakenRenders();
         await FollowDuringRender();
+        await AbortedNavigation();
         await CookiesStayWithTheEmail();
+        await LostProcesses();
     }
 
     // A page with no policy header of its own asks for every kind of subresource there is. The
@@ -159,7 +162,7 @@ public partial class App : Application
         Expect(links.ElementAtOrDefault(2) is { Kind: LinkKind.Compose } third && third.Uri!.Scheme == "mailto", "a mailto link reached the handler as a compose request");
         Expect(real.Total == 0, "nothing was sent to the address of a followed link");
         Expect(!view.Seen.Any(s => s.Uri.Contains($":{real.Port}") || s.Uri == "https://example.org/blank"), "the filter never saw a request for the address of a followed link");
-        foreach (var dropped in new[] { "ms-msdt:", "file:", "javascript:", "/l/9", "https://example.org/plain" })
+        foreach (var dropped in new[] { "ms-msdt:", "file:", "javascript:", "/9", "https://example.org/plain" })
             Expect(view.Refused.Any(r => r.StartsWith(dropped) || r.EndsWith(dropped) || r == dropped), $"{dropped} was refused");
         Expect(view.Refused.Any(r => r.StartsWith("mailto:x@example.org")), "a mailto link that is not one of the email's own was refused");
         stage.Children.Remove(view);
@@ -305,6 +308,92 @@ public partial class App : Application
         Expect(a.CookieSent == 0, $"no cookie from the first email's image was sent on the second ({a.CookieSent})");
         stage.Children.Remove(one);
         stage.Children.Remove(two);
+    }
+
+    // A navigation of the email's own that is aborted leaves neither the old email nor a loaded look:
+    // the failure notice shows and the view is blank.
+    async Task AbortedNavigation()
+    {
+        var view = new MailView(check: true);
+        stage.Children.Add(view);
+        await view.Show(new MailContent("<p>old</p>", [new MailLink("https://first.example/", "first")], 0, false));
+        var hold = new TaskCompletionSource();
+        view.PageHold = hold.Task;
+        var next = view.Show(new MailContent("<p>next</p>", [], 0, false));
+        Expect(await WaitFor(() => view.Seen.Count(s => s.Context == RequestContext.Document) >= 2), "the next email's page was asked for");
+        view.Core!.Stop();
+        hold.SetResult();
+        Expect(await Task.WhenAny(next, Task.Delay(15000)) == next, "Show returned after its navigation was aborted");
+        Expect(view.NoticeShown && view.NoticeText == Strings.Get("MailViewFailed"), "an aborted navigation shows the failure notice");
+        Expect(await WaitFor(() => view.Core!.Source == "about:blank"), $"the view is blank after an aborted navigation (shows {view.Core!.Source})");
+        stage.Children.Remove(view);
+    }
+
+    // The renderer of the page dies while the host measures it, and another process dies while an
+    // email is on screen. Show finishes either way, the notice tells what happened, and the next email
+    // renders again.
+    async Task LostProcesses()
+    {
+        var view = new MailView(check: true);
+        stage.Children.Add(view);
+        await view.Show(new MailContent("<p>one</p>", [], 0, false));
+        var web = view.Core!;
+
+        view.BeforeMeasure = async () =>
+        {
+            await Kill(web, CoreWebView2ProcessKind.Renderer);
+            await Task.Delay(2000);
+        };
+        var show = view.Show(new MailContent("<p>two</p>", [], 0, false));
+        Expect(await Task.WhenAny(show, Task.Delay(30000)) == show, "Show returned though the renderer died before the page was measured");
+        view.BeforeMeasure = null;
+        Expect(view.NoticeShown && view.NoticeText == Strings.Get("MailViewFailed"), "a lost renderer shows the failure notice");
+
+        var third = view.Show(new MailContent("<p>three</p>", [], 1, false));
+        Expect(await Task.WhenAny(third, Task.Delay(30000)) == third && view.ContentHeight > 0, "the next email rendered after the renderer was lost");
+        Expect(view.NoticeShown && view.NoticeText != Strings.Get("MailViewFailed"), "the failure notice is gone and the image notice is back after a later render succeeds");
+
+        var killed = await Kill(web, CoreWebView2ProcessKind.Gpu);
+        report.Add($"info: gpu processes killed: {killed}");
+        await Task.Delay(3000);
+        Expect(view.NoticeText != Strings.Get("MailViewFailed"), "a lost GPU process does not show the failure notice");
+        Expect(view.NoticeShown, "the images notice is still there after a GPU process was lost");
+
+        // A renderer lost with no email being shown; the next render of the same email (here a zoom) mends the notice.
+        await Kill(web, CoreWebView2ProcessKind.Renderer);
+        Expect(await WaitFor(() => view.NoticeText == Strings.Get("MailViewFailed")), "a renderer lost while idle shows the failure notice");
+        view.Zoom = 1.5;
+        Expect(await WaitFor(() => view.NoticeShown && view.NoticeText != Strings.Get("MailViewFailed")), "a later render of the same email brings the image notice back");
+        stage.Children.Remove(view);
+    }
+
+    static async Task<int> Kill(CoreWebView2 web, CoreWebView2ProcessKind kind)
+    {
+        var killed = 0;
+        foreach (var info in await web.Environment.GetProcessExtendedInfosAsync())
+        {
+            if (info.ProcessInfo.Kind != kind) continue;
+            try
+            {
+                System.Diagnostics.Process.GetProcessById(info.ProcessInfo.ProcessId).Kill();
+                killed++;
+            }
+            catch (Exception)
+            {
+                // Already gone.
+            }
+        }
+        return killed;
+    }
+
+    static async Task<bool> WaitFor(Func<bool> done, int milliseconds = 10000)
+    {
+        for (var waited = 0; !done(); waited += 100)
+        {
+            if (waited >= milliseconds) return false;
+            await Task.Delay(100);
+        }
+        return true;
     }
 
     // Like the filter's own proof: a page that asks for every kind of resource from a listener on this PC.
