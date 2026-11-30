@@ -64,17 +64,28 @@ impl Cleaned {
 /// hide the depth from the scan.
 const MAX_DEPTH: usize = 512;
 const MAX_TAGS: usize = 10_000;
+/// Closing tags that match nothing open: each one costs a walk over the whole stack.
+const MAX_STRAY_ENDS: usize = 2_000;
+/// The parser rebuilds every formatting element still open inside each later block, and merges
+/// only copies with identical attributes. Open ones with attributes are limited, and so are all of
+/// them, for closing tags the scan reads differently from the parser.
+const MAX_OPEN_FORMATTING: usize = 128;
+const MAX_FORMATTING: usize = 1_024;
 
 const VOID: [&str; 14] = [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
     "track", "wbr",
 ];
 
-/// The document up to the tag that goes past the limits.
-fn limit(html: &str) -> &str {
+const FORMATTING: [&str; 14] = [
+    "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u",
+];
+
+/// The document up to the tag that goes past the limits, and whether it was cut.
+fn limit(html: &str) -> (&str, bool) {
     let b = html.as_bytes();
-    let mut open: Vec<&str> = Vec::new();
-    let mut tags = 0;
+    let mut open: Vec<(&str, bool)> = Vec::new();
+    let (mut tags, mut stray, mut formatting, mut open_formatting) = (0, 0, 0, 0);
     for (i, _) in b.iter().enumerate().filter(|(_, c)| **c == b'<') {
         let closing = b.get(i + 1) == Some(&b'/');
         let start = i + 1 + closing as usize;
@@ -87,20 +98,36 @@ fn limit(html: &str) -> &str {
         }
         let name = &html[start..start + len];
         if closing {
-            if let Some(at) = open.iter().rposition(|o| o.eq_ignore_ascii_case(name)) {
+            if let Some(at) = open.iter().rposition(|o| o.0.eq_ignore_ascii_case(name)) {
+                open_formatting -= open[at..].iter().filter(|o| o.1).count();
                 open.truncate(at);
+            } else {
+                stray += 1;
+                if stray > MAX_STRAY_ENDS {
+                    return (&html[..i], true);
+                }
             }
             continue;
         }
         tags += 1;
-        if !VOID.iter().any(|v| v.eq_ignore_ascii_case(name)) {
-            open.push(name);
+        let attributed = FORMATTING.iter().any(|f| f.eq_ignore_ascii_case(name))
+            && b.get(start + len).is_some_and(u8::is_ascii_whitespace);
+        if attributed {
+            formatting += 1;
+            open_formatting += 1;
         }
-        if tags > MAX_TAGS || open.len() > MAX_DEPTH {
-            return &html[..i];
+        if !VOID.iter().any(|v| v.eq_ignore_ascii_case(name)) {
+            open.push((name, attributed));
+        }
+        if tags > MAX_TAGS
+            || open.len() > MAX_DEPTH
+            || open_formatting > MAX_OPEN_FORMATTING
+            || formatting > MAX_FORMATTING
+        {
+            return (&html[..i], true);
         }
     }
-    html
+    (html, false)
 }
 
 /// Characters that draw nothing of their own, so they neither end a run of marks nor count in it.
@@ -161,7 +188,7 @@ fn font_size(value: &str) -> Option<Cow<'_, str>> {
 }
 
 pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
-    let html = limit(html);
+    let (html, _) = limit(html);
     let remote = Arc::new(AtomicU32::new(0));
     let colours = Arc::new(AtomicBool::new(false));
     let mut body = Builder::default();
@@ -301,7 +328,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
 
 /// The text of an email's HTML: tags gone, blocks and line breaks kept as lines.
 pub(crate) fn to_text(html: &str) -> String {
-    let html = limit(html);
+    let (html, _) = limit(html);
     let mut b = Builder::empty();
     b.generic_attributes(HashSet::new())
         .add_clean_content_tags(["title"])

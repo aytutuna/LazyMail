@@ -1266,3 +1266,35 @@ fn a_fragment_has_no_align_attribute_to_float_a_box() {
     assert!(c.html.contains("bgcolor"));
     assert!(email(html).html.contains("align=\"left\""));
 }
+
+#[test]
+fn many_formatting_tags_with_attributes_cannot_blow_up_the_output() {
+    let fonts: String = (0..3000)
+        .map(|n| format!("<font color=\"#{n:06}\">"))
+        .collect();
+    let paras = "<p>x</p>".repeat(3000);
+    let attack = format!("{fonts}{paras}");
+    let c = fragment(&attack);
+    assert!(c.html.len() < 200_000, "{}", c.html.len());
+    assert!(email(&attack).html.len() < 200_000);
+    assert!(to_text(&attack).len() < 200_000);
+    // Closed ones, as in a newsletter, and plain ones are no concern.
+    let links = "<a href=\"https://a.example/x\">l</a>".repeat(900);
+    assert_eq!(email(&links).links.len(), 1);
+    assert!(email(&"<b>x</b>".repeat(3000)).html.matches("<b>").count() == 3000);
+    let few: String = (0..100)
+        .map(|n| format!("<font color=\"#{n:06}\">"))
+        .collect();
+    let few = format!("{few}{}", "<p>x</p>".repeat(100));
+    assert_eq!(fragment(&few).html.matches("<p>").count(), 100);
+}
+
+#[test]
+fn stray_closing_tags_are_counted_against_the_limit() {
+    let attack = format!("{}{}", "<i>".repeat(511), "</x>".repeat(500_000));
+    let start = std::time::Instant::now();
+    assert!(fragment(&attack).html.len() < 10_000);
+    assert!(email(&attack).html.len() < 10_000);
+    assert!(to_text(&attack).len() < 10_000);
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+}
