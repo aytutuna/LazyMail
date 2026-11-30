@@ -127,3 +127,13 @@ test("only web, mail, cid, anchor and image addresses are kept", () => {
     assert.equal(stripActive(`<a href="${href}">x</a>`), "<a>x</a>", href);
   }
 });
+
+test("an abrupt comment ends at its own bracket", () => {
+  assert.equal(stripActive("<p>a</p><!--><p>after</p>"), "<p>a</p><p>after</p>");
+  assert.equal(stripActive("<p>a</p><!---><p>after</p>"), "<p>a</p><p>after</p>");
+});
+
+test("a self-closed foreign element keeps what follows", () => {
+  assert.equal(stripActive("<svg/><p>after svg</p>"), "<p>after svg</p>");
+  assert.equal(stripActive("<template/><math/><p>x</p>"), "<p>x</p>");
+});

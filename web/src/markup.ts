@@ -4,7 +4,7 @@ export type Token =
   | { kind: "text"; text: string }
   | { kind: "comment" }
   | { kind: "raw"; name: string; text: string }
-  | { kind: "tag"; name: string; closing: boolean; attrs: Attr[] };
+  | { kind: "tag"; name: string; closing: boolean; attrs: Attr[]; selfClosing: boolean };
 
 const RAW_TEXT = new Set(["script", "style", "textarea", "title", "xmp", "noscript", "noembed", "noframes", "plaintext"]);
 const TAG_START = /<(\/?)([a-zA-Z][^\s\/>]*)/y;
@@ -90,7 +90,9 @@ export function tokenize(html: string): Token[] {
     }
     if (lt > i) out.push({ kind: "text", text: html.slice(i, lt) });
     if (html.startsWith("<!--", lt)) {
-      const end = html.indexOf("-->", lt + 4);
+      // "<!-->" and "<!--->" end at their own ">"
+      const abrupt = /^<!---?>/.exec(html.slice(lt, lt + 6));
+      const end = abrupt ? lt + abrupt[0].length - 3 : html.indexOf("-->", lt + 4);
       i = end < 0 ? html.length : end + 3;
       out.push({ kind: "comment" });
       continue;
@@ -111,7 +113,7 @@ export function tokenize(html: string): Token[] {
     const closing = m[1] === "/";
     const name = m[2].toLowerCase();
     const { attrs, end } = readAttrs(html, lt + m[0].length);
-    out.push({ kind: "tag", name, closing, attrs });
+    out.push({ kind: "tag", name, closing, attrs, selfClosing: html[end - 2] === "/" });
     i = end;
     if (!closing && RAW_TEXT.has(name)) {
       const closeTag = new RegExp(`</${name}(?=[\\s/>]|$)`, "gi");

@@ -53,6 +53,7 @@ export function stripActive(html: string): string {
   let nested = 0;
   for (const tok of tokenize(html)) {
     if (tok.kind === "tag" && DROP_NESTED.has(tok.name)) {
+      if (tok.selfClosing && !tok.closing) continue;
       nested = Math.max(0, nested + (tok.closing ? -1 : 1));
       continue;
     }
