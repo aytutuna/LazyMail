@@ -146,3 +146,11 @@ test("a quote of div lines has no blank lines between them", () => {
 test("name, id and form attributes are dropped so content cannot shadow document methods", () => {
   assert.equal(stripActive('<img name="execCommand" id="x" form="f" src="cid:a">'), '<img src="cid:a">');
 });
+
+test("links keep only web, mail and anchor addresses, images may also use cid and data", () => {
+  for (const href of ["data:image/svg+xml,<svg>", "cid:logo"]) {
+    assert.equal(stripActive(`<a href="${href}">x</a>`), "<a>x</a>", href);
+  }
+  assert.ok(stripActive('<img src="cid:logo">').includes("cid:logo"));
+  assert.ok(stripActive('<td background="data:image/png;base64,AAAA">').includes("background="));
+});

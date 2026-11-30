@@ -40,8 +40,10 @@ const DROP_TAG = new Set([
   "applet", "form", "input", "button", "select",
 ]);
 const URL_ATTRS = new Set(["href", "src", "xlink:href", "action", "background", "poster", "data"]);
+const LINK_ATTRS = new Set(["href", "xlink:href", "action"]);
 const DROP_ATTRS = new Set(["srcdoc", "formaction", "srcset", "ping", "name", "id", "form"]);
 const SAFE_URL = /^(https?:|mailto:|cid:|#|data:image\/)/i;
+const SAFE_LINK = /^(https?:|mailto:|#)/i;
 const URL_ENTITIES: Record<string, string> = { tab: "\t", newline: "\n", colon: ":" };
 
 // Mail HTML that is about to go into the editor. The core cleans it first;
@@ -70,7 +72,7 @@ export function stripActive(html: string): string {
 
 function keepAttr(a: Attr): boolean {
   if (a.name.startsWith("on") || DROP_ATTRS.has(a.name)) return false;
-  if (a.value !== null && URL_ATTRS.has(a.name)) return SAFE_URL.test(flatUrl(a.value));
+  if (a.value !== null && URL_ATTRS.has(a.name)) return (LINK_ATTRS.has(a.name) ? SAFE_LINK : SAFE_URL).test(flatUrl(a.value));
   return true;
 }
 
