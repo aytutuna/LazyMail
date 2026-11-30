@@ -59,6 +59,8 @@ fn an_account_lists_its_views_threads_and_html() {
         vec!["ls", id.as_str(), "inbox"],
         vec!["ls", id.as_str(), "label:Receipts"],
         vec!["threads", id.as_str()],
+        vec!["all-threads"],
+        vec!["all-threads", "sent", "--limit", "5", "--offset", "1"],
         vec!["thread", id.as_str(), "1"],
     ] {
         let o = lazymail(dir.path(), &args, "");
@@ -70,6 +72,9 @@ fn an_account_lists_its_views_threads_and_html() {
         assert_eq!(out(&o), "", "{args:?}");
     }
     let o = lazymail(dir.path(), &["html", &id, "1"], "");
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("message"));
+    let o = lazymail(dir.path(), &["quote-html", &id, "1"], "");
     assert!(!o.status.success());
     assert!(String::from_utf8_lossy(&o.stderr).contains("message"));
 }

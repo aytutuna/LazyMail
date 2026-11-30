@@ -11,7 +11,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use lazymail_core::{
     AccountSetup, AccountStatus, ConnectionSecurity, Core, CoreEvent, DevKey, EventListener,
     FlagSet, MailAddress, MailView, MessageSummary, OutgoingMessage, ProviderKind, SearchRequest,
-    ServerConfig, SettingsSetup, TokenFailure, TokenProvider, TokenResource,
+    ServerConfig, SettingsSetup, ThreadSummary, TokenFailure, TokenProvider, TokenResource,
 };
 
 #[derive(Parser)]
@@ -67,12 +67,24 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         offset: u32,
     },
+    /// List the conversations of every account's view with a role, merged by date
+    AllThreads {
+        /// "inbox", "sent", "drafts", "trash" and so on
+        #[arg(default_value = "inbox")]
+        role: String,
+        #[arg(long, default_value_t = 30)]
+        limit: u32,
+        #[arg(long, default_value_t = 0)]
+        offset: u32,
+    },
     /// List the messages of one conversation, oldest first
     Thread { account: String, thread: i64 },
     /// Show one message
     Show { account: String, message: i64 },
     /// Show the cleaned HTML of a message, the images left out and its links
     Html { account: String, message: i64 },
+    /// Show a message's HTML as a reply or a forward quotes it
+    QuoteHtml { account: String, message: i64 },
     /// Clean HTML read from standard input the way pasted text is cleaned
     CleanHtml,
     /// Search an account for words
@@ -456,7 +468,19 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
                 .for_each(print_message);
             Ok(())
         }
+        Command::AllThreads {
+            role,
+            limit,
+            offset,
+        } => all_threads(&core, &role, limit, offset),
         Command::Show { account, message } => show(&core, &account, message),
+        Command::QuoteHtml { account, message } => {
+            match core.quote_html(account, message)? {
+                Some(h) => println!("{h}"),
+                None => println!("no HTML part"),
+            }
+            Ok(())
+        }
         Command::Html { account, message } => html(&core, account, message),
         Command::Search {
             account,
@@ -681,36 +705,54 @@ fn threads(
         None => MailView::Inbox,
     };
     for t in core.threads(account.to_string(), view, offset, limit)? {
-        let who: Vec<_> = t
-            .participants
-            .iter()
-            .map(|p| {
-                if p.name.is_empty() {
-                    p.addr.as_str()
-                } else {
-                    p.name.as_str()
-                }
-            })
-            .collect();
-        println!(
-            "{:>6} {:>3}/{:<3} {}{}  {}: {}",
-            t.thread_id,
-            t.unread,
-            t.messages,
-            if t.has_attachments { "+" } else { " " },
-            date(t.newest.date),
-            who.join(", "),
-            t.newest.subject
-        );
+        print_thread(&t);
     }
     Ok(())
+}
+
+fn all_threads(core: &Core, role: &str, limit: u32, offset: u32) -> Result<(), Failure> {
+    for t in core.all_threads(role.to_string(), offset, limit)? {
+        print!("{}  ", t.account_id);
+        print_thread(&t.thread);
+    }
+    Ok(())
+}
+
+fn print_thread(t: &ThreadSummary) {
+    let who: Vec<_> = t
+        .participants
+        .iter()
+        .map(|p| {
+            if p.name.is_empty() {
+                p.addr.as_str()
+            } else {
+                p.name.as_str()
+            }
+        })
+        .collect();
+    println!(
+        "{:>6} {:>3}/{:<3} {}{}  {}: {}",
+        t.thread_id,
+        t.unread,
+        t.messages,
+        if t.has_attachments { "+" } else { " " },
+        date(t.newest.date),
+        who.join(", "),
+        t.newest.subject
+    );
 }
 
 fn html(core: &Core, account: String, message: i64) -> Result<(), Failure> {
     let m = core.message_html(account, message)?;
     println!("remote images left out: {}", m.remote_images);
+    println!("own colours: {}", m.own_colours);
     for l in &m.links {
-        println!("link: {} -> {}", l.text, l.url);
+        let warn = if l.mismatch {
+            " (names another site)"
+        } else {
+            ""
+        };
+        println!("link: {} -> {}{warn}", l.text, l.url);
     }
     println!();
     match m.html {

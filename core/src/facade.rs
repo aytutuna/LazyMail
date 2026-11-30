@@ -9,11 +9,11 @@ use crate::callbacks::{EventListener, TokenProvider, Tokens, Wrap, WrappingKey};
 use crate::error::{CoreError, Result};
 use crate::shared::Shared;
 use crate::types::{
-    AccountInfo, AccountSetup, AddedAccount, AppPasswordHelp, ConnectionSecurity, DeviceInfo,
-    Discovered, FlagSet, FolderInfo, JoinOffer, JoinRequest, MailView, MessageDetail, MessageHtml,
-    MessageSummary, NewKeyWarning, OutboxEntry, OutboxReport, OutgoingMessage, ProviderKind,
-    PullResult, SearchRequest, ServerCertificate, SettingEntry, SettingsSetup, SettingsState,
-    SyncSummary, ThreadSummary, ViewInfo,
+    AccountInfo, AccountSetup, AccountThread, AddedAccount, AppPasswordHelp, ConnectionSecurity,
+    DeviceInfo, Discovered, FlagSet, FolderInfo, JoinOffer, JoinRequest, MailView, MessageDetail,
+    MessageHtml, MessageSummary, NewKeyWarning, OutboxEntry, OutboxReport, OutgoingMessage,
+    ProviderKind, PullResult, SearchRequest, ServerCertificate, SettingEntry, SettingsSetup,
+    SettingsState, SyncSummary, ThreadSummary, ViewInfo,
 };
 
 /// The mail core of one device: its accounts, their stores and the settings sync. Every call
@@ -219,9 +219,8 @@ impl Core {
     }
 
     /// A view's conversations, the one with the newest message first. A conversation is
-    /// counted over its messages that are in the view. `limit` 0 means 50. Lists are per account:
-    /// the unified inbox asks every account for the same page and merges the rows by the date
-    /// of `newest`.
+    /// counted over its messages that are in the view. `limit` 0 means 50. The list is of one
+    /// account; `all_threads` gives the page of every account together.
     pub fn threads(
         &self,
         account_id: String,
@@ -230,6 +229,18 @@ impl Core {
         limit: u32,
     ) -> Result<Vec<ThreadSummary>, CoreError> {
         self.shared.threads(&account_id, &view, offset, limit)
+    }
+
+    /// The conversations of every account's view with this role ("inbox", "sent", "drafts",
+    /// "trash" and so on), the one with the newest message first, as one list with one `offset`
+    /// and `limit` (0 means 50). An account with no view of the role adds nothing.
+    pub fn all_threads(
+        &self,
+        role: String,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<AccountThread>, CoreError> {
+        self.shared.all_threads(&role, offset, limit)
     }
 
     /// The messages of a conversation, in every folder, oldest first. A message kept in two
@@ -254,6 +265,16 @@ impl Core {
         message_id: i64,
     ) -> Result<MessageHtml, CoreError> {
         self.run(self.shared.message_html(&account_id, message_id))
+    }
+
+    /// The email's body for a reply or a forward: cleaned HTML that can only style itself, with
+    /// the links' real addresses and no style blocks. None when the email has no HTML part.
+    pub fn quote_html(
+        &self,
+        account_id: String,
+        message_id: i64,
+    ) -> Result<Option<String>, CoreError> {
+        self.shared.quote_html(&account_id, message_id)
     }
 
     /// Downloads an attachment if this device does not have it yet.
