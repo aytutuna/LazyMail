@@ -177,7 +177,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
         }
         // Their text stays; nested, they would grow it without limit.
         Mode::Fragment => {
-            body.rm_tags(["small"]);
+            body.rm_tags(["small", "h1", "h2", "h3", "h4", "h5", "h6"]);
         }
     }
     let counter = remote.clone();

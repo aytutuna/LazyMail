@@ -1115,6 +1115,20 @@ fn big_and_small_lose_their_tags_in_a_fragment_and_stay_in_an_email() {
 }
 
 #[test]
+fn headings_lose_their_tags_in_a_fragment_and_stay_in_an_email() {
+    let nested = format!(
+        "{}\u{1fa}{}",
+        "<h1 style=\"display:inline\"><span>".repeat(5),
+        "</span></h1>".repeat(5)
+    );
+    let c = fragment(&nested);
+    assert!(!c.html.contains("<h1"), "{}", c.html);
+    let blocks = format!("{}x{}", "<h1><div>".repeat(12), "</div></h1>".repeat(12));
+    assert!(!fragment(&blocks).html.contains("<h"));
+    assert!(email("<h2>a</h2>").html.contains("<h2>"));
+}
+
+#[test]
 fn a_letter_keeps_at_most_four_combining_marks_in_a_fragment() {
     let tower = format!("a{}b", "\u{301}".repeat(300));
     let c = fragment(&format!("<p>{tower}</p>"));
