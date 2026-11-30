@@ -1,6 +1,7 @@
-# Starts the app and checks the window title, the core version from Cargo.toml and that a second
-# launch hands over to the first instead of opening another process. Then takes the device key away
-# and checks that the app stops with a message and leaves the stored mail alone.
+# Starts the app and checks the window title, the core version from Cargo.toml, that the Inbox page
+# opens with no message selected and that a second launch hands over to the first instead of opening
+# another process. Then takes the device key away and checks that the app stops with a message and
+# leaves the stored mail alone.
 # Run with Windows PowerShell 5.1, which loads UIAutomationClient without extra setup.
 #   powershell windows/smoke.ps1 -Exe <path to LazyMail.exe> [-Seconds 30]
 param(
@@ -22,6 +23,23 @@ function Find-Version([System.Diagnostics.Process] $process) {
     $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
     $condition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty, 'CoreVersion')
     $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+}
+
+# Opens the Inbox page from the left rail and returns the line that says no message is selected.
+function Open-Inbox([System.Diagnostics.Process] $process, [int] $seconds) {
+    $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+    $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Inbox')
+    $entry = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+    $item = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.AndCondition($named, $entry)))
+    if (-not $item) { throw 'the Inbox entry of the left rail was not found' }
+    $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $none = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty, 'NoMessage')
+    $deadline = (Get-Date).AddSeconds($seconds)
+    do {
+        Start-Sleep -Milliseconds 300
+        $found = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $none)
+    } while (-not $found -and (Get-Date) -lt $deadline)
+    $found
 }
 
 function Stop-App([System.Diagnostics.Process] $process) {
@@ -53,6 +71,11 @@ try {
         Write-Host "window '$($process.MainWindowTitle)' shows core version '$found', Cargo.toml says '$expected'"
         if ($found -ne $expected) { throw 'core version mismatch' }
         if ($process.MainWindowTitle -ne 'Alazy') { throw "the window title is '$($process.MainWindowTitle)', not 'Alazy'" }
+
+        $none = Open-Inbox $process $Seconds
+        if (-not $none) { throw 'the Inbox page did not open with no message selected' }
+        if ($none.Current.Name -ne 'No message selected') { throw "the Inbox page says '$($none.Current.Name)'" }
+        Write-Host 'the Inbox page opens with no message selected'
 
         $second = Start-Process $Exe -PassThru
         if (-not $second.WaitForExit(15000)) { $second.Kill(); throw 'a second launch did not hand over and exit' }
