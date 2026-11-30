@@ -20,6 +20,8 @@
   <data name="MailView.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Message</value></data>
   <data name="LostKeyTitle" xml:space="preserve"><value>Alazy cannot open your mail</value></data>
   <data name="LostKeyBody.Text" xml:space="preserve"><value>The key that protects the mail stored on this PC is gone, so the stored mail cannot be read. Nothing has been changed or deleted. Sign in to the Windows account that created the key, or remove the Alazy folder in %LOCALAPPDATA% to start again from the mail servers.</value></data>
+  <data name="StartFailedTitle" xml:space="preserve"><value>Alazy cannot start</value></data>
+  <data name="StartFailedBody.Text" xml:space="preserve"><value>Alazy could not open the mail stored on this PC. Nothing has been changed or deleted. Close Alazy and start it again, and write to support@alazy.app if this keeps happening.</value></data>
   <data name="LostKeyClose.Content" xml:space="preserve"><value>Close</value></data>
   <data name="LinkPromptTitle" xml:space="preserve"><value>Open this link?</value></data>
   <data name="LinkPromptHost" xml:space="preserve"><value>This link goes to {0}</value></data>

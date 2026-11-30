@@ -32,7 +32,13 @@ public partial class App : Application
         }
         catch (LostKeyException)
         {
-            stopped = new LostKeyWindow();
+            stopped = new LostKeyWindow("LostKeyTitle", "LostKeyBody");
+            stopped.Activate();
+            return;
+        }
+        catch (Exception)
+        {
+            stopped = new LostKeyWindow("StartFailedTitle", "StartFailedBody");
             stopped.Activate();
             return;
         }
