@@ -1249,3 +1249,10 @@ fn a_hundred_thousand_nested_blocks_do_not_hold_the_cleaner() {
     let ordinary = "<p>a</p><table><tr><td>b<br></td></tr></table>".repeat(1_000);
     assert_eq!(email(&ordinary).html.matches("<p>").count(), 1_000);
 }
+
+#[test]
+fn a_fragment_drops_bidi_overrides_and_an_email_keeps_them() {
+    let html = "<span>\u{202e} reversed after</span> suffix \u{2066}x\u{2069}\u{202a}\u{202c}";
+    assert_eq!(fragment(html).html, "<span> reversed after</span> suffix x");
+    assert!(email(html).html.contains('\u{202e}'));
+}

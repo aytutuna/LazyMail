@@ -109,6 +109,14 @@ fn invisible(c: char) -> bool {
         || get_general_category(c) == GeneralCategory::Format
 }
 
+/// Bidi embeddings, overrides and isolates go, since an unterminated one would reorder the text
+/// that follows the quote on the same line.
+fn strip_bidi(text: &str) -> String {
+    text.chars()
+        .filter(|c| !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        .collect()
+}
+
 /// At most two combining marks in a row (precomposed Vietnamese needs no more when written in
 /// parts), so one letter cannot grow into a tower of marks.
 fn cap_marks(text: &str) -> String {
@@ -273,7 +281,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
     }
     let body_html = body.clean(html).to_string();
     html_out.push_str(&if mode == Mode::Fragment {
-        cap_marks(&body_html)
+        cap_marks(&strip_bidi(&body_html))
     } else {
         body_html
     });
