@@ -626,6 +626,13 @@ pub struct ThreadSummary {
     pub participants: Vec<Participant>,
 }
 
+/// A conversation of one account in a list across accounts.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct AccountThread {
+    pub account_id: String,
+    pub thread: ThreadSummary,
+}
+
 impl From<store::ThreadRow> for ThreadSummary {
     fn from(t: store::ThreadRow) -> Self {
         ThreadSummary {
@@ -649,18 +656,23 @@ pub struct LinkInfo {
     pub url: String,
     /// What the email shows for it, which may name another place.
     pub text: String,
+    /// The text names a different site than the address goes to.
+    pub mismatch: bool,
 }
 
 /// An email made safe to show. Nothing in it loads from the network.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct MessageHtml {
-    /// None when the email has no HTML part, or its body is not on this device.
+    /// None when the email has no HTML part, or its body is not on this device. Each link in it
+    /// goes to https://mail.alazy.invalid/l/N, N being the place of its entry in `links`.
     pub html: Option<String>,
     /// The text part, or the text of the HTML when the email has none.
     pub text: String,
     /// Images, in the HTML and in its CSS, that are left out until the person allows them.
     pub remote_images: u32,
     pub links: Vec<LinkInfo>,
+    /// The email sets text or background colours of its own, so it is shown on a light page.
+    pub own_colours: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]

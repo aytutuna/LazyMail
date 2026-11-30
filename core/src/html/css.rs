@@ -110,7 +110,7 @@ fn normalise(text: &str) -> String {
     out
 }
 
-const FUNCTIONS: [&str; 3] = ["image-set(", "cross-fade(", "src("];
+const FUNCTIONS: [&str; 4] = ["image(", "image-set(", "cross-fade(", "src("];
 const BANNED: [&str; 7] = [
     "expression(",
     "javascript:",
@@ -244,14 +244,47 @@ fn escapes_box(norm: &str) -> bool {
     let Some((name, value)) = norm.split_once(':') else {
         return false;
     };
-    match name.trim() {
-        "z-index" => true,
+    let name = name.trim();
+    match name {
+        "z-index" | "transform" | "-webkit-transform" | "-ms-transform" | "translate"
+        | "rotate" | "scale" => true,
         "position" => !matches!(
             value.trim().trim_end_matches("!important").trim(),
             "static" | "relative"
         ),
-        _ => false,
+        _ => {
+            (name.starts_with("margin") || matches!(name, "top" | "right" | "bottom" | "left"))
+                && negative(value)
+        }
     }
+}
+
+/// Whether a value has a number below zero in it.
+fn negative(value: &str) -> bool {
+    let b = value.as_bytes();
+    (0..b.len()).any(|i| {
+        b[i] == b'-'
+            && (i == 0 || matches!(b[i - 1], b' ' | b'(' | b','))
+            && b.get(i + 1)
+                .is_some_and(|c| c.is_ascii_digit() || *c == b'.')
+    })
+}
+
+/// Whether a style sheet or attribute sets a text or background colour. Other colours, such as
+/// border-color and outline-color, say nothing about the page the email is read on.
+pub(super) fn sets_colour(css: &str) -> bool {
+    pieces(&strip_comments(css)).iter().any(|p| {
+        if p.end == End::Open {
+            return false;
+        }
+        let norm = normalise(p.text);
+        norm.split_once(':').is_some_and(|(name, value)| {
+            matches!(
+                name.trim(),
+                "color" | "background" | "background-color" | "-webkit-text-fill-color"
+            ) && !value.trim().is_empty()
+        })
+    })
 }
 
 #[cfg(test)]

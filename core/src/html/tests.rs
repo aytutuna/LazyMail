@@ -287,3 +287,176 @@ fn text_is_made_from_html_in_lines() {
     let t = to_text("<style>p{x:y}</style><h1>A &amp; B</h1><p>one<br>two</p><script>x()</script><p>  three   four </p>");
     assert_eq!(t, "A & B\none\ntwo\nthree four");
 }
+
+#[test]
+fn links_are_rewritten_to_the_mail_host_and_numbered() {
+    let c = email(
+        "<a href=\"https://a.example/p?q=1&amp;r=2\">one</a> <a href=\"mailto:x@y.example\">two</a> \
+         <a href=\"https://a.example/p?q=1&amp;r=2\">one</a> <a href=\"javascript:x()\">no</a> \
+         <a href=\"https://b.example/\">three</a>",
+    );
+    assert_eq!(c.links.len(), 3);
+    let shown = c.with_link_slots();
+    assert!(
+        !shown.contains("a.example") && !shown.contains("b.example"),
+        "{shown}"
+    );
+    assert!(!shown.contains("mailto"), "{shown}");
+    for (slot, n) in [(0, 0), (1, 1), (2, 0), (3, 2)] {
+        let at = shown.match_indices("href=\"").nth(slot).unwrap().0;
+        assert!(
+            shown[at..].starts_with(&format!("href=\"https://mail.alazy.invalid/l/{n}\"")),
+            "{slot}: {shown}"
+        );
+    }
+    // The real addresses stay in the cleaned markup that quoting and pasting use.
+    assert!(c.html.contains("https://a.example/p?q=1&amp;r=2"));
+}
+
+#[test]
+fn a_link_in_a_style_heavy_email_is_numbered_by_its_place_in_the_list() {
+    let c = email(
+        "<style>a { color: red } a:after { content: \"<a href='x'>\" }</style>\
+         <p><a href=\"https://a.example/\" title=\"href=&quot;x&quot;\"><b>go</b></a></p>",
+    );
+    let shown = c.with_link_slots();
+    assert!(
+        shown.contains("href=\"https://mail.alazy.invalid/l/0\""),
+        "{shown}"
+    );
+    assert!(shown.contains("title=\"href=&quot;x&quot;\""), "{shown}");
+    assert!(!shown.contains("a.example"), "{shown}");
+}
+
+#[test]
+fn an_email_that_sets_its_colours_says_so() {
+    for html in [
+        "<p style=\"color:#333\">x</p>",
+        "<div style=\"padding:1px; BACKGROUND-COLOR: #fff\">x</div>",
+        "<p style=\"background:#eee\">x</p>",
+        "<font color=\"red\">x</font>",
+        "<table bgcolor=\"#ffffff\"><tr><td>x</td></tr></table>",
+        "<style>td { color: #111 }</style><table><tr><td>x</td></tr></table>",
+        "<style>@media (prefers-color-scheme: dark) { p { background-color: #000 } }</style><p>x</p>",
+    ] {
+        assert!(email(html).own_colours, "{html}");
+    }
+    for html in [
+        "<p style=\"border-color:red; outline-color: blue; margin:0\">x</p>",
+        "<style>td { border-color: red } a { outline-color: blue }</style><p>x</p>",
+        "<p style=\"background-image:url(data:image/png;base64,AAAA)\">x</p>",
+        "<font face=\"Arial\">x</font>",
+        "<p>style=\"color:red\" and bgcolor=red in the text</p>",
+        "<p>&lt;style&gt;p { color: red }&lt;/style&gt;</p>",
+    ] {
+        assert!(!email(html).own_colours, "{html}");
+    }
+}
+
+#[test]
+fn a_link_that_shows_another_site_is_marked() {
+    let links = |html: &str| email(html).links;
+    let marked = |shown: &str, to: &str| {
+        let l = links(&format!("<a href=\"{to}\">{shown}</a>"));
+        assert_eq!(l.len(), 1, "{shown}");
+        l[0].mismatch
+    };
+    assert!(marked(
+        "www.paypal.com.secure-login.net",
+        "https://secure-login.net/"
+    ));
+    assert!(marked(
+        "https://bank.example/login",
+        "http://evil.example/login"
+    ));
+    assert!(marked("paypal.com", "https://paypal.com.evil.example/"));
+    assert!(marked("Sign in at bank.com", "https://evil.example/"));
+    assert!(marked("https://paypal.com.", "https://evil.example/"));
+    assert!(marked(
+        "https://b\u{430}nk.example/",
+        "https://bank.example/"
+    ));
+
+    assert!(!marked(
+        "https://bank.example/login",
+        "https://bank.example/other"
+    ));
+    assert!(!marked("BANK.com.", "https://www.bank.com/"));
+    assert!(!marked("www.bank.example", "https://bank.example./x"));
+    assert!(!marked("bank.com", "https://news.bank.com/x"));
+    assert!(!marked("Read the news", "https://anything.example/"));
+    assert!(!marked("click here", "https://anything.example/"));
+    assert!(!marked("bob@bank.example", "https://anything.example/"));
+    assert!(!marked("write to bob", "mailto:bob@bank.example"));
+    assert!(!marked("https://bank.example", "mailto:bob@bank.example"));
+}
+
+#[test]
+fn file_names_are_not_site_names() {
+    for shown in [
+        "invoice.pdf",
+        "Q3-report.xlsx",
+        "node.js",
+        "notes.md",
+        "Download archive.zip",
+    ] {
+        let c = email(&format!(
+            "<a href=\"https://files.example/d/1\">{shown}</a>"
+        ));
+        assert!(!c.links[0].mismatch, "{shown}");
+    }
+}
+
+#[test]
+fn every_element_that_reaches_out_goes_on_its_own() {
+    for html in [
+        "<link rel=\"stylesheet\" href=\"http://x.example/a.css\">",
+        "<link rel=\"preload\" href=\"http://x.example/a.png\" as=\"image\">",
+        "<iframe src=\"http://x.example/\"></iframe>",
+        "<iframe srcdoc=\"<p>x</p>\"></iframe>",
+        "<object data=\"http://x.example/a.swf\"></object>",
+        "<embed src=\"http://x.example/a.swf\">",
+        "<form action=\"http://x.example/\"><input name=a></form>",
+        "<meta http-equiv=\"refresh\" content=\"0;url=http://x.example/\">",
+        "<base href=\"http://x.example/\">",
+    ] {
+        for c in both(&format!("{html}<p>text</p>")) {
+            assert_eq!(c.html, "<p>text</p>", "{html}");
+            assert_eq!(c.remote_images, 0, "{html}");
+        }
+    }
+}
+
+#[test]
+fn a_fragment_cannot_pull_itself_out_of_its_place() {
+    let c = fragment(
+        "<div style=\"margin:0 0 0 -9999px\">a</div><p style=\"MARGIN-TOP: -500px; color: red\">b</p>\
+         <p style=\"transform: translate(0,-900px)\">c</p><p style=\"-webkit-transform:scale(9)\">d</p>\
+         <p style=\"position:relative; top:-400px\">e</p><p style=\"margin: 0 auto 4px\">f</p>",
+    );
+    for bad in ["margin:0 0 0", "-9999", "-500", "transform", "-400"] {
+        assert!(!c.html.to_lowercase().contains(bad), "{bad} in {}", c.html);
+    }
+    assert!(c.html.contains("color: red"), "{}", c.html);
+    assert!(c.html.contains("margin: 0 auto 4px"), "{}", c.html);
+    let e = email("<p style=\"margin-top:-5px\">x</p>");
+    assert!(e.html.contains("margin-top:-5px"), "{}", e.html);
+}
+
+#[test]
+fn an_image_function_and_a_backslash_address_count_as_remote_images() {
+    let c = email(
+        "<p style=\"background: image('http://t.example/a.png')\">a</p>\
+         <img src=\"\\\\t.example\\a.png\"><img src=\"/\\t.example/b.png\"><img src=\"\\/t.example/c.png\">",
+    );
+    assert_eq!(c.remote_images, 4, "{}", c.html);
+}
+
+#[test]
+fn text_of_a_table_keeps_its_cells_apart_and_leaves_out_the_title() {
+    let t = to_text(
+        "<title>Newsletter</title><table><tr><th>Name</th><th>Qty</th></tr>\
+         <tr><td>Apples</td><td>3</td></tr></table>",
+    );
+    assert_eq!(t, "Name Qty\nApples 3");
+}

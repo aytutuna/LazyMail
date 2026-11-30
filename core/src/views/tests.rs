@@ -26,19 +26,23 @@ fn core_with(provider: Provider) -> (tempfile::TempDir, Core) {
         system_clock(),
     )
     .unwrap();
-    let account_dir = core.shared.dir.join("accounts").join("a1");
+    add_account(&core, "a1", "me@example.com", provider);
+    (dir, core)
+}
+
+fn add_account(core: &Core, id: &str, address: &str, provider: Provider) {
+    let account_dir = core.shared.dir.join("accounts").join(id);
     std::fs::create_dir_all(&account_dir).unwrap();
     let acc = core
         .shared
         .make_account(
             &account_dir,
-            Account::new("a1", provider, "me@example.com", "Me"),
+            Account::new(id, provider, address, "Me"),
             None,
             None,
         )
         .unwrap();
     core.shared.accounts.lock().unwrap().push(acc);
-    (dir, core)
 }
 
 struct Mail {
@@ -62,7 +66,11 @@ fn mail(id: &'static str, date: i64, seen: bool) -> Mail {
 }
 
 fn put(core: &Core, folder: i64, m: Mail) -> i64 {
-    let acc = core.shared.account("a1").unwrap();
+    put_in(core, "a1", folder, m)
+}
+
+fn put_in(core: &Core, account: &str, folder: i64, m: Mail) -> i64 {
+    let acc = core.shared.account(account).unwrap();
     let store = acc.store.lock().unwrap();
     store
         .insert_message(&NewMessage {
@@ -85,7 +93,11 @@ fn put(core: &Core, folder: i64, m: Mail) -> i64 {
 }
 
 fn folder(core: &Core, name: &str, role: &str) -> i64 {
-    let acc = core.shared.account("a1").unwrap();
+    folder_in(core, "a1", name, role)
+}
+
+fn folder_in(core: &Core, account: &str, name: &str, role: &str) -> i64 {
+    let acc = core.shared.account(account).unwrap();
     let store = acc.store.lock().unwrap();
     store.upsert_folder(name, Some(role)).unwrap().id
 }
@@ -407,4 +419,145 @@ fn an_email_with_only_html_gets_its_text_from_it() {
         core.message_html("a1".into(), both).unwrap().text,
         "plain words"
     );
+}
+
+fn body(core: &Core, account: &str, folder: i64, id: &str, html: &str) -> i64 {
+    let acc = core.shared.account(account).unwrap();
+    let store = acc.store.lock().unwrap();
+    store
+        .insert_message(&NewMessage {
+            folder_id: folder,
+            message_id: Some(id.into()),
+            subject: id.into(),
+            from_addr: "ann@example.com".into(),
+            date: 10,
+            body_html: Some(html.into()),
+            ..NewMessage::default()
+        })
+        .unwrap()
+}
+
+#[test]
+fn links_leave_the_shown_html_and_stay_in_the_list() {
+    let (_dir, core) = core_with(Provider::Other);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let id = body(
+        &core,
+        "a1",
+        inbox,
+        "<l>",
+        "<p style=\"color:#222\"><a href=\"http://evil.example/x\">https://bank.example</a> \
+         <a href=\"https://news.example/\">news</a></p>",
+    );
+    let m = core.message_html("a1".into(), id).unwrap();
+    let html = m.html.unwrap();
+    assert!(
+        !html.contains("evil.example") && !html.contains("news.example"),
+        "{html}"
+    );
+    assert!(
+        html.contains("href=\"https://mail.alazy.invalid/l/0\""),
+        "{html}"
+    );
+    assert!(
+        html.contains("href=\"https://mail.alazy.invalid/l/1\""),
+        "{html}"
+    );
+    assert!(m.own_colours);
+    assert_eq!(m.links.len(), 2);
+    assert_eq!(m.links[0].url, "http://evil.example/x");
+    assert!(m.links[0].mismatch);
+    assert!(!m.links[1].mismatch);
+}
+
+#[test]
+fn a_quote_keeps_the_real_links_and_cannot_cover_the_page() {
+    let (_dir, core) = core_with(Provider::Other);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let id = body(
+        &core,
+        "a1",
+        inbox,
+        "<q>",
+        "<style>p { color: red }</style><div style=\"position:fixed;z-index:9;margin-left:-50px;transform:scale(3)\">\
+         <a href=\"https://a.example/x\">a</a></div><img src=\"http://t.example/p.gif\">",
+    );
+    let q = core.quote_html("a1".into(), id).unwrap().unwrap();
+    assert!(q.contains("href=\"https://a.example/x\""), "{q}");
+    for bad in [
+        "<style",
+        "fixed",
+        "z-index",
+        "margin-left",
+        "transform",
+        "t.example",
+    ] {
+        assert!(!q.contains(bad), "{bad} in {q}");
+    }
+    let text_only = put(&core, inbox, mail("<t>", 5, true));
+    assert_eq!(core.quote_html("a1".into(), text_only).unwrap(), None);
+}
+
+#[test]
+fn the_unified_list_merges_accounts_by_date_with_one_offset_and_limit() {
+    let (_dir, core) = core_with(Provider::Other);
+    add_account(&core, "a2", "you@example.com", Provider::Other);
+    let (in1, in2) = (
+        folder(&core, "INBOX", "inbox"),
+        folder_in(&core, "a2", "INBOX", "inbox"),
+    );
+    // Dates 1 to 12: the second account holds the even ones and the three newest.
+    let ids = [
+        "<m1>", "<m2>", "<m3>", "<m4>", "<m5>", "<m6>", "<m7>", "<m8>", "<m9>", "<m10>", "<m11>",
+        "<m12>",
+    ];
+    for (n, id) in ids.iter().enumerate() {
+        let date = n as i64 + 1;
+        let second = date % 2 == 0 || date > 9;
+        if second {
+            put_in(&core, "a2", in2, mail(id, date, false));
+        } else {
+            put(&core, in1, mail(id, date, false));
+        }
+    }
+    // A conversation counts at its newest message.
+    put(
+        &core,
+        in1,
+        Mail {
+            reply_to: Some("<m1>"),
+            ..mail("<m1b>", 8, true)
+        },
+    );
+
+    let subjects = |offset, limit| -> Vec<(String, String)> {
+        core.all_threads("inbox".into(), offset, limit)
+            .unwrap()
+            .into_iter()
+            .map(|t| (t.account_id, t.thread.newest.subject))
+            .collect()
+    };
+    let all = subjects(0, 50);
+    let dates: Vec<_> = core
+        .all_threads("inbox".into(), 0, 50)
+        .unwrap()
+        .iter()
+        .map(|t| t.thread.newest.date)
+        .collect();
+    assert_eq!(dates, [12, 11, 10, 9, 8, 8, 7, 6, 5, 4, 3, 2], "{all:?}");
+    assert_eq!(all.iter().filter(|(a, _)| a == "a2").count(), 7);
+    for (offset, limit) in [(0, 5), (5, 5), (10, 5), (3, 4), (11, 5), (12, 5)] {
+        let page = subjects(offset, limit);
+        let want: Vec<_> = all
+            .iter()
+            .skip(offset as usize)
+            .take(limit as usize)
+            .cloned()
+            .collect();
+        assert_eq!(page, want, "offset {offset} limit {limit}");
+    }
+    assert_eq!(subjects(5, 5).len(), 5);
+    assert!(subjects(12, 5).is_empty());
+    // An account without a view of the role adds nothing.
+    assert!(core.all_threads("sent".into(), 0, 10).unwrap().is_empty());
 }

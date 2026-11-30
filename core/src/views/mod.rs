@@ -8,7 +8,9 @@ use lazymail_store::Counts;
 use crate::error::{not_found, Result};
 use crate::html::{self, Cids, Mode};
 use crate::shared::{AccountRt, Shared};
-use crate::types::{FolderInfo, MailView, MessageHtml, MessageSummary, ThreadSummary, ViewInfo};
+use crate::types::{
+    AccountThread, FolderInfo, MailView, MessageHtml, MessageSummary, ThreadSummary, ViewInfo,
+};
 
 /// An inline image above this is left out of the HTML, and so are images past the total.
 const MAX_INLINE_IMAGE: usize = 5 << 20;
@@ -164,6 +166,41 @@ impl Shared {
             .collect())
     }
 
+    /// The conversations of every account's view with this role ("inbox", "sent" and so on), the
+    /// one with the newest message first. An account with no such view adds none.
+    pub(crate) fn all_threads(
+        &self,
+        role: &str,
+        offset: u32,
+        limit: u32,
+    ) -> Result<Vec<AccountThread>> {
+        let (offset, limit) = (offset as usize, page(limit));
+        let ids: Vec<String> = self
+            .accounts
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|a| a.id.clone())
+            .collect();
+        let mut rows = Vec::new();
+        for id in ids {
+            let views = self.views(&id)?;
+            let Some(v) = views.iter().find(|v| v.role.as_deref() == Some(role)) else {
+                continue;
+            };
+            // Each account can hold the first rows of the merged page, so it gives offset + limit.
+            let n = (offset + limit).min(u32::MAX as usize) as u32;
+            for thread in self.threads(&id, &v.view, 0, n)? {
+                rows.push(AccountThread {
+                    account_id: id.clone(),
+                    thread,
+                });
+            }
+        }
+        rows.sort_by_key(|r| std::cmp::Reverse(r.thread.newest.date));
+        Ok(rows.into_iter().skip(offset).take(limit).collect())
+    }
+
     /// The messages of a conversation without its deleted and spam mail or second copies.
     pub(crate) fn thread_messages(
         &self,
@@ -173,6 +210,20 @@ impl Shared {
         let acc = self.account(account_id)?;
         let hits = acc.store.lock().unwrap().thread_hits(thread_id)?;
         Ok(hits.into_iter().map(Into::into).collect())
+    }
+
+    /// The email's body as cleaned HTML for a reply or a forward: a part that can only style
+    /// itself, with the links' real addresses and no style blocks.
+    pub(crate) fn quote_html(&self, account_id: &str, message_id: i64) -> Result<Option<String>> {
+        let acc = self.account(account_id)?;
+        let m = acc
+            .store
+            .lock()
+            .unwrap()
+            .message(message_id)?
+            .ok_or_else(|| not_found("message"))?;
+        Ok(m.body_html
+            .map(|h| html::clean(&h, Mode::Fragment, Arc::default()).html))
     }
 
     /// The email's HTML made safe to show, with the images it carries put in place. Images
@@ -205,6 +256,7 @@ impl Shared {
                 text: text(None),
                 remote_images: 0,
                 links: Vec::new(),
+                own_colours: false,
             });
         };
 
@@ -219,6 +271,7 @@ impl Shared {
                 || cids.contains_key(&key)
                 || !is_image_type(&a.mime)
                 || a.size as usize > MAX_INLINE_IMAGE
+                || total + a.size as usize > MAX_INLINE_TOTAL
             {
                 continue;
             }
@@ -237,10 +290,11 @@ impl Shared {
 
         let cleaned = html::clean(source, Mode::Email, Arc::new(cids));
         Ok(MessageHtml {
-            html: Some(cleaned.html),
+            html: Some(cleaned.with_link_slots()),
             text: text(Some(source)),
             remote_images: cleaned.remote_images,
             links: cleaned.links,
+            own_colours: cleaned.own_colours,
         })
     }
 }

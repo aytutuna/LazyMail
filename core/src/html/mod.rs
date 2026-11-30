@@ -3,10 +3,12 @@
 //! would load from the network is left in the markup. Images that would have loaded are counted.
 
 mod css;
+mod mismatch;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::ops::Range;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use ammonia::{Builder, Url};
@@ -24,14 +26,40 @@ pub(crate) enum Mode {
     Fragment,
 }
 
+/// Where a rewritten link points: the host that serves the email, then the link's number.
+const LINK_HOST: &str = "https://mail.alazy.invalid/l/";
+
 pub(crate) struct Cleaned {
+    /// With the links' real addresses.
     pub html: String,
     pub remote_images: u32,
     pub links: Vec<LinkInfo>,
+    /// The email sets text or background colours of its own, in markup or in CSS.
+    pub own_colours: bool,
+    /// The value of each anchor's href in `html` and the index of its link in `links`.
+    anchors: Vec<(Range<usize>, usize)>,
+}
+
+impl Cleaned {
+    /// The HTML with every href rewritten to `LINK_HOST` and the number of its entry in `links`,
+    /// so the real addresses leave the document.
+    pub fn with_link_slots(&self) -> String {
+        let mut out = String::with_capacity(self.html.len());
+        let mut at = 0;
+        for (span, n) in &self.anchors {
+            out.push_str(&self.html[at..span.start]);
+            out.push_str(LINK_HOST);
+            out.push_str(&n.to_string());
+            at = span.end;
+        }
+        out.push_str(&self.html[at..]);
+        out
+    }
 }
 
 pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
     let remote = Arc::new(AtomicU32::new(0));
+    let colours = Arc::new(AtomicBool::new(false));
     let mut body = Builder::default();
     body.url_schemes(["http", "https", "mailto", "tel", "cid", "data"].into())
         .add_tags(["font", "big", "tfoot"])
@@ -78,6 +106,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
         body.add_generic_attributes(["class", "id"]);
     }
     let counter = remote.clone();
+    let own = colours.clone();
     body.attribute_filter(move |tag, attr, value| match (tag, attr) {
         ("img", "src") => image(value, &cids, &counter),
         ("img", "srcset") => {
@@ -91,9 +120,18 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
             None
         }
         ("a", "href") => link(value),
+        (_, "bgcolor") | ("font", "color") => {
+            if !value.trim().is_empty() {
+                own.store(true, Ordering::Relaxed);
+            }
+            Some(Cow::Borrowed(value))
+        }
         (_, "style") => {
             let (style, n) = css::declarations(value, mode == Mode::Fragment);
             counter.fetch_add(n, Ordering::Relaxed);
+            if css::sets_colour(&style) {
+                own.store(true, Ordering::Relaxed);
+            }
             (!style.trim().is_empty()).then_some(Cow::Owned(style))
         }
         _ => Some(Cow::Borrowed(value)),
@@ -103,24 +141,30 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
         for sheet in style_blocks(html) {
             let (sheet, n) = css::sheet(&sheet);
             remote.fetch_add(n, Ordering::Relaxed);
+            if css::sets_colour(&sheet) {
+                colours.store(true, Ordering::Relaxed);
+            }
             html_out.push_str("<style>");
             html_out.push_str(&sheet);
             html_out.push_str("</style>");
         }
     }
     html_out.push_str(&body.clean(html).to_string());
+    let (links, anchors) = links(&html_out);
     Cleaned {
-        links: links(&html_out),
+        links,
+        anchors,
         html: html_out,
         remote_images: remote.load(Ordering::Relaxed),
+        own_colours: colours.load(Ordering::Relaxed),
     }
 }
 
 /// The text of an email's HTML: tags gone, blocks and line breaks kept as lines.
 pub(crate) fn to_text(html: &str) -> String {
     let mut b = Builder::empty();
-    b.add_tags([
-        "br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6",
+    b.add_clean_content_tags(["title"]).add_tags([
+        "br", "p", "div", "li", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6",
     ]);
     let mut s = b.clean(html).to_string();
     for t in [
@@ -129,6 +173,7 @@ pub(crate) fn to_text(html: &str) -> String {
     ] {
         s = s.replace(t, "\n");
     }
+    s = s.replace("</td>", " ").replace("</th>", " ");
     let mut stripped = String::new();
     let mut tag = false;
     for c in s.chars() {
@@ -187,10 +232,13 @@ fn image<'a>(src: &'a str, cids: &Cids, remote: &AtomicU32) -> Option<Cow<'a, st
     None
 }
 
-/// An address on the network, as opposed to one inside the email or the document.
+/// An address on the network, as opposed to one inside the email or the document. Browsers read
+/// a leading pair of slashes or backslashes, mixed or not, alike.
 fn is_remote(src: &str) -> bool {
     let s = src.trim().to_ascii_lowercase();
-    s.starts_with("http:") || s.starts_with("https:") || s.starts_with("//")
+    s.starts_with("http:")
+        || s.starts_with("https:")
+        || s.starts_with(['/', '\\']) && s[1..].starts_with(['/', '\\'])
 }
 
 /// Only web, mail and phone links stay; `data:`, `cid:`, `file:`, `javascript:` and relative
@@ -241,17 +289,19 @@ pub(crate) fn cid_key(s: &str) -> String {
     String::from_utf8_lossy(&out).to_lowercase()
 }
 
-/// The links of cleaned markup. The sanitizer writes every attribute value in double quotes,
-/// so reading it back needs no more than quotes and tags.
-fn links(html: &str) -> Vec<LinkInfo> {
+/// The links of cleaned markup, and where each anchor's href sits in it. The sanitizer writes
+/// every attribute value in double quotes, so reading it back needs no more than quotes and tags.
+fn links(html: &str) -> (Vec<LinkInfo>, Vec<(Range<usize>, usize)>) {
     let mut out: Vec<LinkInfo> = Vec::new();
-    let mut open: Option<(String, String)> = None;
+    let mut anchors = Vec::new();
+    let mut open: Option<(String, String, Range<usize>)> = None;
     let mut rest = html;
     while let Some(i) = rest.find('<') {
-        if let Some((_, text)) = &mut open {
+        if let Some((_, text, _)) = &mut open {
             text.push_str(&unescape(&rest[..i]));
         }
         rest = &rest[i + 1..];
+        let at = html.len() - rest.len();
         let (closing, tag_end) = (rest.starts_with('/'), tag_end(rest));
         let tag = rest[..tag_end].trim_start_matches('/');
         let name_end = tag
@@ -260,22 +310,34 @@ fn links(html: &str) -> Vec<LinkInfo> {
         let name = &tag[..name_end];
         if closing {
             if name == "a" {
-                if let Some((url, text)) = open.take() {
+                if let Some((url, text, span)) = open.take() {
                     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                    if !out.iter().any(|l| l.url == url && l.text == text) {
-                        out.push(LinkInfo { url, text });
-                    }
+                    let n = match out.iter().position(|l| l.url == url && l.text == text) {
+                        Some(n) => n,
+                        None => {
+                            let mismatch = mismatch::mismatch(&url, &text);
+                            out.push(LinkInfo {
+                                url,
+                                text,
+                                mismatch,
+                            });
+                            out.len() - 1
+                        }
+                    };
+                    anchors.push((span, n));
                 }
             }
         } else if name == "a" {
-            open = attribute(&tag[name_end..], "href").map(|h| (h, String::new()));
+            let attrs = at + name_end;
+            open = attribute(&tag[name_end..], "href")
+                .map(|(h, r)| (h, String::new(), attrs + r.start..attrs + r.end));
         }
         rest = &rest[(tag_end + 1).min(rest.len())..];
         if !closing && name == "style" {
             rest = &rest[rest.find("</style>").unwrap_or(rest.len())..];
         }
     }
-    out
+    (out, anchors)
 }
 
 /// Where the tag at the start of `s` ends: its `>` outside quoted values.
@@ -291,13 +353,18 @@ fn tag_end(s: &str) -> usize {
     s.len()
 }
 
-fn attribute(attrs: &str, name: &str) -> Option<String> {
+/// The value of an attribute and where it sits in `attrs`, between its quotes.
+fn attribute(attrs: &str, name: &str) -> Option<(String, Range<usize>)> {
     let mut rest = attrs;
     while let Some(eq) = rest.find("=\"") {
         let key = rest[..eq].rsplit(char::is_whitespace).next().unwrap_or("");
         let value_end = rest[eq + 2..].find('"')? + eq + 2;
         if key == name {
-            return Some(unescape(&rest[eq + 2..value_end]));
+            let at = attrs.len() - rest.len();
+            return Some((
+                unescape(&rest[eq + 2..value_end]),
+                at + eq + 2..at + value_end,
+            ));
         }
         rest = &rest[value_end + 1..];
     }
