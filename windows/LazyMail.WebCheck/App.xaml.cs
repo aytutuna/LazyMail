@@ -64,6 +64,7 @@ public partial class App : Application
         await AbortedNavigation();
         await CookiesStayWithTheEmail();
         await LostProcesses();
+        await BrowserLostWhileHeld();
     }
 
     // A page with no policy header of its own asks for every kind of subresource there is. The
@@ -411,6 +412,27 @@ public partial class App : Application
         Expect(await WaitFor(() => view.NoticeText == Strings.Get("MailViewFailed")), "a renderer lost while idle shows the failure notice");
         view.Zoom = 1.5;
         Expect(await WaitFor(() => view.NoticeShown && view.NoticeText != Strings.Get("MailViewFailed")), "a later render of the same email brings the image notice back");
+        stage.Children.Remove(view);
+    }
+
+    // The browser process dies while the host still owes the page an answer. The late answer cannot be
+    // given any more, and that must not take this process down; Show finishes and shows the failure.
+    // The web view environment is gone afterwards, so this runs last.
+    async Task BrowserLostWhileHeld()
+    {
+        var view = new MailView(check: true);
+        stage.Children.Add(view);
+        await view.Show(new MailContent("<p>old</p>", [], 0, false));
+        var hold = new TaskCompletionSource();
+        view.PageHold = hold.Task;
+        var next = view.Show(new MailContent("<p>next</p>", [], 0, false));
+        Expect(await WaitFor(() => view.Seen.Count(s => s.Context == RequestContext.Document) >= 2), "the next email's page was asked for before the browser process was lost");
+        Expect(await Kill(view.Core!, CoreWebView2ProcessKind.Browser) > 0, "the browser process was killed");
+        Expect(await Task.WhenAny(next, Task.Delay(15000)) == next, "Show returned after the browser process was lost while its page was held");
+        hold.SetResult();
+        await Task.Delay(1500);
+        Expect(view.NoticeShown && view.NoticeText == Strings.Get("MailViewFailed"), "a lost browser process shows the failure notice");
+        report.Add("info: the check is still running after the held answer was given to a dead browser");
         stage.Children.Remove(view);
     }
 

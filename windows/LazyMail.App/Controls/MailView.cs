@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -221,7 +220,7 @@ sealed class MailView : UserControl
                 Fail();
                 return;
             }
-            if (check && BeforeMeasure is { } hook) await hook();
+            if (check && BeforeMeasure is { } measure) await measure();
             await Measure(died.Task);
             failedNotice = false;
             ShowNotice();
@@ -381,33 +380,77 @@ sealed class MailView : UserControl
         else LinkRequested?.Invoke(decision);
     }
 
-    async void OnRequest(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs e)
+    void OnRequest(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs e)
     {
         var context = Enum.TryParse<RequestContext>(e.ResourceContext.ToString(), out var kind) ? kind : RequestContext.Other;
         if (check) seen.Add((e.Request.Uri, context));
         if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) || !policy.Permits(uri, context))
         {
-            e.Response = sender.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");
+            Respond(sender, e, null, 403, "Blocked");
             return;
         }
         if (!policy.IsOwn(uri)) return;
 
-        var deferral = e.GetDeferral();
+        // The page is in memory, so the answer is given before the handler returns: nothing waits
+        // while the view can be closed or its process lost. Only the check holds an answer back.
+        if (check && PageHold is { } hold)
+        {
+            Held(sender, e, e.GetDeferral(), hold);
+            return;
+        }
+        AnswerPage(sender, e);
+    }
+
+    async void Held(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs e, Windows.Foundation.Deferral deferral, Task hold)
+    {
         try
         {
-            if (check && PageHold is { } hold) await hold;
-            var stream = new InMemoryRandomAccessStream();
-            await stream.WriteAsync(Encoding.UTF8.GetBytes(page).AsBuffer());
-            stream.Seek(0);
+            await hold;
+            AnswerPage(sender, e);
+        }
+        catch (Exception)
+        {
+            // The hold failed; the page gets no answer of its own.
+        }
+        finally
+        {
+            Complete(deferral);
+        }
+    }
+
+    void AnswerPage(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs e)
+    {
+        try
+        {
+            var stream = new MemoryStream(Encoding.UTF8.GetBytes(page)).AsRandomAccessStream();
             e.Response = sender.Environment.CreateWebResourceResponse(stream, 200, "OK", policy.Headers("text/html; charset=utf-8", !(check && OmitPolicyHeader)));
         }
         catch (Exception)
         {
-            e.Response = sender.Environment.CreateWebResourceResponse(null, 500, "Internal Server Error", "");
+            Respond(sender, e, null, 500, "Internal Server Error");
         }
-        finally
+    }
+
+    // Once the web view is closed or its browser process is gone, setting a response throws; there is nobody left to answer.
+    static void Respond(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs e, IRandomAccessStream? body, int status, string reason)
+    {
+        try
+        {
+            e.Response = sender.Environment.CreateWebResourceResponse(body, status, reason, "");
+        }
+        catch (Exception)
+        {
+        }
+    }
+
+    static void Complete(Windows.Foundation.Deferral deferral)
+    {
+        try
         {
             deferral.Complete();
+        }
+        catch (Exception)
+        {
         }
     }
 }
