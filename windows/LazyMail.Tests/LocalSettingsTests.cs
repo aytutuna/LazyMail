@@ -25,13 +25,11 @@ public class LocalSettingsTests : IDisposable
         var settings = new LocalSettings(SettingsFile);
         settings.Set(LocalKeys.WindowWidth, 1234);
         settings.Set(LocalKeys.Tray, true);
-        settings.Set(LocalKeys.MarkReadAfter, "1s");
 
         var again = new LocalSettings(SettingsFile);
         Assert.Equal(1234, again.Get(LocalKeys.WindowWidth, 0));
         Assert.True(again.Get(LocalKeys.Tray, false));
-        Assert.Equal("1s", again.Get(LocalKeys.MarkReadAfter, ""));
-    }
+            }
 
     [Fact]
     public void StartsAgainFromACorruptFileAndKeepsIt()
