@@ -20,6 +20,17 @@ test("a reply quotes below an empty line with an attribution", () => {
   assert.ok(html.includes("<p>See you at nine.</p></blockquote>"));
 });
 
+const BOX = '<div style="contain:paint;overflow:hidden;isolation:isolate;position:relative">';
+
+test("a reply and a forward put the quote in a clipping box after the empty line", () => {
+  for (const kind of ["reply", "forward"] as const) {
+    const html = buildQuote(kind, src);
+    assert.ok(html.startsWith("<p><br></p>" + BOX));
+    assert.equal(html.split(BOX).length, 2);
+    assert.ok(html.endsWith("</div>"));
+  }
+});
+
 test("a reply to all quotes the same way", () => {
   assert.equal(buildQuote("reply-all", src), buildQuote("reply", src));
 });
@@ -28,7 +39,7 @@ test("a forward starts with the message header", () => {
   const html = buildQuote("forward", src);
   assert.ok(html.includes("---------- Forwarded message ----------<br>From: Ana &lt;ana@example.com&gt;<br>Date: Mon, 2 Nov 2026 09:30<br>Subject: Plans &amp; dates<br>To: me@example.org, Bo &lt;bo@example.org&gt;<br>Cc: cy@example.org</div>"));
   assert.ok(!html.includes("<blockquote"));
-  assert.ok(html.endsWith("<p>See you at nine.</p>"));
+  assert.ok(html.endsWith("<p>See you at nine.</p></div>"));
 });
 
 test("a forward without Cc has no Cc line", () => {

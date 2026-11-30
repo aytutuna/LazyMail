@@ -100,6 +100,10 @@ function header(src: QuoteSource, l: QuoteLabels): [string, string][] {
   return rows;
 }
 
+// Second layer behind the core's cleaning: whatever the quoted mail does with
+// position or overflow stays inside this box and cannot cover the person's text.
+const QUOTE_BOX = '<div style="contain:paint;overflow:hidden;isolation:isolate;position:relative">';
+
 // Starts a reply or forward below an empty line for the person to type in.
 export function buildQuote(kind: QuoteKind, src: QuoteSource, l: QuoteLabels = englishLabels): string {
   const body = stripActive(src.html);
@@ -107,10 +111,10 @@ export function buildQuote(kind: QuoteKind, src: QuoteSource, l: QuoteLabels = e
     const rows = header(src, l)
       .map(([k, v]) => `${escapeHtml(k)}: ${escapeHtml(v)}`)
       .join("<br>");
-    return `<p><br></p><div>---------- ${escapeHtml(l.forwarded)} ----------<br>${rows}</div><br>${body}`;
+    return `<p><br></p>${QUOTE_BOX}<div>---------- ${escapeHtml(l.forwarded)} ----------<br>${rows}</div><br>${body}</div>`;
   }
   const attribution = escapeHtml(l.wrote(src.date, src.from));
-  return `<p><br></p><div><p>${attribution}</p><blockquote style="margin:0 0 0 0.5em;padding-left:1em;border-left:2px solid #c7c7cc">${body}</blockquote></div>`;
+  return `<p><br></p>${QUOTE_BOX}<p>${attribution}</p><blockquote style="margin:0 0 0 0.5em;padding-left:1em;border-left:2px solid #c7c7cc">${body}</blockquote></div>`;
 }
 
 export function buildQuotePlain(kind: QuoteKind, src: QuoteSource, l: QuoteLabels = englishLabels): string {
