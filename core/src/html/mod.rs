@@ -107,10 +107,18 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
     }
     let counter = remote.clone();
     let own = colours.clone();
+    let src_counted = AtomicBool::new(false);
     body.attribute_filter(move |tag, attr, value| match (tag, attr) {
-        ("img", "src") => image(value, &cids, &counter),
+        ("img", "src") => {
+            let before = counter.load(Ordering::Relaxed);
+            let kept = image(value, &cids, &counter);
+            src_counted.store(counter.load(Ordering::Relaxed) > before, Ordering::Relaxed);
+            kept
+        }
         ("img", "srcset") => {
-            counter.fetch_add(1, Ordering::Relaxed);
+            if !src_counted.swap(false, Ordering::Relaxed) {
+                counter.fetch_add(1, Ordering::Relaxed);
+            }
             None
         }
         (_, "background") => {
@@ -199,24 +207,46 @@ pub(crate) fn to_text(html: &str) -> String {
     text.trim().to_string()
 }
 
-/// The text of every style element, found by a pass that keeps nothing else. The sanitizer
-/// itself, not a scan of the input, decides what is a style element and what is only text that
-/// looks like one.
+/// The text of every style element, found by a pass that keeps nothing else, with its media
+/// condition wrapped around it when it is a plain one. The sanitizer itself, not a scan of the
+/// input, decides what is a style element and what is only text that looks like one.
 fn style_blocks(html: &str) -> Vec<String> {
     let mut only_styles = Builder::empty();
     only_styles
         .rm_clean_content_tags(["style"])
-        .add_tags(["style"]);
+        .add_tags(["style"])
+        .generic_attributes(HashSet::new())
+        .add_tag_attributes("style", ["media"]);
     let kept = only_styles.clean(html).to_string();
     let mut out = Vec::new();
     let mut rest = kept.as_str();
-    while let Some(i) = rest.find("<style>") {
-        rest = &rest[i + "<style>".len()..];
+    while let Some(i) = rest.find("<style") {
+        rest = &rest[i + "<style".len()..];
+        let Some(open) = rest.find('>') else { break };
+        let attrs = &rest[..open];
+        rest = &rest[open + 1..];
         let end = rest.find("</style>").unwrap_or(rest.len());
-        out.push(rest[..end].to_string());
+        let sheet = &rest[..end];
         rest = &rest[(end + "</style>".len()).min(rest.len())..];
+        let media = attrs
+            .trim()
+            .strip_prefix("media=\"")
+            .and_then(|m| m.strip_suffix('"'))
+            .map(str::trim);
+        match media {
+            None if attrs.trim().is_empty() => out.push(sheet.to_string()),
+            Some(m) if plain_media(m) => out.push(format!("@media {m} {{ {sheet} }}")),
+            Some("") => out.push(sheet.to_string()),
+            _ => {}
+        }
     }
     out
+}
+
+fn plain_media(m: &str) -> bool {
+    !m.is_empty()
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || " ():,-.".contains(c))
 }
 
 fn image<'a>(src: &'a str, cids: &Cids, remote: &AtomicU32) -> Option<Cow<'a, str>> {

@@ -489,3 +489,69 @@ fn text_of_a_table_keeps_its_cells_apart_and_leaves_out_the_title() {
     );
     assert_eq!(t, "Name Qty\nApples 3");
 }
+
+#[test]
+fn a_fragment_keeps_only_listed_properties() {
+    for bad in [
+        "text-shadow:0 -900px 0 #000",
+        "border-image:linear-gradient(red,red) 1",
+        "border-image-outset:900px",
+        "text-indent:-9999px",
+        "letter-spacing:-50px",
+        "text-underline-offset:900px",
+        "text-decoration-thickness:900px",
+        "text-decoration:underline 900px",
+        "display:flex",
+    ] {
+        let c = fragment(&format!("<p style=\"{bad}; color: red\">x</p>"));
+        assert_eq!(
+            c.html, "<p style=\" color: red\">x</p>",
+            "{bad}: {}",
+            c.html
+        );
+    }
+    let c = fragment("<p style=\"text-decoration:underline #123; display:inline-block; border-top-width:1px\">x</p>");
+    assert!(
+        c.html.contains("underline #123") && c.html.contains("inline-block"),
+        "{}",
+        c.html
+    );
+    assert!(c.html.contains("border-top-width"), "{}", c.html);
+}
+
+#[test]
+fn a_style_element_keeps_its_rules_with_a_title_and_its_media_condition() {
+    let c = email("<style title=\"x\" lang=\"en\">p { color: red }</style><p>a</p>");
+    assert!(c.html.contains("p { color: red }"), "{}", c.html);
+    let c = email(
+        "<style media=\"only screen and (max-width:480px)\">p { color: red }</style><p>a</p>",
+    );
+    assert!(
+        c.html.starts_with(
+            "<style>@media only screen and (max-width:480px) { p { color: red } }</style>"
+        ),
+        "{}",
+        c.html
+    );
+    for media in [
+        "all}p{color:red}@media all{",
+        "screen;x",
+        "a'b",
+        "a&quot;b",
+        "&lt;/style&gt;",
+    ] {
+        let c = email(&format!(
+            "<style media=\"{media}\">p {{ color: red }}</style><p>a</p>"
+        ));
+        assert!(!c.html.contains("color"), "{media}: {}", c.html);
+        assert_eq!(c.html.matches("</style>").count(), 0, "{}", c.html);
+    }
+}
+
+#[test]
+fn srcset_and_image_functions_are_not_counted_twice() {
+    let c = email("<img src=\"http://t.example/a.gif\" srcset=\"http://t.example/b.gif 2x\">");
+    assert_eq!(c.remote_images, 1, "{}", c.html);
+    let c = email("<p style=\"background:image-set(url(http://t.example/a.png) 1x)\">x</p>");
+    assert_eq!(c.remote_images, 1, "{}", c.html);
+}
