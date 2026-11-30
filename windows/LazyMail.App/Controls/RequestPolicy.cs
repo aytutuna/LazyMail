@@ -12,7 +12,7 @@ readonly record struct ImageSource(string Scheme, string Host, int Port)
     // https for any host, http only for this PC.
     public static ImageSource? From(string? url)
     {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return null;
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.UserInfo.Length > 0 || uri.Port == 0) return null;
         var scheme = uri.Scheme;
         if (scheme != Uri.UriSchemeHttps && scheme != Uri.UriSchemeHttp) return null;
         string host;
@@ -20,7 +20,7 @@ readonly record struct ImageSource(string Scheme, string Host, int Port)
         {
             case UriHostNameType.Dns:
                 host = uri.IdnHost;
-                if (!DnsName.IsMatch(host)) return null;
+                if (host.Length > 253 || !DnsName.IsMatch(host)) return null;
                 break;
             case UriHostNameType.IPv4:
                 host = uri.Host;
@@ -51,14 +51,16 @@ readonly record struct ImageSource(string Scheme, string Host, int Port)
 public enum RequestContext { Other, Document, Stylesheet, Image, Media, Font, Script, XmlHttpRequest, Fetch, TextTrack, EventSource, Websocket, Manifest, SignedExchange, Ping, CspViolationReport }
 
 // The image sources an email asks for, found in its markup and CSS. This reads every web address
-// in the text, which also takes in ones that are only shown as text; that does no harm, because a
+// in the text (protocol-relative ones too), which also takes in ones that are only shown as text; that does no harm, because a
 // source only ever lets that host answer image requests.
 static partial class ImageUrls
 {
-    [GeneratedRegex(@"https?://[^\s""'<>()\\]+", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"(?:https?:|(?<![\w/:.-]))//[^\s""'<>()\\]+", RegexOptions.IgnoreCase)]
     private static partial Regex Address();
 
-    public static IEnumerable<string> Find(string html) => Address().Matches(html).Select(m => m.Value);
+    // A protocol-relative address is https, as it is for the web view.
+    public static IEnumerable<string> Find(string html) =>
+        Address().Matches(html).Select(m => m.Value.StartsWith("//") ? "https:" + m.Value : m.Value);
 }
 
 // What a web view may fetch and how its pages are served. The app's own view (the editor) loads

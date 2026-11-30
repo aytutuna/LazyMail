@@ -29,6 +29,12 @@ public class RequestPolicyTests
     [InlineData("https://example.com; script-src *")]
     [InlineData("https://exa mple.com/a.png")]
     [InlineData("https://example.com'/a.png")]
+    [InlineData("https://user:pw@a.com/")]
+    [InlineData("https://user@a.com/")]
+    [InlineData("https://a.com;x/")]
+    [InlineData("https://a.com:0/x.png")]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("http://127.0.0.1.example.com")]
     [InlineData("https://[fe80::1%25eth0]/a.png")]
     [InlineData("ftp://example.com/a.png")]
     [InlineData("")]
@@ -36,6 +42,22 @@ public class RequestPolicyTests
     public void RefusesAnythingElse(string? url)
     {
         Assert.Null(ImageSource.From(url));
+    }
+
+    [Fact]
+    public void RefusesAHostOverTheDnsLimit()
+    {
+        var label = new string('a', 63);
+        var long254 = string.Join('.', label, label, label, label, "com");
+        Assert.True(long254.Length > 253);
+        Assert.Null(ImageSource.From($"https://{long254}/x.png"));
+        Assert.NotNull(ImageSource.From($"https://{label}.com/x.png"));
+    }
+
+    [Fact]
+    public void KeepsThePortOfAnIpv6Source()
+    {
+        Assert.Equal("https://[2001:db8::1]:9000", ImageSource.From("https://[2001:db8::1]:9000/p.gif")!.Value.ToString());
     }
 
     static RequestPolicy MailWith(params string[] images)
@@ -90,6 +112,23 @@ public class RequestPolicyTests
         Assert.False(policy.Permits(uri, RequestContext.Stylesheet));
         Assert.False(policy.Permits(new Uri($"http://{RequestPolicy.MailHost}/m/7"), RequestContext.Document));
         Assert.False(policy.Permits(new Uri($"https://{RequestPolicy.AppHost}/editor.html"), RequestContext.Document));
+    }
+
+    [Fact]
+    public void TheSameSourceTwiceAppearsOnce()
+    {
+        var policy = MailWith("https://img.example.com/a.png", "https://IMG.example.com/b.png");
+        Assert.Single(policy.Allowed);
+        var header = policy.HeaderPolicy();
+        Assert.Equal(header.IndexOf("https://img.example.com"), header.LastIndexOf("https://img.example.com"));
+    }
+
+    [Fact]
+    public void OnlyTheValidSourcesOfAMixedListReachThePolicy()
+    {
+        var policy = MailWith("https:", "*", "'self'", "https://ok.example/x");
+        Assert.Contains("img-src cid: data: https://ok.example;", policy.HeaderPolicy());
+        Assert.Single(policy.Allowed);
     }
 
     [Fact]
@@ -208,6 +247,14 @@ public class RequestPolicyTests
         Assert.Equal(
             ["https://a.example.com", "https://b.example.com", "https://c.example.com:8443", "http://127.0.0.1:5000", "https://d.example.com", "https://e.example.com"],
             sources);
+    }
+
+    [Fact]
+    public void ReadsProtocolRelativeImageAddressesAsHttps()
+    {
+        var html = """<img src="//cdn.example.com/x.png"><div style="background:url(//bg.example.com/p.png)"></div><a href="https://x.example.com/a//b">t</a>""";
+        var sources = ImageUrls.Find(html).Select(ImageSource.From).OfType<ImageSource>().Select(s => s.ToString()).ToArray();
+        Assert.Equal(["https://cdn.example.com", "https://bg.example.com", "https://x.example.com"], sources);
     }
 
     [Fact]
