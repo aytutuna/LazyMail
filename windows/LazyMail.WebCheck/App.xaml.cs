@@ -64,6 +64,7 @@ public partial class App : Application
         await FollowDuringRender();
         await AbortedNavigation();
         await CookiesStayWithTheEmail();
+        await ViewsKeepTheirCookies();
         await LostProcesses();
         await BrowserLostWhileHeld();
     }
@@ -410,6 +411,46 @@ public partial class App : Application
             Expect(images.ElementAtOrDefault(n) is { Cookie: false }, $"no cookie came with the next email's image {who}");
             Expect(images.ElementAtOrDefault(n) is { Conditional: false }, $"no If-None-Match came with the next email's image {who}");
         }
+        stage.Children.Remove(one);
+        stage.Children.Remove(two);
+    }
+
+    // Two views on screen at once keep their cookies apart. The second view's render wipes its own
+    // profile and leaves the first one's cookie alone, and a cookie set in the first view while the
+    // second loads its allowed image does not travel with that image.
+    async Task ViewsKeepTheirCookies()
+    {
+        using var a = new Listener();
+        var url = $"http://127.0.0.1:{a.Port}/";
+        var one = new MailView(check: true);
+        var two = new MailView(check: true);
+        stage.Children.Add(one);
+        stage.Children.Add(two);
+        await one.Show(new MailContent("<p>one</p>", [], 0, false));
+        var jar = one.Core!.CookieManager;
+        // The image is from another site than the page, so only a cookie of this kind would travel with it.
+        void SetCookie()
+        {
+            var cookie = jar.CreateCookie("t", "1", "127.0.0.1", "/");
+            cookie.SameSite = CoreWebView2CookieSameSiteKind.None;
+            cookie.IsSecure = true;
+            jar.AddOrUpdateCookie(cookie);
+        }
+        SetCookie();
+        await two.Show(new MailContent(FromAllowedHost(a.Port), [], 1, false));
+        Expect((await jar.GetCookiesAsync(url)).Count == 1, "the first view keeps its cookie when the second view wipes its own profile");
+
+        // After the second view has wiped its profile and before its image is asked for.
+        two.BeforeOpen = async () =>
+        {
+            two.BeforeOpen = null;
+            SetCookie();
+            Expect((await jar.GetCookiesAsync(url)).Count == 1, "the first view holds a cookie while the second loads");
+        };
+        two.AllowImages();
+        Expect(await WaitFor(() => a.Hits("/allowed.png") == 1), "the second view's allowed image arrived");
+        Expect(a.Requests.FirstOrDefault(r => r.Path == "/allowed.png") is { Cookie: false }, "the first view's cookie did not come with the second view's image");
+        Expect((await jar.GetCookiesAsync(url)).Count == 1, "the first view still holds its cookie");
         stage.Children.Remove(one);
         stage.Children.Remove(two);
     }
