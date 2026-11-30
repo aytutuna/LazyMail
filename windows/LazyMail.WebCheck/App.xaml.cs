@@ -197,46 +197,71 @@ public partial class App : Application
     }
 
     // The app's own web view serves the editor page with its policy: its script runs, it talks to the
-    // host, and an image from outside is stopped by the page's header before the filter sees it.
+    // host, and an image from outside is stopped by the page's header before the filter sees it. A
+    // frame inside the page is never allowed to navigate, so its script does not load and nothing
+    // from it reaches the host.
     async Task EditorPage()
     {
         using var b = new Listener();
         var folder = Path.Combine(Path.GetTempPath(), "alazy-webcheck-" + Guid.NewGuid());
         Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, "editor.html"), """
-            <!doctype html><html><body><script src="editor.js"></script>
-            <iframe srcdoc="&lt;script&gt;try { window.chrome.webview.postMessage({ from: 'frame' }); } catch (e) {} try { parent.postMessage({ from: 'frame-parent' }, '*'); } catch (e) {}&lt;/script&gt;"></iframe>
-            </body></html>
-            """);
-        File.WriteAllText(Path.Combine(folder, "editor.js"), $$"""
-            document.addEventListener("securitypolicyviolation", e => window.chrome.webview.postMessage({ violated: e.blockedURI }));
-            window.chrome.webview.postMessage({ from: "top" });
-            window.addEventListener("message", e => window.chrome.webview.postMessage({ relayed: String(e.data && e.data.from) }));
-            const stray = document.createElement("img");
-            stray.src = "http://127.0.0.1:{{b.Port}}/stray.png";
-            document.body.appendChild(stray);
-            """);
+        try
+        {
+            File.WriteAllText(Path.Combine(folder, "editor.html"), """
+                <!doctype html><html><body><script src="editor.js"></script>
+                <iframe srcdoc="&lt;script src='frame.js'&gt;&lt;/script&gt;"></iframe>
+                </body></html>
+                """);
+            File.WriteAllText(Path.Combine(folder, "editor.js"), $$"""
+                document.addEventListener("securitypolicyviolation", e => window.chrome.webview.postMessage({ violated: e.blockedURI }));
+                window.chrome.webview.postMessage({ from: "top" });
+                const stray = document.createElement("img");
+                stray.src = "http://127.0.0.1:{{b.Port}}/stray.png";
+                document.body.appendChild(stray);
+                """);
+            File.WriteAllText(Path.Combine(folder, "frame.js"), """
+                try { window.chrome.webview.postMessage({ from: "frame" }); } catch (e) {}
+                """);
 
-        var editor = new MailWebView(check: true);
-        var inTree = new TaskCompletionSource();
-        editor.Loaded += (_, _) => inTree.TrySetResult();
-        stage.Children.Add(editor);
-        await inTree.Task;
-        var loaded = new TaskCompletionSource();
-        editor.PageLoaded += () => loaded.TrySetResult();
-        editor.MessageReceived += messages.Add;
-        await editor.Start(folder);
-        editor.Show("editor.html");
-        await loaded.Task;
-        await Task.Delay(3000);
+            var editor = new MailWebView(check: true);
+            var inTree = new TaskCompletionSource();
+            editor.Loaded += (_, _) => inTree.TrySetResult();
+            stage.Children.Add(editor);
+            await inTree.Task;
+            var loaded = new TaskCompletionSource();
+            editor.PageLoaded += () => loaded.TrySetResult();
+            editor.MessageReceived += messages.Add;
+            await editor.Start(folder);
+            var web = editor.Core!;
+            var frameNavigations = new List<(string Uri, bool Cancelled)>();
+            var framesCreated = 0;
+            var frameMessages = new List<string>();
+            // Added after the host's own handler, so it sees whether that one cancelled.
+            web.FrameNavigationStarting += (_, e) => frameNavigations.Add((e.Uri, e.Cancel));
+            web.FrameCreated += (_, e) =>
+            {
+                framesCreated++;
+                e.Frame.WebMessageReceived += (_, m) => frameMessages.Add(m.WebMessageAsJson);
+            };
+            editor.Show("editor.html");
+            await loaded.Task;
+            await Task.Delay(3000);
 
-        Expect(messages.Contains("{\"from\":\"top\"}"), "the editor page's script ran and reached the host");
-        Expect(!messages.Any(m => m.Contains("frame")), "a frame inside the editor page cannot reach the host through postMessage");
-        Expect(messages.Any(m => m.Contains($":{b.Port}/stray.png")), "the page's policy header stopped the outside image");
-        Expect(b.Total == 0, "the outside image never reached the listener");
-        Expect(editor.Blocked.Count == 0, "the header stopped it before the filter");
-        Expect(editor.Core!.Profile.ProfileName != "mail", "the editor does not share the mail views' profile");
-        stage.Children.Remove(editor);
+            Expect(messages.Contains("{\"from\":\"top\"}"), "the editor page's script ran and reached the host");
+            Expect(framesCreated > 0, "the editor page's frame was created");
+            Expect(frameNavigations.Count > 0, "the editor page's frame tried to navigate");
+            Expect(frameNavigations.All(n => n.Cancelled), $"every frame navigation was cancelled (got {string.Join(", ", frameNavigations.Select(n => $"{n.Uri} cancelled={n.Cancelled}"))})");
+            Expect(frameMessages.Count == 0 && !messages.Any(m => m.Contains("frame")), "a frame inside the editor page cannot reach the host");
+            Expect(messages.Any(m => m.Contains($":{b.Port}/stray.png")), "the page's policy header stopped the outside image");
+            Expect(b.Total == 0, "the outside image never reached the listener");
+            Expect(editor.Blocked.Count == 0, "the header stopped it before the filter");
+            Expect(!web.Profile.ProfileName.StartsWith("mail"), "the editor does not share the mail views' profiles");
+            stage.Children.Remove(editor);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
     }
 
     // A render that is still loading when the theme, the zoom or the images change must not hang
@@ -268,21 +293,44 @@ public partial class App : Application
         stage.Children.Remove(images);
     }
 
-    // A click in the email that is leaving is dropped while the next one renders.
+    // The old page sends itself to its own first link while the next email is still loading. The host
+    // must refuse it, though the number of the link is also the number of one of the next email's.
     async Task FollowDuringRender()
     {
         var view = new MailView(check: true);
-        var seenLinks = new List<LinkDecision>();
-        view.LinkRequested += seenLinks.Add;
+        var followed = new List<LinkDecision>();
+        view.LinkRequested += followed.Add;
         stage.Children.Add(view);
-        var one = new MailLink("https://first.example/", "first");
-        await view.Show(new MailContent(LinkPage(), [one, one, one, one, one, one], 0, false));
-        await Task.Delay(500);
+        var old = $"<meta http-equiv=\"refresh\" content=\"3; url=https://{RequestPolicy.MailHost}/l/0\"><p>old</p>";
+        await view.Show(new MailContent(old, [new MailLink("https://first.example/", "first")], 0, false));
+
+        var hold = new TaskCompletionSource();
+        view.PageHold = hold.Task;
         var next = view.Show(new MailContent("<p>next</p>", [new MailLink("https://second.example/", "second")], 0, false));
-        await view.Core!.ExecuteScriptAsync("document.getElementById('l0').click()");
-        await next;
-        await Task.Delay(1000);
-        Expect(!seenLinks.Any(l => l.Uri?.Host == "second.example"), "a click in the old email was not read against the new email's links");
+        Expect(await WaitFor(() => view.Refused.Any(r => r.Contains("/l/"))), "the old page's own link reached the host while the next email was loading");
+        hold.SetResult();
+        Expect(await Task.WhenAny(next, Task.Delay(15000)) == next, "Show returned once the next email's page arrived");
+        await Task.Delay(500);
+        Expect(followed.Count == 0, $"nothing from either email's list reached the handler (got {string.Join(", ", followed.Select(l => l.Uri))})");
+        stage.Children.Remove(view);
+    }
+
+    // A navigation of the email's own that is aborted leaves neither the old email nor a loaded look:
+    // the failure notice shows and the view is blank.
+    async Task AbortedNavigation()
+    {
+        var view = new MailView(check: true);
+        stage.Children.Add(view);
+        await view.Show(new MailContent("<p>old</p>", [new MailLink("https://first.example/", "first")], 0, false));
+        var hold = new TaskCompletionSource();
+        view.PageHold = hold.Task;
+        var next = view.Show(new MailContent("<p>next</p>", [], 0, false));
+        Expect(await WaitFor(() => view.Seen.Count(s => s.Context == RequestContext.Document) >= 2), "the next email's page was asked for");
+        view.Core!.Stop();
+        hold.SetResult();
+        Expect(await Task.WhenAny(next, Task.Delay(15000)) == next, "Show returned after its navigation was aborted");
+        Expect(view.NoticeShown && view.NoticeText == Strings.Get("MailViewFailed"), "an aborted navigation shows the failure notice");
+        Expect(await WaitFor(() => view.Core!.Source == "about:blank"), $"the view is blank after an aborted navigation (shows {view.Core!.Source})");
         stage.Children.Remove(view);
     }
 
@@ -326,25 +374,6 @@ public partial class App : Application
         }
         stage.Children.Remove(one);
         stage.Children.Remove(two);
-    }
-
-    // A navigation of the email's own that is aborted leaves neither the old email nor a loaded look:
-    // the failure notice shows and the view is blank.
-    async Task AbortedNavigation()
-    {
-        var view = new MailView(check: true);
-        stage.Children.Add(view);
-        await view.Show(new MailContent("<p>old</p>", [new MailLink("https://first.example/", "first")], 0, false));
-        var hold = new TaskCompletionSource();
-        view.PageHold = hold.Task;
-        var next = view.Show(new MailContent("<p>next</p>", [], 0, false));
-        Expect(await WaitFor(() => view.Seen.Count(s => s.Context == RequestContext.Document) >= 2), "the next email's page was asked for");
-        view.Core!.Stop();
-        hold.SetResult();
-        Expect(await Task.WhenAny(next, Task.Delay(15000)) == next, "Show returned after its navigation was aborted");
-        Expect(view.NoticeShown && view.NoticeText == Strings.Get("MailViewFailed"), "an aborted navigation shows the failure notice");
-        Expect(await WaitFor(() => view.Core!.Source == "about:blank"), $"the view is blank after an aborted navigation (shows {view.Core!.Source})");
-        stage.Children.Remove(view);
     }
 
     // The renderer of the page dies while the host measures it, and another process dies while an
