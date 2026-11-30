@@ -29,7 +29,7 @@ public class LocalSettingsTests : IDisposable
         var again = new LocalSettings(SettingsFile);
         Assert.Equal(1234, again.Get(LocalKeys.WindowWidth, 0));
         Assert.True(again.Get(LocalKeys.Tray, false));
-            }
+    }
 
     [Fact]
     public void StartsAgainFromACorruptFileAndKeepsIt()
