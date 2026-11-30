@@ -63,3 +63,9 @@ test("links found in plain text", () => {
 test("table cells are kept apart and rows break the line", () => {
   assert.equal(htmlToText("<table><tr><td>Total</td><td>$40</td></tr><tr><th>Tax</th><td>$5</td></tr></table>"), "Total $40\nTax $5");
 });
+
+test("a very long unbroken token links in linear time", () => {
+  const start = Date.now();
+  plainToHtml("a".repeat(1_000_000));
+  assert.ok(Date.now() - start < 1000);
+});

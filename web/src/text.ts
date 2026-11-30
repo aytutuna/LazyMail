@@ -2,7 +2,7 @@ import { decodeEntities, escapeAttr, escapeHtml, tokenize } from "./markup.ts";
 
 export type TextLink = { href: string; text: string };
 
-const LINKABLE = /https?:\/\/[^\s<>"']+|[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/g;
+const LINKABLE = /https?:\/\/[^\s<>"']+|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/g;
 const TRAILING = /[.,;:!?)\]]+$/;
 
 type Piece = { text: string; href?: string };
