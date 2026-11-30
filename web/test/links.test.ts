@@ -23,3 +23,8 @@ test("a host with a port is not taken for a scheme", () => {
   assert.equal(linkTarget("localhost:3000/a"), "https://localhost:3000/a");
   assert.equal(linkTarget("example.com:8080"), "https://example.com:8080/");
 });
+
+test("a known scheme is a scheme even before a digit", () => {
+  assert.equal(linkTarget("mailto:123@x.com"), "mailto:123@x.com");
+  assert.equal(linkTarget("https://example.com"), "https://example.com/");
+});
