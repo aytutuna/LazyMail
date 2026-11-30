@@ -45,6 +45,15 @@ public class LocalSettingsTests : IDisposable
     }
 
     [Fact]
+    public void StartsWithTheDefaultsWhenTheFileIsLocked()
+    {
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(SettingsFile, "{\"window.x\": 5}");
+        using var held = new FileStream(SettingsFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        Assert.Equal(7, new LocalSettings(SettingsFile).Get(LocalKeys.WindowX, 7));
+    }
+
+    [Fact]
     public void GivesTheFallbackForAValueOfTheWrongType()
     {
         Directory.CreateDirectory(dir);

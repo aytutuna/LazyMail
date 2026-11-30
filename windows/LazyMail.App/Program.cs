@@ -37,11 +37,21 @@ static class Program
         using var done = new ManualResetEvent(false);
         Task.Run(async () =>
         {
-            await instance.RedirectActivationToAsync(args);
-            done.Set();
+            try
+            {
+                await instance.RedirectActivationToAsync(args);
+            }
+            catch (Exception)
+            {
+                // The running copy may be closing; this one exits either way.
+            }
+            finally
+            {
+                done.Set();
+            }
         });
         // The redirect needs this thread's message loop while it waits.
-        CoWaitForMultipleObjects(0, 0xFFFFFFFF, 1, [done.SafeWaitHandle.DangerousGetHandle()], out _);
+        CoWaitForMultipleObjects(0, 15000, 1, [done.SafeWaitHandle.DangerousGetHandle()], out _);
         return false;
     }
 

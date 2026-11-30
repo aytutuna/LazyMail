@@ -64,7 +64,17 @@ sealed class LocalSettings
         catch (JsonException)
         {
             // Keep the unreadable file for a look and start again with the defaults.
-            File.Move(path, path + ".bad", true);
+            try
+            {
+                File.Move(path, path + ".bad", true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // A locked file: run with the defaults and leave it alone.
         }
     }
 
