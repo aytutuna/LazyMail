@@ -1,16 +1,27 @@
+import { tokenize } from "./markup.ts";
 import { framePolicy } from "./policy.ts";
 
 export type FrameOptions = { allowed?: readonly string[]; dark?: boolean };
 
 // An email that sets its own colours keeps them on a light page; one that sets
 // none follows the dark theme.
-const OWN_COLOURS = /\b(color|bgcolor|background(-color|-image)?)\b/i;
+const COLOUR_RULE = /\b(color|background(-color|-image)?)\s*:/i;
+const COLOUR_ATTRS = new Set(["bgcolor", "color", "text"]);
+
+// Only markup counts: the word "color" in the body text says nothing.
+function hasOwnColours(html: string): boolean {
+  return tokenize(html).some((tok) => {
+    if (tok.kind === "raw") return tok.name === "style" && COLOUR_RULE.test(tok.text);
+    if (tok.kind !== "tag" || tok.closing) return false;
+    return tok.attrs.some((a) => COLOUR_ATTRS.has(a.name) || (a.name === "style" && COLOUR_RULE.test(a.value ?? "")));
+  });
+}
 const DARK = "body{background:#1c1c1e;color:#f2f2f7}a{color:#6ea8fe}";
 const LIGHT = "body{background:#fff;color:#000}";
 
 function theme(html: string, dark: boolean): string {
   if (!dark) return "";
-  return `<style>${OWN_COLOURS.test(html) ? LIGHT : DARK}</style>`;
+  return `<style>${hasOwnColours(html) ? LIGHT : DARK}</style>`;
 }
 
 // The policy goes first so a meta tag inside the email cannot come before it.

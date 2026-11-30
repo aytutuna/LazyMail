@@ -44,3 +44,14 @@ test("dark mode leaves an email with its own colours on a light page", () => {
 test("light mode adds no style", () => {
   assert.ok(!frameDocument("<p>hi</p>").includes("<style>"));
 });
+
+test("the word colour in the body text does not count as own colours", () => {
+  const doc = frameDocument("<p>My favourite color: blue, background: grey</p>", { dark: true });
+  assert.ok(doc.includes("background:#1c1c1e"));
+});
+
+test("colours in a style block, a style attribute or bgcolor count", () => {
+  for (const html of ["<style>p{color:red}</style><p>x</p>", '<td style="background-color:#eee">x</td>', '<table bgcolor="#eee"><tr><td>x</td></tr></table>', '<font color="red">x</font>']) {
+    assert.ok(frameDocument(html, { dark: true }).includes("background:#fff"), html);
+  }
+});
