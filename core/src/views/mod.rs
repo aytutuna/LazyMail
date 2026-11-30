@@ -164,7 +164,7 @@ impl Shared {
             .collect())
     }
 
-    /// Every message of a conversation, in every folder, oldest first.
+    /// The messages of a conversation without its deleted and spam mail or second copies.
     pub(crate) fn thread_messages(
         &self,
         account_id: &str,
@@ -189,20 +189,29 @@ impl Shared {
             .unwrap()
             .message(message_id)?
             .ok_or_else(|| not_found("message"))?;
-        let text = m.body_text.unwrap_or_default();
-        let Some(source) = m.body_html else {
+        // The store keeps a flat text of HTML-only mail so it can be searched; reading wants the
+        // lines of the page, so only a text part that came with the email is used as it is.
+        let text = |source: Option<&str>| match (m.body_text.as_deref(), source) {
+            (Some(t), Some(h)) if !t.trim().is_empty() && t != lazymail_store::html_text(h) => {
+                t.to_string()
+            }
+            (Some(t), None) => t.to_string(),
+            (_, Some(h)) => html::to_text(h),
+            (None, None) => String::new(),
+        };
+        let Some(source) = m.body_html.as_deref() else {
             return Ok(MessageHtml {
                 html: None,
-                text,
+                text: text(None),
                 remote_images: 0,
                 links: Vec::new(),
             });
         };
 
-        let wanted = html::cid_references(&source);
+        let wanted = html::cid_references(source);
         let mut cids = Cids::new();
         let mut total = 0;
-        for a in m.attachments {
+        for a in &m.attachments {
             let Some(key) = a.content_id.as_deref().map(html::cid_key) else {
                 continue;
             };
@@ -226,10 +235,10 @@ impl Shared {
             );
         }
 
-        let cleaned = html::clean(&source, Mode::Email, Arc::new(cids));
+        let cleaned = html::clean(source, Mode::Email, Arc::new(cids));
         Ok(MessageHtml {
             html: Some(cleaned.html),
-            text,
+            text: text(Some(source)),
             remote_images: cleaned.remote_images,
             links: cleaned.links,
         })

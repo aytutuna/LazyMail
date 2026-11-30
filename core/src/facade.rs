@@ -219,7 +219,9 @@ impl Core {
     }
 
     /// A view's conversations, the one with the newest message first. A conversation is
-    /// counted over its messages that are in the view. `limit` 0 means 50.
+    /// counted over its messages that are in the view. `limit` 0 means 50. Lists are per account:
+    /// the unified inbox asks every account for the same page and merges the rows by the date
+    /// of `newest`.
     pub fn threads(
         &self,
         account_id: String,
@@ -230,7 +232,8 @@ impl Core {
         self.shared.threads(&account_id, &view, offset, limit)
     }
 
-    /// Every message of a conversation, in every folder, oldest first.
+    /// The messages of a conversation, in every folder, oldest first. A message kept in two
+    /// folders appears once, and Junk and Trash are left out unless nothing else is left.
     pub fn thread_messages(
         &self,
         account_id: String,

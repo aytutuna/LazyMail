@@ -111,12 +111,26 @@ impl Store {
         ids.into_iter().map(|id| self.hit(id)).collect()
     }
 
-    /// Every message of one conversation, oldest first.
+    /// The messages of one conversation, oldest first. A message kept in two folders is listed
+    /// once, and Junk and Trash are left out unless nothing else of the conversation is left.
     pub fn thread_hits(&self, thread_id: i64) -> Result<Vec<SearchHit>> {
-        self.thread_messages(thread_id)?
-            .into_iter()
-            .map(|id| self.hit(id))
-            .collect()
+        let ids: Vec<i64> = self
+            .conn
+            .prepare(
+                "SELECT id FROM messages WHERE id IN (
+                     SELECT min(m.id) FROM messages m JOIN folders f ON f.id = m.folder_id
+                     WHERE m.thread_id = ?1
+                       AND (coalesce(f.role, '') NOT IN ('junk', 'trash')
+                            OR NOT EXISTS (
+                                SELECT 1 FROM messages x JOIN folders g ON g.id = x.folder_id
+                                WHERE x.thread_id = ?1
+                                  AND coalesce(g.role, '') NOT IN ('junk', 'trash')))
+                     GROUP BY coalesce(m.message_id, m.id))
+                 ORDER BY date, id",
+            )?
+            .query_map([thread_id], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        ids.into_iter().map(|id| self.hit(id)).collect()
     }
 
     /// The conversations of the scope, the one with the newest message first.

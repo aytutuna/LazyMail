@@ -23,6 +23,7 @@ use rusqlite::{Connection, ErrorCode};
 use zeroize::Zeroizing;
 
 pub use ailog::AiLogRow;
+pub use cjk::html_text;
 pub use error::{Error, Result};
 pub use folders::{Folder, SyncState};
 pub use logs::{SettingChange, UndoEntry, UNDO_DAYS};

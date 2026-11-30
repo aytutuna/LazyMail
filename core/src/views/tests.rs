@@ -292,3 +292,119 @@ fn a_message_without_html_has_only_its_text() {
     );
     assert!(m.links.is_empty());
 }
+
+#[test]
+fn a_conversation_opens_without_its_deleted_and_spam_mail_and_without_second_copies() {
+    let (_dir, core) = core_with(Provider::Other);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let sent = folder(&core, "Sent", "sent");
+    let trash = folder(&core, "Trash", "trash");
+    let junk = folder(&core, "Junk", "junk");
+    let root = put(&core, inbox, mail("<a>", 10, true));
+    // A copy to myself sits in both folders.
+    put(
+        &core,
+        sent,
+        Mail {
+            reply_to: Some("<a>"),
+            from: ("Me", "me@example.com"),
+            ..mail("<b>", 20, true)
+        },
+    );
+    put(
+        &core,
+        inbox,
+        Mail {
+            reply_to: Some("<a>"),
+            from: ("Me", "me@example.com"),
+            ..mail("<b>", 20, true)
+        },
+    );
+    put(
+        &core,
+        trash,
+        Mail {
+            reply_to: Some("<a>"),
+            ..mail("<c>", 30, true)
+        },
+    );
+    put(
+        &core,
+        junk,
+        Mail {
+            reply_to: Some("<a>"),
+            ..mail("<d>", 40, true)
+        },
+    );
+    let thread = core.threads("a1".into(), MailView::Inbox, 0, 0).unwrap()[0].thread_id;
+    let opened = core.thread_messages("a1".into(), thread).unwrap();
+    let subjects: Vec<_> = opened.iter().map(|m| m.subject.as_str()).collect();
+    assert_eq!(subjects, ["about <a>", "about <b>"]);
+    assert_eq!(opened[0].id, root);
+
+    // A conversation that is only deleted mail still opens.
+    put(&core, trash, mail("<e>", 50, true));
+    let only = core
+        .threads("a1".into(), MailView::Folder { id: trash }, 0, 0)
+        .unwrap();
+    let lone = only
+        .iter()
+        .find(|t| t.newest.subject == "about <e>")
+        .unwrap();
+    assert_eq!(
+        core.thread_messages("a1".into(), lone.thread_id)
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn an_email_with_only_html_gets_its_text_from_it() {
+    let (_dir, core) = core_with(Provider::Other);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let id = {
+        let acc = core.shared.account("a1").unwrap();
+        let store = acc.store.lock().unwrap();
+        store
+            .insert_message(&NewMessage {
+                folder_id: inbox,
+                message_id: Some("<h>".into()),
+                subject: "news".into(),
+                from_addr: "ann@example.com".into(),
+                date: 10,
+                body_html: Some(
+                    "<style>p{color:red}</style><h1>Hello &amp; welcome</h1><p>First<br>second</p>\
+                     <script>alert(1)</script><p>Last</p>"
+                        .into(),
+                ),
+                ..NewMessage::default()
+            })
+            .unwrap()
+    };
+    let m = core.message_html("a1".into(), id).unwrap();
+    assert_eq!(m.text, "Hello & welcome\nFirst\nsecond\nLast");
+    assert!(m.html.is_some());
+
+    // A text part that came with the email is shown as it is.
+    let both = {
+        let acc = core.shared.account("a1").unwrap();
+        let store = acc.store.lock().unwrap();
+        store
+            .insert_message(&NewMessage {
+                folder_id: inbox,
+                message_id: Some("<i>".into()),
+                subject: "both".into(),
+                from_addr: "ann@example.com".into(),
+                date: 20,
+                body_text: Some("plain words".into()),
+                body_html: Some("<p>html words</p>".into()),
+                ..NewMessage::default()
+            })
+            .unwrap()
+    };
+    assert_eq!(
+        core.message_html("a1".into(), both).unwrap().text,
+        "plain words"
+    );
+}
