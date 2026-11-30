@@ -80,6 +80,9 @@ sealed class MailView : UserControl
     // The check runs this between the page loading and the measuring, to let a process die there.
     internal Func<Task>? BeforeMeasure { get; set; }
 
+    // The check runs this once the email is the view's but the policy still holds the one before it.
+    internal Func<Task>? BeforeOpen { get; set; }
+
     internal CoreWebView2? Core => view.CoreWebView2;
 
     internal string NoticeText => noticeText.Text;
@@ -196,6 +199,7 @@ sealed class MailView : UserControl
             // own, so the views of a thread, which load at the same time, never wipe one another
             // mid-load; only the renders of this view do, one after the other.
             await (wiping = Wipe(wiping, web));
+            if (check && BeforeOpen is { } open) await open();
             if (version != renders)
             {
                 await rendering;

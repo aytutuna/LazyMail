@@ -60,6 +60,7 @@ public partial class App : Application
         await SizeAndTheme();
         await EditorPage();
         await OvertakenRenders();
+        await RefreshFromOldPage();
         await FollowDuringRender();
         await AbortedNavigation();
         await CookiesStayWithTheEmail();
@@ -294,9 +295,11 @@ public partial class App : Application
         stage.Children.Remove(images);
     }
 
-    // The old page sends itself to its own first link while the next email is still loading. The host
-    // must refuse it, though the number of the link is also the number of one of the next email's.
-    async Task FollowDuringRender()
+    // The old page sends itself to its own first link (a meta refresh) while the next email is still
+    // loading. That refresh also aborts the held navigation, so the render fails and the view goes
+    // blank; the refresh itself arrives after that and is refused by its document number, though the
+    // number of the link is also the number of one of the next email's.
+    async Task RefreshFromOldPage()
     {
         var view = new MailView(check: true);
         var followed = new List<LinkDecision>();
@@ -308,11 +311,45 @@ public partial class App : Application
         var hold = new TaskCompletionSource();
         view.PageHold = hold.Task;
         var next = view.Show(new MailContent("<p>next</p>", [new MailLink("https://second.example/", "second")], 0, false));
-        Expect(await WaitFor(() => view.Refused.Any(r => r.Contains("/l/"))), "the old page's own link reached the host while the next email was loading");
+        Expect(await WaitFor(() => view.Refused.Any(r => r.Contains("/l/"))), "the old page's refresh to its own link was refused while the next email was loading");
+        Expect(await Task.WhenAny(next, Task.Delay(15000)) == next, "Show returned once the refresh had aborted the held navigation");
         hold.SetResult();
-        Expect(await Task.WhenAny(next, Task.Delay(15000)) == next, "Show returned once the next email's page arrived");
         await Task.Delay(500);
+        Expect(view.NoticeShown && view.NoticeText == Strings.Get("MailViewFailed"), "the aborted render shows the failure notice");
         Expect(followed.Count == 0, $"nothing from either email's list reached the handler (got {string.Join(", ", followed.Select(l => l.Uri))})");
+        stage.Children.Remove(view);
+    }
+
+    // Between the next email becoming the view's and its page being opened in the policy, the policy
+    // still holds the old email's document. A click on the old page's link in that window must be
+    // refused, though the next email has a link of the same number.
+    async Task FollowDuringRender()
+    {
+        var view = new MailView(check: true);
+        var followed = new List<LinkDecision>();
+        view.LinkRequested += followed.Add;
+        stage.Children.Add(view);
+        var page = $"<a id=\"l0\" href=\"https://{RequestPolicy.MailHost}/l/0\">link</a>";
+        await view.Show(new MailContent(page, [new MailLink("https://first.example/", "first")], 0, false));
+
+        var clicked = false;
+        view.BeforeOpen = async () =>
+        {
+            view.BeforeOpen = null;
+            await view.Core!.ExecuteScriptAsync("document.getElementById('l0').click()");
+            await Task.Delay(700);
+            clicked = true;
+        };
+        var refusedBefore = view.Refused.Count;
+        var next = view.Show(new MailContent(page, [new MailLink("https://second.example/", "second")], 0, false));
+        Expect(await Task.WhenAny(next, Task.Delay(15000)) == next, "Show returned after a click on the old page's link during the render");
+        Expect(clicked, "the old page was clicked while the next email was being opened");
+        Expect(view.Refused.Count > refusedBefore, "the click on the old page's link was refused");
+        Expect(followed.Count == 0, $"nothing from either email's list reached the handler (got {string.Join(", ", followed.Select(l => l.Uri))})");
+
+        // Once the render is over the new page's own link works.
+        await view.Core!.ExecuteScriptAsync("document.getElementById('l0').click()");
+        Expect(await WaitFor(() => followed.Count == 1 && followed[0].Uri!.Host == "second.example"), "a click on the new page's link reached the handler with the new email's address");
         stage.Children.Remove(view);
     }
 
