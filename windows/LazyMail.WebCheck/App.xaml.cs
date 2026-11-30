@@ -172,6 +172,12 @@ public partial class App : Application
         Expect(view.ContentHeight is >= 2000 and < 2200, $"zoom 2 doubles the height (got {view.ContentHeight})");
         stage.Children.Remove(view);
 
+        var brief = new MailView();
+        stage.Children.Add(brief);
+        await brief.Show(new MailContent("<p>Hello</p>", [], 0, false));
+        Expect(brief.ContentHeight is > 0 and < 100, $"a short email gets a short view whatever room there is (got {brief.ContentHeight})");
+        stage.Children.Remove(brief);
+
         var own = new MailView { RequestedTheme = ElementTheme.Dark };
         stage.Children.Add(own);
         await own.Show(new MailContent(tall, [], 0, true));

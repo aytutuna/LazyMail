@@ -122,7 +122,7 @@ sealed class MailView : UserControl
 
     async Task Measure()
     {
-        var height = await view.CoreWebView2.ExecuteScriptAsync("document.documentElement.scrollHeight");
+        var height = await view.CoreWebView2.ExecuteScriptAsync("document.documentElement.getBoundingClientRect().height");
         if (double.TryParse(height, NumberStyles.Float, CultureInfo.InvariantCulture, out var h)) view.Height = Math.Ceiling(h);
     }
 

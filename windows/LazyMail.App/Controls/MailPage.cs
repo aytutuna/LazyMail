@@ -16,6 +16,6 @@ static class MailPage
             ? "html { color-scheme: dark; background: #1c1c1e; color: #e5e5e7; } a { color: #8ab4ff; }"
             : "html { color-scheme: light; background: #ffffff; color: #1c1c1e; }";
         var factor = zoom.ToString("0.##", CultureInfo.InvariantCulture);
-        return $"<!doctype html><html><head><meta charset=\"utf-8\"><style>{scheme} body {{ margin: 8px; zoom: {factor}; }}</style></head><body>{mail.Html}</body></html>";
+        return $"<!doctype html><html><head><meta charset=\"utf-8\"><style>{scheme} body {{ margin: 0; padding: 8px; zoom: {factor}; }}</style></head><body>{mail.Html}</body></html>";
     }
 }
