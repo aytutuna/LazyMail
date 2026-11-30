@@ -66,6 +66,7 @@ export function htmlToText(html: string): string {
     if (text !== "") push(text);
   };
   const newline = () => {
+    if (/^\s*(- |\d+\. )$/.test(line) && pre === 0) return;
     if (line.trim() === "" && pre === 0) {
       line = "";
       return;
@@ -116,7 +117,7 @@ export function htmlToText(html: string): string {
         if (line !== "" && !line.endsWith(" ")) line += " ";
       } else if (BLOCKS.has(name)) {
         newline();
-        if (!TIGHT.has(name)) blank = true;
+        if (!TIGHT.has(name) && !(lists.length > 0 && (name === "p" || name === "ul" || name === "ol"))) blank = true;
         if (name === "blockquote") depth += closing ? -1 : 1;
         if (depth < 0) depth = 0;
         if (name === "pre") pre += closing ? -1 : 1;
@@ -127,7 +128,7 @@ export function htmlToText(html: string): string {
         }
         if (name === "li" && !closing) {
           const list = lists[lists.length - 1];
-          line = list?.ordered ? `${++list.n}. ` : "- ";
+          line = "  ".repeat(Math.max(lists.length - 1, 0)) + (list?.ordered ? `${++list.n}. ` : "- ");
         }
         if (name === "hr" && !closing) {
           line = "---";

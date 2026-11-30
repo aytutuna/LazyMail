@@ -75,3 +75,12 @@ test("a div is one line break and an empty div line is a blank line", () => {
   assert.equal(htmlToText("Hi<div>How are you</div><div>Thanks</div><div><br></div><div>Ana</div>"), "Hi\nHow are you\nThanks\n\nAna");
   assert.equal(htmlToText("<p>a</p><p>b</p>"), "a\n\nb");
 });
+
+test("a list item that wraps its text in a paragraph keeps the marker on the line", () => {
+  assert.equal(htmlToText("<ul><li><p>a</p></li></ul>"), "- a");
+  assert.equal(htmlToText("<ul><li><p>a</p></li><li><p>b</p></li></ul>"), "- a\n- b");
+});
+
+test("nested lists stay tight and indented", () => {
+  assert.equal(htmlToText("<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>"), "- a\n  - b\n- c");
+});
