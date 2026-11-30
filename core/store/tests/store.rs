@@ -1641,3 +1641,18 @@ fn rules_progress_new_mail_and_digests() {
         vec!["2026-11-29", "2026-11-28"]
     );
 }
+
+#[test]
+fn a_database_keyed_with_the_plain_pragma_opens() {
+    let dir = TempDir::new().unwrap();
+    std::fs::create_dir_all(dir.path().join("attachments")).unwrap();
+    let key = StoreKey::generate();
+    let conn = rusqlite::Connection::open(dir.path().join("mail.db")).unwrap();
+    conn.pragma_update(None, "key", format!("x'{}'", hex(key.as_bytes())))
+        .unwrap();
+    conn.execute_batch("CREATE TABLE old (a); INSERT INTO old VALUES (7);")
+        .unwrap();
+    drop(conn);
+    let store = Store::open(dir.path(), &key, Arc::new(TestWrapper::new())).unwrap();
+    assert_eq!(store.schema_version().unwrap(), 6);
+}
