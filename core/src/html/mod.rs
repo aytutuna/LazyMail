@@ -214,6 +214,10 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
         // Their text stays; nested, they would grow it without limit.
         Mode::Fragment => {
             body.rm_tags(["small", "h1", "h2", "h3", "h4", "h5", "h6"]);
+            // Their align attribute floats the box beside the person's own lines.
+            for tag in ["img", "table", "td", "th", "hr"] {
+                body.rm_tag_attributes(tag, ["align"]);
+            }
         }
     }
     let counter = remote.clone();

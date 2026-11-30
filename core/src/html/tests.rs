@@ -1256,3 +1256,13 @@ fn a_fragment_drops_bidi_overrides_and_an_email_keeps_them() {
     assert_eq!(fragment(html).html, "<span> reversed after</span> suffix x");
     assert!(email(html).html.contains('\u{202e}'));
 }
+
+#[test]
+fn a_fragment_has_no_align_attribute_to_float_a_box() {
+    let html = "<img align=\"left\" width=\"200\" src=\"data:image/png;base64,AAAA\">\
+        <table align=\"left\" bgcolor=\"red\"><tr><td align=\"right\">q</td></tr></table><hr align=\"left\">";
+    let c = fragment(html);
+    assert!(!c.html.contains("align"), "{}", c.html);
+    assert!(c.html.contains("bgcolor"));
+    assert!(email(html).html.contains("align=\"left\""));
+}
