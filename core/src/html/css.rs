@@ -1,8 +1,7 @@
 //! Style sheets and style attributes from email, read with a CSS tokenizer and written back from
 //! its tokens, so the browser parses exactly what was checked. Nothing here slices or searches the
 //! input text. In an email nothing that loads from the network is kept; a quoted part also keeps
-//! only a short list of properties with limits on their values, so it cannot paint outside its
-//! own box.
+//! only the few properties that cannot change the size or position of a box.
 
 use cssparser::{
     AtRuleParser, CowRcStr, DeclarationParser, ParseError, Parser, ParserState,
@@ -58,7 +57,8 @@ fn collect<'i>(input: &mut Parser<'i>, bad: &mut bool) -> Vec<Node<'i>> {
             | Token::BadString(_)
             | Token::CloseParenthesis
             | Token::CloseSquareBracket
-            | Token::CloseCurlyBracket => *bad = true,
+            | Token::CloseCurlyBracket
+            | Token::Delim('\\') => *bad = true,
             _ => out.push(Tok(t)),
         }
     }
@@ -158,7 +158,7 @@ fn function_name(t: &Token) -> Option<String> {
 }
 
 fn is_data_image(s: &str) -> bool {
-    lower(s.trim_start()).starts_with("data:image/")
+    lower(s.trim_start_matches(|c| c <= ' ')).starts_with("data:image/")
 }
 
 /// Whether anything in the nodes, at any depth, is `f`.
@@ -264,32 +264,6 @@ fn plain_word(n: &Node) -> bool {
     ident(n).is_some_and(|i| i.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
 }
 
-/// A length in pixels: a number with a unit that does not depend on the screen, or zero. An em is
-/// counted as 16 px.
-fn px(n: &Node) -> Option<f32> {
-    match n {
-        Tok(Token::Number { value, .. }) if *value == 0.0 => Some(0.0),
-        Tok(Token::Dimension { value, unit, .. }) => {
-            let per = match lower(unit).as_str() {
-                "px" => 1.0,
-                "pt" => 4.0 / 3.0,
-                "em" | "rem" | "pc" => 16.0,
-                "ex" | "ch" => 8.0,
-                "cm" => 37.8,
-                "mm" => 3.78,
-                "in" => 96.0,
-                _ => return None,
-            };
-            Some(value * per)
-        }
-        _ => None,
-    }
-}
-
-fn within(n: &Node, max: f32) -> bool {
-    px(n).is_some_and(|v| (0.0..=max).contains(&v))
-}
-
 /// A colour that cannot hold a length: a keyword, a hex value or a plain colour function.
 fn colour(n: &Node) -> bool {
     match n {
@@ -319,73 +293,55 @@ fn colour(n: &Node) -> bool {
     }
 }
 
-fn size(n: &Node) -> bool {
-    match n {
-        Tok(Token::Percentage { unit_value, .. }) => *unit_value >= 0.0,
-        Tok(Token::Ident(_)) => word(
-            n,
-            &["auto", "none", "fit-content", "max-content", "min-content"],
-        ),
-        _ => px(n).is_some_and(|v| v >= 0.0),
-    }
-}
-
+/// A font size in pixels or points, between 8 and 32 px.
 fn font_size(n: &Node) -> bool {
-    match n {
-        Tok(Token::Dimension { value, unit, .. }) => {
-            let per = match lower(unit).as_str() {
-                "px" => 1.0,
-                "pt" => 4.0 / 3.0,
-                _ => return false,
-            };
-            (8.0..=48.0).contains(&(value * per))
-        }
-        Tok(Token::Percentage { unit_value, .. }) => (0.5..=2.0).contains(unit_value),
-        _ => word(
-            n,
-            &[
-                "xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large",
-            ],
-        ),
-    }
+    let Tok(Token::Dimension { value, unit, .. }) = n else {
+        return false;
+    };
+    let per = match lower(unit).as_str() {
+        "px" => 1.0,
+        "pt" => 4.0 / 3.0,
+        _ => return false,
+    };
+    (8.0..=32.0).contains(&(value * per))
 }
 
-/// Whether value `i` of a one to four value shorthand sits on the vertical axis.
-fn vertical(count: usize, i: usize) -> bool {
-    match count {
-        1 => true,
-        2 => i == 0,
-        _ => i.is_multiple_of(2),
-    }
+/// Words that belong to a decoration's line or style, not to its colour.
+const DECORATION_WORDS: [&str; 13] = [
+    "underline",
+    "line-through",
+    "none",
+    "overline",
+    "blink",
+    "solid",
+    "double",
+    "dotted",
+    "dashed",
+    "wavy",
+    "from-font",
+    "auto",
+    "spelling-error",
+];
+
+fn decoration_line(n: &Node) -> bool {
+    word(n, &["underline", "line-through", "none"])
 }
 
-/// The part of a border property after the side, if it is one a quote may keep.
-fn border_kind(name: &str) -> Option<&str> {
-    let rest = name.strip_prefix("border")?;
-    let rest = ["-top", "-right", "-bottom", "-left"]
-        .iter()
-        .find_map(|s| rest.strip_prefix(s))
-        .unwrap_or(rest);
-    matches!(rest, "" | "-width" | "-style" | "-color").then_some(rest)
+fn decoration_colour(n: &Node) -> bool {
+    colour(n) && !word(n, &DECORATION_WORDS) && !word(n, &["grammar-error"])
 }
 
-/// The most vertical padding a quoted part may have: an inline element paints that far over the
-/// lines around it, and a line is at least 8 px.
-const VERTICAL_MAX: f32 = 4.0;
-const SPACE_MAX: f32 = 16.0;
-const BORDER_MAX: f32 = 4.0;
-
-/// Whether a quoted part may keep the declaration. Each token is checked by its kind, so a
-/// function, a variable or an address never gets through.
+/// Whether a quoted part may keep the declaration. Only properties that cannot change the size or
+/// position of a box are listed, and each token is checked by its kind, so a function, a variable
+/// or an address never gets through.
 fn fragment_ok(name: &str, nodes: &[Node]) -> bool {
     let v: Vec<&Node> = nodes
         .iter()
         .filter(|n| !matches!(n, Tok(Token::WhiteSpace(_))))
         .collect();
     let one = v.len() == 1;
-    let up_to = |n: usize| (1..=n).contains(&v.len());
     match name {
-        "color" | "background-color" | "background" => one && colour(v[0]),
+        "color" | "background-color" => one && colour(v[0]),
         "font-family" => {
             !v.is_empty()
                 && v.iter().all(|n| {
@@ -398,17 +354,16 @@ fn fragment_ok(name: &str, nodes: &[Node]) -> bool {
                 || matches!(v[0], Tok(Token::Number { value, .. }) if (1.0..=1000.0).contains(value)))
         }
         "font-size" => one && font_size(v[0]),
-        "line-height" => {
-            one && (word(v[0], &["normal"])
-                || matches!(v[0], Tok(Token::Number { value, .. }) if *value >= 1.0))
-        }
         "text-align" => {
             one && word(
                 v[0],
                 &["left", "right", "center", "justify", "start", "end"],
             )
         }
-        "text-decoration" => !v.is_empty() && v.iter().all(|n| colour(n)),
+        "text-decoration" => {
+            !v.is_empty() && v.iter().all(|n| decoration_line(n) || decoration_colour(n))
+        }
+        "text-decoration-line" => !v.is_empty() && v.iter().all(|n| decoration_line(n)),
         "text-transform" => one && word(v[0], &["none", "capitalize", "uppercase", "lowercase"]),
         "white-space" => {
             one && word(
@@ -426,63 +381,22 @@ fn fragment_ok(name: &str, nodes: &[Node]) -> bool {
         "word-break" => one && word(v[0], &["normal", "break-all", "keep-all", "break-word"]),
         "overflow-wrap" => one && word(v[0], &["normal", "break-word", "anywhere"]),
         "direction" => one && word(v[0], &["ltr", "rtl"]),
-        "list-style-type" => one && plain_word(v[0]),
-        "border-collapse" => one && word(v[0], &["collapse", "separate"]),
-        "width" | "min-width" | "max-width" => one && size(v[0]),
-        "display" => {
+        "unicode-bidi" => {
             one && word(
                 v[0],
                 &[
-                    "block",
-                    "inline",
-                    "inline-block",
-                    "table",
-                    "table-row",
-                    "table-cell",
-                    "table-row-group",
-                    "table-header-group",
-                    "table-footer-group",
-                    "table-column",
-                    "table-column-group",
-                    "table-caption",
-                    "list-item",
+                    "normal",
+                    "embed",
+                    "isolate",
+                    "bidi-override",
+                    "isolate-override",
+                    "plaintext",
                 ],
             )
         }
-        "position" => one && word(v[0], &["static", "relative"]),
-        "border-radius" => up_to(4) && v.iter().all(|n| within(n, SPACE_MAX)),
-        "padding" => {
-            up_to(4)
-                && v.iter().enumerate().all(|(i, n)| {
-                    let max = if vertical(v.len(), i) {
-                        VERTICAL_MAX
-                    } else {
-                        SPACE_MAX
-                    };
-                    within(n, max)
-                })
-        }
-        "padding-top" | "padding-bottom" => one && within(v[0], VERTICAL_MAX),
-        "padding-left" | "padding-right" => one && within(v[0], SPACE_MAX),
-        "margin" => up_to(4) && v.iter().all(|n| within(n, SPACE_MAX) || word(n, &["auto"])),
-        "margin-top" | "margin-right" | "margin-bottom" | "margin-left" => {
-            one && (within(v[0], SPACE_MAX) || word(v[0], &["auto"]))
-        }
-        _ => match border_kind(name) {
-            Some("") => {
-                up_to(3)
-                    && v.iter()
-                        .all(|n| !word(n, &["thick"]) && (colour(n) || within(n, BORDER_MAX)))
-            }
-            Some("-width") => {
-                up_to(4)
-                    && v.iter()
-                        .all(|n| within(n, BORDER_MAX) || word(n, &["thin", "medium"]))
-            }
-            Some("-style") => up_to(4) && v.iter().all(|n| plain_word(n)),
-            Some(_) => up_to(4) && v.iter().all(|n| colour(n)),
-            None => false,
-        },
+        "list-style-type" => one && plain_word(v[0]),
+        "display" => one && word(v[0], &["block", "inline", "list-item"]),
+        _ => false,
     }
 }
 
