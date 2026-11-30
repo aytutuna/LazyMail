@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::{clean, Cleaned, Mode};
+use super::{clean, to_text, Cleaned, Mode};
 
 fn email(html: &str) -> Cleaned {
     clean(html, Mode::Email, Arc::default())
@@ -56,6 +56,29 @@ fn only_web_mail_and_phone_links_stay() {
             "tel:+15551234"
         ]
     );
+    // The list shows what the browser opens: tabs and breaks gone, backslashes as slashes, the
+    // host in punycode.
+    let c = email(
+        "<a href=\"https://www.bank.example\t.evil.example/\">a</a>\
+         <a href=\"https:\\\\a.example\\p\">b</a>\
+         <a href=\"https://b\u{430}nk.example/\">c</a>",
+    );
+    let urls: Vec<_> = c.links.iter().map(|l| l.url.as_str()).collect();
+    assert_eq!(
+        urls,
+        [
+            "https://www.bank.example.evil.example/",
+            "https://a.example/p",
+            "https://xn--bnk-6cd.example/"
+        ]
+    );
+    for l in &c.links {
+        assert!(
+            c.html.contains(&format!("href=\"{}\"", l.url)),
+            "{}",
+            c.html
+        );
+    }
 }
 
 #[test]
@@ -225,4 +248,42 @@ fn a_fragment_drops_css_references_too() {
     );
     assert_eq!(c.html, "<p style=\"color: blue;\">x</p>");
     assert_eq!(c.remote_images, 1);
+}
+
+#[test]
+fn images_that_come_with_the_email_are_not_remote() {
+    for c in both(
+        "<table><tr><td background=\"cid:bg@x\" style=\"background:url(cid:bg@x)\">x</td></tr></table>\
+         <p style=\"filter:url(#mask)\">y</p>",
+    ) {
+        assert_eq!(c.remote_images, 0, "{}", c.html);
+        assert!(!c.html.contains("cid:") && !c.html.contains("#mask"), "{}", c.html);
+    }
+    let c = email(
+        "<table><tr><td background=\"cid:bg@x\" style=\"background:url(http://t.example/a.png)\">x</td></tr></table>",
+    );
+    assert_eq!(c.remote_images, 1);
+}
+
+#[test]
+fn a_fragment_cannot_position_itself_over_the_page() {
+    let html = "<div style=\"position:fixed;inset:0;z-index:99999;background:#fff\">sign in</div>\
+                <p style=\"POSITION: Sticky !important\">a</p>\
+                <p style=\"position:relative;color:red\">b</p>";
+    let c = fragment(html);
+    assert!(
+        !c.html.contains("fixed") && !c.html.contains("z-index"),
+        "{}",
+        c.html
+    );
+    assert!(!c.html.contains("sticky"), "{}", c.html);
+    assert!(c.html.contains("position:relative;color:red"), "{}", c.html);
+    // An email shows in a frame of its own, where this cannot cover anything.
+    assert!(email(html).html.contains("position:fixed"));
+}
+
+#[test]
+fn text_is_made_from_html_in_lines() {
+    let t = to_text("<style>p{x:y}</style><h1>A &amp; B</h1><p>one<br>two</p><script>x()</script><p>  three   four </p>");
+    assert_eq!(t, "A & B\none\ntwo\nthree four");
 }

@@ -85,14 +85,14 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
             None
         }
         (_, "background") => {
-            if !value.trim().is_empty() {
+            if is_remote(value) {
                 counter.fetch_add(1, Ordering::Relaxed);
             }
             None
         }
         ("a", "href") => link(value),
         (_, "style") => {
-            let (style, n) = css::declarations(value);
+            let (style, n) = css::declarations(value, mode == Mode::Fragment);
             counter.fetch_add(n, Ordering::Relaxed);
             (!style.trim().is_empty()).then_some(Cow::Owned(style))
         }
@@ -114,6 +114,42 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
         html: html_out,
         remote_images: remote.load(Ordering::Relaxed),
     }
+}
+
+/// The text of an email's HTML: tags gone, blocks and line breaks kept as lines.
+pub(crate) fn to_text(html: &str) -> String {
+    let mut b = Builder::empty();
+    b.add_tags([
+        "br", "p", "div", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6",
+    ]);
+    let mut s = b.clean(html).to_string();
+    for t in [
+        "<br>", "</p>", "</div>", "</li>", "</tr>", "</h1>", "</h2>", "</h3>", "</h4>", "</h5>",
+        "</h6>",
+    ] {
+        s = s.replace(t, "\n");
+    }
+    let mut stripped = String::new();
+    let mut tag = false;
+    for c in s.chars() {
+        match c {
+            '<' => tag = true,
+            '>' if tag => tag = false,
+            _ if !tag => stripped.push(c),
+            _ => {}
+        }
+    }
+    let mut text = String::new();
+    let mut blank = 0;
+    for line in unescape(&stripped).lines() {
+        let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        blank = if line.is_empty() { blank + 1 } else { 0 };
+        if blank <= 1 {
+            text.push_str(&line);
+            text.push('\n');
+        }
+    }
+    text.trim().to_string()
 }
 
 /// The text of every style element, found by a pass that keeps nothing else. The sanitizer
@@ -145,17 +181,24 @@ fn image<'a>(src: &'a str, cids: &Cids, remote: &AtomicU32) -> Option<Cow<'a, st
     if lower.starts_with("data:image/") {
         return Some(Cow::Owned(src.to_string()));
     }
-    if lower.starts_with("http:") || lower.starts_with("https:") || lower.starts_with("//") {
+    if is_remote(&lower) {
         remote.fetch_add(1, Ordering::Relaxed);
     }
     None
 }
 
+/// An address on the network, as opposed to one inside the email or the document.
+fn is_remote(src: &str) -> bool {
+    let s = src.trim().to_ascii_lowercase();
+    s.starts_with("http:") || s.starts_with("https:") || s.starts_with("//")
+}
+
 /// Only web, mail and phone links stay; `data:`, `cid:`, `file:`, `javascript:` and relative
-/// addresses have no place in a link.
+/// addresses have no place in a link. The address is written as the browser will read it: tabs
+/// and line breaks gone, backslashes as slashes, the host in punycode.
 fn link(href: &str) -> Option<Cow<'_, str>> {
     let url = Url::parse(href).ok()?;
-    matches!(url.scheme(), "http" | "https" | "mailto" | "tel").then_some(Cow::Borrowed(href))
+    matches!(url.scheme(), "http" | "https" | "mailto" | "tel").then(|| Cow::Owned(url.into()))
 }
 
 /// The content ids the HTML points at with `cid:` addresses, as `cid_key` writes them.

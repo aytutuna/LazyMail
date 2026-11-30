@@ -656,7 +656,7 @@ pub struct LinkInfo {
 pub struct MessageHtml {
     /// None when the email has no HTML part, or its body is not on this device.
     pub html: Option<String>,
-    /// The text part, or the text of the HTML.
+    /// The text part, or the text of the HTML when the email has none.
     pub text: String,
     /// Images, in the HTML and in its CSS, that are left out until the person allows them.
     pub remote_images: u32,

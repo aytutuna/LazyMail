@@ -121,15 +121,24 @@ const BANNED: [&str; 7] = [
     "@namespace",
 ];
 
-/// Images the text would load: every `url(` that is not a data image, and the other functions
-/// that take an address.
-fn images(norm: &str) -> u32 {
-    let urls = norm.match_indices("url(").filter(|(i, _)| {
+/// What the text would load: every `url(` that is not a data image, and the other functions that
+/// take an address, as (references dropped, of them those that point at the network). An
+/// address inside the email (`cid:`) or inside the document (`#mask`) is dropped without
+/// being counted.
+fn images(norm: &str) -> (u32, u32) {
+    let (mut all, mut remote) = (0, 0);
+    for (i, _) in norm.match_indices("url(") {
         let target = norm[i + 4..].trim_start().trim_start_matches(['"', '\'']);
-        !target.starts_with("data:image/")
-    });
-    let functions = FUNCTIONS.iter().map(|f| norm.matches(f).count());
-    (urls.count() + functions.sum::<usize>()) as u32
+        if target.starts_with("data:image/") {
+            continue;
+        }
+        all += 1;
+        remote += ["http:", "https:", "//"]
+            .iter()
+            .any(|p| target.starts_with(p)) as u32;
+    }
+    let functions: usize = FUNCTIONS.iter().map(|f| norm.matches(f).count()).sum();
+    (all + functions as u32, remote + functions as u32)
 }
 
 /// Some(images dropped) when a declaration or statement must go.
@@ -138,8 +147,8 @@ fn dropped(norm: &str) -> Option<u32> {
     if norm.trim_start().starts_with('@') {
         return Some(0);
     }
-    let n = images(norm);
-    (n > 0 || banned(norm)).then_some(n)
+    let (all, remote) = images(norm);
+    (all > 0 || banned(norm)).then_some(remote)
 }
 
 fn banned(norm: &str) -> bool {
@@ -152,7 +161,7 @@ fn bad_rule(norm: &str) -> bool {
     ["@font-face", "@document", "@-moz-document"]
         .iter()
         .any(|r| head.starts_with(r))
-        || images(norm) > 0
+        || images(norm).0 > 0
         || banned(norm)
 }
 
@@ -204,15 +213,20 @@ pub(super) fn sheet(css: &str) -> (String, u32) {
     (finish(out), count)
 }
 
-/// The value of a `style` attribute, with the same rules.
-pub(super) fn declarations(css: &str) -> (String, u32) {
+/// The value of a `style` attribute, with the same rules. A `contained` part also loses what lets
+/// it leave its box: positions other than static and relative, and z-index.
+pub(super) fn declarations(css: &str, contained: bool) -> (String, u32) {
     let css = strip_comments(css);
     let (mut out, mut count) = (String::new(), 0);
     for p in pieces(&css) {
         if p.end == End::Open || p.end == End::Close {
             continue;
         }
-        match dropped(&normalise(p.text)) {
+        let norm = normalise(p.text);
+        if contained && escapes_box(&norm) {
+            continue;
+        }
+        match dropped(&norm) {
             Some(n) => count += n,
             None => {
                 out.push_str(p.text);
@@ -223,6 +237,21 @@ pub(super) fn declarations(css: &str) -> (String, u32) {
         }
     }
     (finish(out), count)
+}
+
+/// A declaration that takes an element out of the flow or above its neighbours.
+fn escapes_box(norm: &str) -> bool {
+    let Some((name, value)) = norm.split_once(':') else {
+        return false;
+    };
+    match name.trim() {
+        "z-index" => true,
+        "position" => !matches!(
+            value.trim().trim_end_matches("!important").trim(),
+            "static" | "relative"
+        ),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
@@ -299,8 +328,10 @@ mod tests {
 
     #[test]
     fn a_style_attribute_is_cleaned_the_same_way() {
-        let (out, n) =
-            declarations("color: red; background-image: url(http://x/a.png); width: 10px");
+        let (out, n) = declarations(
+            "color: red; background-image: url(http://x/a.png); width: 10px",
+            false,
+        );
         assert_eq!(out, "color: red; width: 10px");
         assert_eq!(n, 1);
     }
