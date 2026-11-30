@@ -73,3 +73,8 @@ test("a plain text address with a percent sign still lists", async () => {
   const { textLinks } = await import("../src/text.ts");
   for (const l of textLinks("write to 50%off@sale.example today")) assert.ok(normaliseLink(l.href, l.text));
 });
+
+test("a host with a port is not taken for a scheme", () => {
+  assert.equal(linkTarget("localhost:3000/a"), "https://localhost:3000/a");
+  assert.equal(linkTarget("example.com:8080"), "https://example.com:8080/");
+});

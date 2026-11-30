@@ -63,6 +63,6 @@ export function linkTarget(input: string): string | null {
   const value = input.trim();
   if (value === "") return null;
   let full = value;
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(value)) full = /^[^\s@]+@[^\s@]+$/.test(value) ? "mailto:" + value : `${DEFAULT_SCHEME}://${value}`;
+  if (!/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(value)) full = /^[^\s@]+@[^\s@]+$/.test(value) ? "mailto:" + value : `${DEFAULT_SCHEME}://${value}`;
   return normaliseLink(full, "")?.href ?? null;
 }
