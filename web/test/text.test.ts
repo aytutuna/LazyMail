@@ -69,3 +69,9 @@ test("a very long unbroken token links in linear time", () => {
   plainToHtml("a".repeat(1_000_000));
   assert.ok(Date.now() - start < 1000);
 });
+
+test("a div is one line break and an empty div line is a blank line", () => {
+  assert.equal(htmlToText("a<div>b</div><div><br></div><div>c</div>"), "a\nb\n\nc");
+  assert.equal(htmlToText("Hi<div>How are you</div><div>Thanks</div><div><br></div><div>Ana</div>"), "Hi\nHow are you\nThanks\n\nAna");
+  assert.equal(htmlToText("<p>a</p><p>b</p>"), "a\n\nb");
+});

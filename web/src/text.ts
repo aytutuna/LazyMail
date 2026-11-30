@@ -37,7 +37,8 @@ const BLOCKS = new Set([
   "blockquote", "pre", "hr", "section", "article", "header", "footer", "address", "dl", "dt", "dd",
 ]);
 
-const TIGHT = new Set(["li", "tr", "dt", "dd"]);
+// A div is one line break, as an editor or Gmail writes a line; a paragraph is a blank line.
+const TIGHT = new Set(["li", "tr", "dt", "dd", "div", "section", "article", "header", "footer"]);
 
 export function htmlToText(html: string): string {
   const lines: string[] = [];
@@ -94,7 +95,8 @@ export function htmlToText(html: string): string {
     } else if (tok.kind === "tag") {
       const { name, closing } = tok;
       if (name === "br") {
-        flush();
+        if (line.trim() === "" && pre === 0) blank = true;
+        else flush();
       } else if (name === "img" && !closing) {
         const alt = tok.attrs.find((a) => a.name === "alt")?.value;
         if (alt) addText(`[${alt}]`);
