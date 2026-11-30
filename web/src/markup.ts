@@ -6,7 +6,7 @@ export type Token =
   | { kind: "raw"; name: string; text: string }
   | { kind: "tag"; name: string; closing: boolean; attrs: Attr[] };
 
-const RAW_TEXT = new Set(["script", "style", "textarea", "title"]);
+const RAW_TEXT = new Set(["script", "style", "textarea", "title", "xmp", "noscript", "noembed", "noframes", "plaintext"]);
 const TAG_START = /<(\/?)([a-zA-Z][^\s\/>]*)/y;
 const ATTR_NAME = /[^\s"'<>\/=]+/y;
 const UNQUOTED = /[^\s>]*/y;
@@ -126,6 +126,9 @@ export function tokenize(html: string): Token[] {
 
 export function serialiseTag(name: string, closing: boolean, attrs: Attr[]): string {
   if (closing) return `</${name}>`;
-  const list = attrs.map((a) => (a.value === null ? ` ${a.name}` : ` ${a.name}="${a.value.replace(/"/g, "&quot;")}"`));
+  // < and > stay out of values so a raw-text element cannot see a tag in one.
+  const list = attrs.map((a) =>
+    a.value === null ? ` ${a.name}` : ` ${a.name}="${a.value.replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}"`,
+  );
   return `<${name}${list.join("")}>`;
 }

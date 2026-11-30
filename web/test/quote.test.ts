@@ -94,3 +94,36 @@ test("a style block ends only at a real end tag", () => {
   assert.ok(!out.includes("<meta"));
   assert.ok(out.endsWith("ok"));
 });
+
+test("an attribute value cannot close a raw-text element", () => {
+  for (const tag of ["xmp", "noscript"]) {
+    const out = stripActive(`<${tag}><p title="</${tag}><style>*{display:none}</style>"></${tag}>after`);
+    assert.ok(!/<style/i.test(out), out);
+    assert.ok(out.endsWith("after"));
+  }
+});
+
+test("raw-text and foreign elements go with their content", () => {
+  const html = "a<noembed>x</noembed><noframes>y</noframes><template><b>t</b></template><svg><a href=\"https://x.test\">s</a></svg><math>m</math>b";
+  assert.equal(stripActive(html), "ab");
+});
+
+test("angle brackets in attribute values are escaped", () => {
+  assert.equal(stripActive('<p title="a<b>c">x</p>'), '<p title="a&lt;b&gt;c">x</p>');
+});
+
+test("script addresses written with character references are dropped", () => {
+  for (const href of ["java&Tab;script:alert(1)", "&#106avascript:alert(1)", "&#x6A;avascript&colon;alert(1)", "java&NewLine;script:alert(1)", " \tjavascript:alert(1)"]) {
+    assert.equal(stripActive(`<a href="${href}">x</a>`), "<a>x</a>", href);
+  }
+});
+
+test("only web, mail, cid, anchor and image addresses are kept", () => {
+  for (const href of ["https://a.test/x", "HTTP://a.test", "mailto:a@b.test", "#top"]) {
+    assert.equal(stripActive(`<a href="${href}">x</a>`), `<a href="${href}">x</a>`);
+  }
+  assert.ok(stripActive('<img src="cid:logo"><img src="data:image/png;base64,AAAA">').includes("data:image/png"));
+  for (const href of ["file:///c:/x", "data:text/html,<b>", "ftp://a.test", "//a.test/x", "x.html"]) {
+    assert.equal(stripActive(`<a href="${href}">x</a>`), "<a>x</a>", href);
+  }
+});

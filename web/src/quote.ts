@@ -32,13 +32,17 @@ export const englishLabels: QuoteLabels = {
   cc: "Cc",
 };
 
-const DROP_WITH_CONTENT = new Set(["script", "style", "textarea", "title"]);
+const DROP_WITH_CONTENT = new Set(["script", "style", "textarea", "title", "xmp", "noscript", "noembed", "noframes", "plaintext"]);
+// Foreign content and templates nest, so they are dropped by depth.
+const DROP_NESTED = new Set(["template", "svg", "math"]);
 const DROP_TAG = new Set([
   "html", "head", "body", "link", "meta", "base", "iframe", "frame", "frameset", "object", "embed",
   "applet", "form", "input", "button", "select",
 ]);
 const URL_ATTRS = new Set(["href", "src", "xlink:href", "action", "background", "poster", "data"]);
-const SCRIPT_URL = /^(javascript|vbscript|data:text\/html)/i;
+const DROP_ATTRS = new Set(["srcdoc", "formaction", "srcset", "ping"]);
+const SAFE_URL = /^(https?:|mailto:|cid:|#|data:image\/)/i;
+const URL_ENTITIES: Record<string, string> = { tab: "\t", newline: "\n", colon: ":" };
 
 // Mail HTML that is about to go into the editor. The core cleans it first;
 // this keeps the editor safe on its own: no style blocks (the editor allows
@@ -46,7 +50,13 @@ const SCRIPT_URL = /^(javascript|vbscript|data:text\/html)/i;
 // scripts, no event handlers, no script addresses. Style attributes stay.
 export function stripActive(html: string): string {
   let out = "";
+  let nested = 0;
   for (const tok of tokenize(html)) {
+    if (tok.kind === "tag" && DROP_NESTED.has(tok.name)) {
+      nested = Math.max(0, nested + (tok.closing ? -1 : 1));
+      continue;
+    }
+    if (nested > 0) continue;
     if (tok.kind === "text") {
       out += tok.text;
     } else if (tok.kind === "tag") {
@@ -58,13 +68,22 @@ export function stripActive(html: string): string {
 }
 
 function keepAttr(a: Attr): boolean {
-  if (a.name.startsWith("on") || a.name === "srcdoc" || a.name === "formaction") return false;
-  if (a.value !== null && URL_ATTRS.has(a.name)) {
-    // Browsers ignore tabs, newlines and control characters inside the scheme.
-    const flat = decodeEntities(a.value).replace(/[\u0000- ]/g, "");
-    return !SCRIPT_URL.test(flat);
-  }
+  if (a.name.startsWith("on") || DROP_ATTRS.has(a.name)) return false;
+  if (a.value !== null && URL_ATTRS.has(a.name)) return SAFE_URL.test(flatUrl(a.value));
   return true;
+}
+
+// Reads an address the way a browser does before it looks at the scheme:
+// character references resolve with or without the semicolon, and tabs,
+// newlines and control characters inside it are ignored.
+function flatUrl(value: string): string {
+  const decoded = value
+    .replace(/&#(x[0-9a-f]+|\d+);?/gi, (_, n: string) => {
+      const code = n[0].toLowerCase() === "x" ? parseInt(n.slice(1), 16) : parseInt(n, 10);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&(tab|newline|colon);?/gi, (_, name: string) => URL_ENTITIES[name.toLowerCase()]);
+  return decodeEntities(decoded).replace(/[\u0000- ]/g, "");
 }
 
 function header(src: QuoteSource, l: QuoteLabels): [string, string][] {
