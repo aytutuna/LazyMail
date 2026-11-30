@@ -23,9 +23,16 @@ sealed class MailWebView : UserControl
     string contentFolder = "";
     bool started;
 
-    public MailWebView() => Content = view;
+    readonly bool check;
 
-    // The requests the filter refused, for tests.
+    // Only the check keeps the list of what the filter refused.
+    public MailWebView(bool check = false)
+    {
+        this.check = check;
+        Content = view;
+    }
+
+    // The requests the filter refused, for the check.
     public IReadOnlyList<string> Blocked => blocked;
 
     internal CoreWebView2? Core => view.CoreWebView2;
@@ -75,7 +82,7 @@ sealed class MailWebView : UserControl
         var context = Enum.TryParse<RequestContext>(e.ResourceContext.ToString(), out var kind) ? kind : RequestContext.Other;
         if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) || !policy.Permits(uri, context))
         {
-            blocked.Add(e.Request.Uri);
+            if (check) blocked.Add(e.Request.Uri);
             e.Response = sender.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");
             return;
         }

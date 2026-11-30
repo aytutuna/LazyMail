@@ -22,19 +22,27 @@ sealed class MailView : UserControl
     readonly RequestPolicy policy = RequestPolicy.ForMail();
     readonly StackPanel notice = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(8, 4, 8, 4), Visibility = Visibility.Collapsed };
     readonly TextBlock noticeText = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly Expander links = new() { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(8, 0, 8, 4) };
+    readonly StackPanel linkRows = new() { Spacing = 6 };
+    readonly Button allow = new() { Content = Strings.Get("MailAllowImages") };
+    readonly bool check;
     readonly List<(string Uri, RequestContext Context)> seen = [];
     readonly List<string> refused = [];
     MailContent? mail;
     Task? starting;
     Uri? expected;
+    ulong navigation;
+    TaskCompletionSource? loaded;
+    int renders;
     string page = "";
     bool imagesAllowed;
     double zoom = 1;
     double width;
 
-    public MailView()
+    // Only the check keeps the lists of requests and addresses, and may leave the policy header out.
+    public MailView(bool check = false)
     {
-        var allow = new Button { Content = Strings.Get("MailAllowImages") };
+        this.check = check;
         AutomationProperties.SetName(allow, Strings.Get("MailAllowImages"));
         allow.Click += (_, _) => AllowImages();
         notice.Children.Add(noticeText);
@@ -45,16 +53,17 @@ sealed class MailView : UserControl
             if (e.NewSize.Width != width) Remeasure(e.NewSize.Width);
         };
         ActualThemeChanged += (_, _) => Refresh();
-        Content = new StackPanel { Children = { notice, view } };
+        links.Content = linkRows;
+        Content = new StackPanel { Children = { notice, links, view } };
     }
 
     // The check shows the filter on a page that has no policy header of its own.
     internal bool OmitPolicyHeader { get; set; }
 
-    // What the filter was asked for, for tests.
+    // What the filter was asked for, for the check.
     internal IReadOnlyList<(string Uri, RequestContext Context)> Seen => seen;
 
-    // Addresses the view was asked to open and dropped, for tests.
+    // Addresses the view was asked to open and dropped, for the check.
     internal IReadOnlyList<string> Refused => refused;
 
     internal CoreWebView2? Core => view.CoreWebView2;
@@ -81,8 +90,29 @@ sealed class MailView : UserControl
         mail = content;
         imagesAllowed = false;
         noticeText.Text = string.Format(Strings.Get("MailImagesBlocked"), content.RemoteImages);
+        allow.Visibility = Visibility.Visible;
         notice.Visibility = content.RemoteImages > 0 ? Visibility.Visible : Visibility.Collapsed;
+        ShowLinks(content.Links);
         await Render();
+    }
+
+    // The real address of every link, shown before any is followed.
+    void ShowLinks(IReadOnlyList<MailLink> list)
+    {
+        linkRows.Children.Clear();
+        foreach (var link in list)
+        {
+            var row = new StackPanel();
+            row.Children.Add(new TextBlock { Text = link.Text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
+            row.Children.Add(new TextBlock { Text = link.Address, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Opacity = 0.7 });
+            if (link.Mismatch)
+                row.Children.Add(new TextBlock { Text = Strings.Get("MailLinkMismatch"), TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            linkRows.Children.Add(row);
+        }
+        var header = string.Format(Strings.Get("MailLinks"), list.Count);
+        links.Header = header;
+        AutomationProperties.SetName(links, header);
+        links.Visibility = list.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     // The email loads again with the sources of its remote images in the policy.
@@ -105,19 +135,36 @@ sealed class MailView : UserControl
         if (mail is not null && view.CoreWebView2 is not null) await Measure();
     }
 
+    // Only the latest render goes on to load and measure; an earlier one that is overtaken stops.
     async Task Render()
     {
-        await (starting ??= Start());
+        var version = ++renders;
+        loaded?.TrySetResult();
+        try
+        {
+            await (starting ??= Start());
+        }
+        catch (Exception)
+        {
+            starting = null;
+            if (version == renders) ShowFailure();
+            return;
+        }
+        if (version != renders) return;
         var web = view.CoreWebView2;
         expected = policy.Open(++lastId, imagesAllowed ? ImageUrls.Find(mail!.Html) : []);
         page = MailPage.Build(mail!, ActualTheme == ElementTheme.Dark, zoom);
-        var done = new TaskCompletionSource();
-        void Completed(CoreWebView2 _, CoreWebView2NavigationCompletedEventArgs e) => done.TrySetResult();
-        web.NavigationCompleted += Completed;
+        var done = loaded = new TaskCompletionSource();
         web.Navigate(expected.AbsoluteUri);
         await done.Task;
-        web.NavigationCompleted -= Completed;
-        await Measure();
+        if (version == renders) await Measure();
+    }
+
+    void ShowFailure()
+    {
+        noticeText.Text = Strings.Get("MailViewFailed");
+        allow.Visibility = Visibility.Collapsed;
+        notice.Visibility = Visibility.Visible;
     }
 
     async Task Measure()
@@ -159,11 +206,16 @@ sealed class MailView : UserControl
         // The kinds overload is the one that also sees what frames inside the page ask for.
         web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
         web.WebResourceRequested += OnRequest;
+        web.NavigationCompleted += (_, e) =>
+        {
+            if (e.NavigationId == navigation) loaded?.TrySetResult();
+        };
         web.NavigationStarting += (_, e) =>
         {
             if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var target) && target == expected)
             {
                 expected = null;
+                navigation = e.NavigationId;
                 return;
             }
             e.Cancel = true;
@@ -186,18 +238,21 @@ sealed class MailView : UserControl
         if (mail is null || !Uri.TryCreate(address, UriKind.Absolute, out var uri)
             || policy.LinkIndex(uri) is not int n || n >= mail.Links.Count)
         {
-            refused.Add(address);
+            if (check) refused.Add(address);
             return;
         }
-        var decision = LinkPolicy.Decide(mail.Links[n]);
-        if (decision.Kind == LinkKind.Refused) refused.Add(mail.Links[n]);
+        var decision = LinkPolicy.Decide(mail.Links[n].Address);
+        if (decision.Kind == LinkKind.Refused)
+        {
+            if (check) refused.Add(mail.Links[n].Address);
+        }
         else LinkRequested?.Invoke(decision);
     }
 
     async void OnRequest(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs e)
     {
         var context = Enum.TryParse<RequestContext>(e.ResourceContext.ToString(), out var kind) ? kind : RequestContext.Other;
-        seen.Add((e.Request.Uri, context));
+        if (check) seen.Add((e.Request.Uri, context));
         if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) || !policy.Permits(uri, context))
         {
             e.Response = sender.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");
@@ -211,7 +266,7 @@ sealed class MailView : UserControl
             var stream = new InMemoryRandomAccessStream();
             await stream.WriteAsync(Encoding.UTF8.GetBytes(page).AsBuffer());
             stream.Seek(0);
-            e.Response = sender.Environment.CreateWebResourceResponse(stream, 200, "OK", policy.Headers("text/html; charset=utf-8", !OmitPolicyHeader));
+            e.Response = sender.Environment.CreateWebResourceResponse(stream, 200, "OK", policy.Headers("text/html; charset=utf-8", !(check && OmitPolicyHeader)));
         }
         finally
         {

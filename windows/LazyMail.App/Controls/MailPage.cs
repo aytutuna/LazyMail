@@ -2,10 +2,14 @@ using System.Globalization;
 
 namespace LazyMail;
 
-// An email as the plain inputs the view needs: the cleaned HTML, the real address of each link
-// (the HTML points at /l/<n> for the n-th), the number of remote images left out, and whether
-// the email sets its own colours.
-sealed record MailContent(string Html, IReadOnlyList<string> Links, int RemoteImages, bool OwnColours);
+// A link of an email: the real address, the text it is shown with, and whether that text names
+// a different site than the address does.
+sealed record MailLink(string Address, string Text, bool Mismatch = false);
+
+// An email as the plain inputs the view needs: the cleaned HTML, its links (the HTML points at
+// /l/<n> for the n-th), the number of remote images left out, and whether the email sets its own
+// colours.
+sealed record MailContent(string Html, IReadOnlyList<MailLink> Links, int RemoteImages, bool OwnColours);
 
 static class MailPage
 {

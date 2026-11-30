@@ -65,7 +65,7 @@ public partial class App : Application
     async Task NoPolicyHeader()
     {
         using var b = new Listener();
-        var view = new MailView { OmitPolicyHeader = true };
+        var view = new MailView(check: true) { OmitPolicyHeader = true };
         stage.Children.Add(view);
         await view.Show(new MailContent(Everything(b.Port), [], 0, false));
         await Task.Delay(3000);
@@ -105,7 +105,7 @@ public partial class App : Application
     async Task OneAllowedImage()
     {
         using var a = new Listener();
-        var view = new MailView();
+        var view = new MailView(check: true);
         stage.Children.Add(view);
         await view.Show(new MailContent(FromAllowedHost(a.Port), [], 1, false));
         await Task.Delay(3000);
@@ -126,7 +126,7 @@ public partial class App : Application
     async Task Links()
     {
         using var real = new Listener();
-        var view = new MailView();
+        var view = new MailView(check: true);
         links.Clear();
         view.LinkRequested += links.Add;
         stage.Children.Add(view);
@@ -135,7 +135,7 @@ public partial class App : Application
             $"http://127.0.0.1:{real.Port}/real", "https://example.org/blank", "mailto:team@example.org?subject=Hi",
             "ms-msdt:/id PCWDiagnostic", "file:///C:/Windows/System32/calc.exe", "javascript:alert(1)",
         };
-        await view.Show(new MailContent(LinkPage(), targets, 0, false));
+        await view.Show(new MailContent(LinkPage(), targets.Select(t => new MailLink(t, t)).ToList(), 0, false));
         await Task.Delay(1500);
         foreach (var id in new[] { "l0", "l1", "l2", "l3", "l4", "l5", "l9", "rawexe", "rawhttp", "rawmail" })
         {
@@ -201,7 +201,7 @@ public partial class App : Application
             document.body.appendChild(stray);
             """);
 
-        var editor = new MailWebView();
+        var editor = new MailWebView(check: true);
         var inTree = new TaskCompletionSource();
         editor.Loaded += (_, _) => inTree.TrySetResult();
         stage.Children.Add(editor);
