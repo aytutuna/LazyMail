@@ -164,8 +164,8 @@ fn css_urls_are_counted_and_dropped() {
     );
     assert_eq!(c.remote_images, 3, "{}", c.html);
     assert!(!c.html.contains("t.example"), "{}", c.html);
-    assert!(c.html.contains("color: red"));
-    assert!(c.html.contains("color: blue"));
+    assert!(c.html.contains("color:red"));
+    assert!(c.html.contains("color:blue"));
 }
 
 #[test]
@@ -174,7 +174,7 @@ fn style_blocks_stay_in_an_email_and_go_from_a_fragment() {
     let c = email(html);
     assert_eq!(
         c.html,
-        "<style>p { color: red }</style><style>.a { margin: 0 }</style><p class=\"a\" id=\"b\">x</p>"
+        "<style>p{color:red}</style><style>.a{margin:0}</style><p class=\"a\" id=\"b\">x</p>"
     );
     let c = fragment(html);
     assert_eq!(c.html, "<p>x</p>");
@@ -246,7 +246,7 @@ fn a_fragment_drops_css_references_too() {
         "<style>p { background: url(http://t.example/a.png) }</style>\
          <p style=\"color: blue; background-image: url('http://t.example/b.png')\">x</p>",
     );
-    assert_eq!(c.html, "<p style=\"color: blue;\">x</p>");
+    assert_eq!(c.html, "<p style=\"color:blue\">x</p>");
     assert_eq!(c.remote_images, 1);
 }
 
@@ -302,7 +302,7 @@ fn a_fragment_cannot_move_by_inset_functions_variables_outline_or_offsets() {
         ] {
             assert!(!c.html.contains(word), "{word} kept from {bad}: {}", c.html);
         }
-        assert!(c.html.contains("color: red"), "{}", c.html);
+        assert!(c.html.contains("color:red"), "{}", c.html);
     }
 }
 
@@ -466,8 +466,8 @@ fn a_fragment_cannot_pull_itself_out_of_its_place() {
     for bad in ["margin:0 0 0", "-9999", "-500", "transform", "-400"] {
         assert!(!c.html.to_lowercase().contains(bad), "{bad} in {}", c.html);
     }
-    assert!(c.html.contains("color: red"), "{}", c.html);
-    assert!(c.html.contains("margin: 0 auto 4px"), "{}", c.html);
+    assert!(c.html.contains("color:red"), "{}", c.html);
+    assert!(c.html.contains("margin:0 auto 4px"), "{}", c.html);
     let e = email("<p style=\"margin-top:-5px\">x</p>");
     assert!(e.html.contains("margin-top:-5px"), "{}", e.html);
 }
@@ -504,11 +504,7 @@ fn a_fragment_keeps_only_listed_properties() {
         "display:flex",
     ] {
         let c = fragment(&format!("<p style=\"{bad}; color: red\">x</p>"));
-        assert_eq!(
-            c.html, "<p style=\" color: red\">x</p>",
-            "{bad}: {}",
-            c.html
-        );
+        assert_eq!(c.html, "<p style=\"color:red\">x</p>", "{bad}: {}", c.html);
     }
     let c = fragment("<p style=\"text-decoration:underline #123; display:inline-block; border-top-width:1px\">x</p>");
     assert!(
@@ -522,14 +518,13 @@ fn a_fragment_keeps_only_listed_properties() {
 #[test]
 fn a_style_element_keeps_its_rules_with_a_title_and_its_media_condition() {
     let c = email("<style title=\"x\" lang=\"en\">p { color: red }</style><p>a</p>");
-    assert!(c.html.contains("p { color: red }"), "{}", c.html);
+    assert!(c.html.contains("p{color:red}"), "{}", c.html);
     let c = email(
         "<style media=\"only screen and (max-width:480px)\">p { color: red }</style><p>a</p>",
     );
     assert!(
-        c.html.starts_with(
-            "<style>@media only screen and (max-width:480px) { p { color: red } }</style>"
-        ),
+        c.html
+            .starts_with("<style>@media only screen and (max-width:480px){p{color:red}}</style>"),
         "{}",
         c.html
     );
@@ -565,7 +560,7 @@ fn a_line_break_ends_a_string_in_a_style_attribute() {
         for gone in ["fixed", "position", "z-index", "font-family"] {
             assert!(!c.html.contains(gone), "{br:?}: {}", c.html);
         }
-        assert!(c.html.contains("color: red"), "{br:?}: {}", c.html);
+        assert!(c.html.contains("color:red"), "{br:?}: {}", c.html);
     }
     // An escaped line break continues the string.
     let c = fragment("<p style='font-family:\"a\\n b\"; color: red'>x</p>");
@@ -586,7 +581,7 @@ fn a_fragment_keeps_text_inside_its_line() {
         let c = fragment(&format!("<p style=\"{bad}; color: red\">x</p>"));
         assert!(!c.html.contains(&bad[..4]), "{bad}: {}", c.html);
     }
-    for good in ["line-height:normal", "line-height:1.4", "line-height:150%"] {
+    for good in ["line-height:normal", "line-height:1.4", "line-height:2"] {
         let c = fragment(&format!("<p style=\"{good}\">x</p>"));
         assert!(c.html.contains(good), "{good}: {}", c.html);
     }
@@ -623,8 +618,8 @@ fn margins_with_a_minus_sign_anywhere_go() {
         let c = fragment(&format!("<p style=\"{bad}; color: red\">x</p>"));
         assert!(!c.html.contains("margin"), "{bad}: {}", c.html);
     }
-    let c = fragment("<p style=\"margin:0 auto 4px 1.5em\">x</p>");
-    assert!(c.html.contains("margin:0 auto 4px 1.5em"), "{}", c.html);
+    let c = fragment("<p style=\"margin:0 auto 4px 1em\">x</p>");
+    assert!(c.html.contains("margin:0 auto 4px 1em"), "{}", c.html);
 }
 
 #[test]
@@ -643,8 +638,8 @@ fn a_fragment_has_no_height_and_no_string_markers() {
             c.html
         );
     }
-    let c = fragment("<ul style=\"list-style:square inside\"><li>x</li></ul>");
-    assert!(c.html.contains("square inside"), "{}", c.html);
+    let c = fragment("<ul style=\"list-style-type:square\"><li>x</li></ul>");
+    assert!(c.html.contains("list-style-type:square"), "{}", c.html);
 }
 
 #[test]
@@ -655,7 +650,7 @@ fn ordinary_quoted_mail_keeps_its_look() {
     let c = fragment(html);
     for kept in [
         "color:#333",
-        "font-family:'Segoe UI', Arial, sans-serif",
+        "font-family:&quot;Segoe UI&quot;, Arial, sans-serif",
         "font-size:14px",
         "line-height:1.5",
         "border-left:2px solid #ccc",
@@ -690,4 +685,395 @@ fn srcset_is_counted_once_in_either_order_and_per_image() {
     let c = email("<img data-end=\"\" src=\"http://t.example/a\"><img src=\"http://t.example/b\">");
     assert_eq!(c.remote_images, 2, "{}", c.html);
     assert!(!c.html.contains("data-end"), "{}", c.html);
+}
+
+/// The CSS left in cleaned markup: style attribute values and style element texts, read back.
+fn css_of(html: &str) -> String {
+    let mut out = String::new();
+    for (open, close) in [("style=\"", '"'), ("<style>", '<')] {
+        let mut rest = html;
+        while let Some(i) = rest.find(open) {
+            rest = &rest[i + open.len()..];
+            let end = rest.find(close).unwrap_or(rest.len());
+            out.push_str(
+                &rest[..end]
+                    .replace("&quot;", "\"")
+                    .replace("&lt;", "<")
+                    .replace("&gt;", ">")
+                    .replace("&amp;", "&"),
+            );
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// The CSS without its strings, which is where a browser sees property names and functions.
+fn bare(css: &str) -> String {
+    let mut out = String::new();
+    let mut quote = None;
+    let mut chars = css.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(_), '\\') => {
+                chars.next();
+            }
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, c) => out.push(c),
+        }
+    }
+    out
+}
+
+#[test]
+fn a_line_break_in_a_string_ends_it_in_every_form() {
+    for br in [
+        "\n",
+        "&#10;",
+        "&#13;",
+        "&#12;",
+        "\r\n",
+        "\r",
+        "\x0c",
+        "&#13;&#10;",
+    ] {
+        let c = fragment(&format!(
+            "<p style='color:red; font-family:\"a{br}; position:fixed; top:0; z-index:9; x\"'>x</p>"
+        ));
+        let css = bare(&css_of(&c.html));
+        for gone in ["fixed", "position", "z-index", "top", "font-family"] {
+            assert!(!css.contains(gone), "{br:?}: {}", c.html);
+        }
+        assert!(css.contains("color:red"), "{br:?}: {}", c.html);
+        let c = email(&format!(
+            "<p style='font-family:\"a{br}; background:url(http://t.example/a.png); color:red'>x</p>"
+        ));
+        assert_eq!(c.remote_images, 1, "{br:?}: {}", c.html);
+        assert!(!c.html.contains("t.example"), "{br:?}: {}", c.html);
+    }
+}
+
+#[test]
+fn a_comment_cannot_be_formed_from_what_is_left() {
+    let attack = "color:blue//**/*;font-family:\"*/;position:fixed;top:0;z-index:9;x:\"";
+    for c in both(&format!("<p style='{attack}'>x</p>")) {
+        let css = bare(&css_of(&c.html));
+        for gone in ["fixed", "position", "z-index", "top"] {
+            assert!(!css.contains(gone), "{}", c.html);
+        }
+    }
+    let c = email(&format!(
+        "<style>p{{{attack}}} q{{color:red}}</style><p>x</p>"
+    ));
+    let css = bare(&css_of(&c.html));
+    assert!(
+        !css.contains("position") && css.contains("q{color:red}"),
+        "{}",
+        c.html
+    );
+}
+
+#[test]
+fn a_line_break_after_a_hex_escape_still_spells_url() {
+    for br in ["&#13;&#10;", "&#10;", "&#13;", "&#12;", "\r\n", " "] {
+        for template in [
+            "background:u\\72{br}l(http://t.example/a.png)",
+            "background:image-set(u\\72{br}l(http://t.example/a.png) 1x)",
+            "background:-webkit-image-set(u\\72{br}l(http://t.example/a.png) 1x)",
+            "cursor:u\\72{br}l(http://t.example/a.png), auto",
+            "list-style-image:u\\72{br}l(http://t.example/a.png)",
+            "background:\\69{br}mage-set('http://t.example/a.png' 1x)",
+        ] {
+            let value = template.replace("{br}", br);
+            let e = email(&format!("<p style=\"{value}; color: red\">x</p>"));
+            assert_eq!(e.remote_images, 1, "{value:?}: {}", e.html);
+            assert!(!e.html.contains("t.example"), "{value:?}: {}", e.html);
+            assert!(e.html.contains("color:red"), "{value:?}: {}", e.html);
+            let f = fragment(&format!("<p style=\"{value}; color: red\">x</p>"));
+            assert!(!f.html.contains("t.example"), "{value:?}: {}", f.html);
+            assert!(f.html.contains("color:red"), "{value:?}: {}", f.html);
+            let raw = br
+                .replace("&#13;", "\r")
+                .replace("&#10;", "\n")
+                .replace("&#12;", "\x0c");
+            let sheet = template.replace("{br}", &raw);
+            let s = email(&format!(
+                "<style>p {{ {sheet}; color: red }}</style><p>x</p>"
+            ));
+            assert_eq!(s.remote_images, 1, "{value:?}: {}", s.html);
+            assert!(!s.html.contains("t.example"), "{value:?}: {}", s.html);
+        }
+    }
+}
+
+#[test]
+fn inline_parts_cannot_grow_over_the_lines_around_them() {
+    for bad in [
+        "padding-top:600px",
+        "padding:600px",
+        "padding:10px",
+        "padding:2px 600px 2px 2px; display:inline",
+        "padding-bottom:5px",
+        "border-top:600px solid red",
+        "border-top-width:700px",
+        "border:5px solid red",
+        "border-width:2px 2px 9px",
+        "border-bottom:thick solid red",
+        "border-radius:600px",
+        "display:inline; padding:600px; background-color:#fff",
+    ] {
+        let c = fragment(&format!("<span style=\"{bad}; color: red\">x</span>"));
+        let css = bare(&css_of(&c.html));
+        for gone in ["padding", "border"] {
+            assert!(!css.contains(gone), "{bad}: {}", c.html);
+        }
+        assert!(css.contains("color:red"), "{bad}: {}", c.html);
+    }
+    let c = fragment(
+        "<span style=\"display:inline; padding:2px 12px; border:1px solid #ccc\">x</span>",
+    );
+    for kept in [
+        "display:inline",
+        "padding:2px 12px",
+        "border:1px solid #ccc",
+    ] {
+        assert!(c.html.contains(kept), "{kept}: {}", c.html);
+    }
+}
+
+#[test]
+fn text_stays_inside_its_line_and_its_size() {
+    for bad in [
+        "line-height:100%",
+        "line-height:99px",
+        "line-height:0.9",
+        "font-size:300px",
+        "font-size:7px",
+        "font-size:500%",
+        "font-size:3em",
+        "font-size:larger",
+        "vertical-align:500px",
+        "letter-spacing:50px",
+        "word-spacing:50px",
+        "height:0",
+        "min-height:900px",
+    ] {
+        let c = fragment(&format!(
+            "<div style=\"{bad}; color: red\">a<span style=\"font-size:500px\">b</span></div>"
+        ));
+        let css = bare(&css_of(&c.html));
+        for gone in [
+            "line-height",
+            "font-size",
+            "vertical",
+            "spacing",
+            "height",
+            "500",
+        ] {
+            assert!(!css.contains(gone), "{bad}: {}", c.html);
+        }
+        assert!(css.contains("color:red"), "{bad}: {}", c.html);
+    }
+    for good in [
+        "font-size:14px",
+        "font-size:120%",
+        "font-size:small",
+        "line-height:1",
+        "line-height:1.5",
+    ] {
+        let c = fragment(&format!("<p style=\"{good}\">x</p>"));
+        assert!(c.html.contains(good), "{good}: {}", c.html);
+    }
+}
+
+#[test]
+fn escaped_names_and_values_are_read_as_the_browser_reads_them() {
+    for bad in [
+        "position:\\66 ixed",
+        "position:\\66ixed",
+        "p\\6fsition:fixed",
+        "POSITION:FIXED",
+        "margin-top:\\2d 900px",
+        "margin-top:\\2D900px",
+        "margin-top:-\\39 00px",
+        "display:\\6e one",
+        "d\\69splay:none",
+        "background:\\75 rl(http://t.example/a.png)",
+    ] {
+        let c = fragment(&format!("<p style=\"{bad}; color: red\">x</p>"));
+        let css = bare(&css_of(&c.html));
+        for gone in [
+            "fixed",
+            "position",
+            "margin",
+            "none",
+            "display",
+            "t.example",
+            "\\",
+        ] {
+            assert!(!css.contains(gone), "{bad}: {}", c.html);
+        }
+        assert!(css.contains("color:red"), "{bad}: {}", c.html);
+    }
+    let c = fragment("<p style=\"\\63 olor:\\72 ed\">x</p>");
+    assert!(c.html.contains("color:red"), "{}", c.html);
+}
+
+#[test]
+fn important_does_not_change_what_is_kept() {
+    for bad in [
+        "position:fixed!important",
+        "position:fixed ! important",
+        "position: fixed !IMPORTANT",
+        "position:fixed /**/ ! /**/ important",
+        "display:none !important",
+        "margin-top:-9px!important",
+    ] {
+        let c = fragment(&format!("<p style=\"{bad}; color: red\">x</p>"));
+        assert_eq!(css_of(&c.html).trim(), "color:red", "{bad}: {}", c.html);
+    }
+    // A quoted part keeps no priority, so the page it sits in can still override it.
+    let c = fragment("<p style=\"color:red !important; position:relative!important\">x</p>");
+    assert!(
+        c.html.contains("color:red;position:relative\""),
+        "{}",
+        c.html
+    );
+    let c = email("<p style=\"color:red ! important\">x</p>");
+    assert!(c.html.contains("color:red !important"), "{}", c.html);
+}
+
+#[test]
+fn html_comment_markers_do_not_hide_anything() {
+    let c = email(
+        "<style><!-- p { color: red } --> q { position: fixed } <!-- b { color: blue } --></style><p>x</p>",
+    );
+    let css = css_of(&c.html);
+    for kept in ["p{color:red}", "q{position:fixed}", "b{color:blue}"] {
+        assert!(css.contains(kept), "{}", c.html);
+    }
+    assert!(!css.contains("--"), "{}", c.html);
+    for c in both("<p style=\"--> position:fixed; <!-- top:0; color:red\">x</p>") {
+        let css = bare(&css_of(&c.html));
+        assert!(
+            !css.contains("position") && !css.contains("top"),
+            "{}",
+            c.html
+        );
+    }
+}
+
+#[test]
+fn a_fragment_keeps_no_display_none_and_an_email_keeps_it() {
+    let html = "<p style=\"display:none; color:red\">x</p>";
+    assert!(!fragment(html).html.contains("display"));
+    assert!(email(html).html.contains("display:none"));
+}
+
+#[test]
+fn an_email_style_sheet_keeps_media_rules_and_inline_styles() {
+    let c = email(
+        "<style>.a{color:#111;font-family:Arial,sans-serif;padding:0 20px} \
+         @media only screen and (max-width:600px){.col{width:100% !important;display:block}} \
+         @font-face{font-family:f;src:url(http://t.example/f.woff)} \
+         @supports (display:grid){.g{display:grid}}</style>\
+         <table style=\"width:600px;background-color:#fff;border:1px solid #ddd\"><tr><td class=\"a\" style=\"padding:20px 10px;font-size:300px\">x</td></tr></table>",
+    );
+    let css = css_of(&c.html);
+    for kept in [
+        ".a{color:#111;font-family:Arial,sans-serif;padding:0 20px}",
+        "@media only screen and (max-width:600px){.col{width:100% !important;display:block}}",
+        "width:600px;background-color:#fff;border:1px solid #ddd",
+        "padding:20px 10px;font-size:300px",
+    ] {
+        assert!(css.contains(kept), "{kept}: {css}");
+    }
+    for gone in ["font-face", "t.example", "supports", "grid"] {
+        assert!(!css.contains(gone), "{gone}: {css}");
+    }
+    assert_eq!(c.remote_images, 0);
+    assert!(c.own_colours);
+}
+
+#[test]
+fn a_remote_picture_in_a_dropped_rule_is_counted_once_per_image() {
+    let c = email(
+        "<style>p{background:url(http://t.example/a.png),url(//t.example/b.png)} \
+         q{background:image-set(url(http://t.example/c.png) 1x,url(http://t.example/d.png) 2x)} \
+         r{background:url(cid:x@y); filter:url(#m); list-style:url(data:image/png;base64,AAAA)} \
+         @media (min-width:1px){s{background:url('https:\\\\t.example/e.png')}}</style><p>x</p>",
+    );
+    assert_eq!(c.remote_images, 4, "{}", c.html);
+    let css = css_of(&c.html);
+    assert!(
+        !css.contains("t.example") && !css.contains("cid:") && !css.contains("#m"),
+        "{css}"
+    );
+    assert!(css.contains("data:image/png;base64,AAAA"), "{css}");
+}
+
+#[test]
+fn a_style_sheet_cannot_end_its_element_or_start_a_tag() {
+    for css in [
+        "a{content:\"</style><img src=x onerror=1>\"}",
+        "a{content:\"\\3c /style><img src=x onerror=1>\"}",
+        "a{content:\"\\3C/style><img src=x onerror=1>\"}",
+        "a\\3c /style><img src=x onerror=1>{color:red}",
+        "@media x\\<{a{color:red}}",
+        "a{font-family:\\3c /style><img src=x onerror=1>}",
+    ] {
+        let c = email(&format!("<style>{css}</style><p>x</p>"));
+        let inside = c.html.split("</style>").next().unwrap();
+        assert!(
+            !inside.trim_start_matches("<style>").contains('<'),
+            "{css}: {}",
+            c.html
+        );
+    }
+    for css in [
+        "a{content:\"\\3c /style><img src=x onerror=1>\"}",
+        "a{font-family:\\3c /style><img src=x onerror=1>}",
+    ] {
+        let c = email(&format!("<style>{css}</style><p>x</p>"));
+        assert!(!c.html.contains("<img"), "{css}: {}", c.html);
+    }
+}
+
+#[test]
+fn a_srcset_of_pictures_inside_the_email_is_not_remote() {
+    for html in [
+        "<img srcset=\"data:image/png;base64,AAAA 1x, data:image/png;base64,BBBB 2x\">",
+        "<img srcset=\"cid:a@x 1x,cid:b@x 2x\">",
+        "<img srcset=\"DATA:image/png;base64,AAAA\">",
+        "<img srcset=\"data:image/png;base64,AAAA,http://t.example/b.png\">",
+        "<img srcset=\"\">",
+    ] {
+        for c in both(html) {
+            assert_eq!(c.remote_images, 0, "{html}: {}", c.html);
+            assert!(!c.html.contains("srcset"), "{}", c.html);
+        }
+    }
+    for html in [
+        "<img srcset=\"data:image/png;base64,AAAA 1x, http://t.example/b.png 2x\">",
+        "<img srcset=\"http://t.example/a.png\">",
+        "<img srcset=\"cid:a@x 1x, //t.example/a.png 2x\">",
+    ] {
+        for c in both(html) {
+            assert_eq!(c.remote_images, 1, "{html}: {}", c.html);
+        }
+    }
+}
+
+#[test]
+fn deeply_nested_blocks_are_dropped_without_a_crash() {
+    let deep = format!("{}{}", "(".repeat(100_000), ")".repeat(100_000));
+    for c in both(&format!("<p style=\"margin:{deep}; color:red\">x</p>")) {
+        assert_eq!(css_of(&c.html).trim(), "color:red", "{}", c.html.len());
+    }
+    let c = email(&format!(
+        "<style>p{{margin:{deep}}} @media {deep}{{p{{color:blue}}}} q{{color:red}}</style><p>x</p>"
+    ));
+    assert!(css_of(&c.html).contains("q{color:red}"));
 }

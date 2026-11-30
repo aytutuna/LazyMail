@@ -119,7 +119,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
             kept
         }
         ("img", "srcset") => {
-            has_srcset.store(true, Ordering::Relaxed);
+            has_srcset.store(srcset_remote(value), Ordering::Relaxed);
             None
         }
         // Set on every img, so the filter sees it after the element's own attributes.
@@ -145,25 +145,25 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
             Some(Cow::Borrowed(value))
         }
         (_, "style") => {
-            let (style, n) = css::declarations(value, mode == Mode::Fragment);
-            counter.fetch_add(n, Ordering::Relaxed);
-            if css::sets_colour(&style) {
+            let style = css::declarations(value, mode);
+            counter.fetch_add(style.remote, Ordering::Relaxed);
+            if style.colour {
                 own.store(true, Ordering::Relaxed);
             }
-            (!style.trim().is_empty()).then_some(Cow::Owned(style))
+            (!style.text.is_empty()).then_some(Cow::Owned(style.text))
         }
         _ => Some(Cow::Borrowed(value)),
     });
     let mut html_out = String::new();
     if mode == Mode::Email && html.to_ascii_lowercase().contains("<style") {
         for sheet in style_blocks(html) {
-            let (sheet, n) = css::sheet(&sheet);
-            remote.fetch_add(n, Ordering::Relaxed);
-            if css::sets_colour(&sheet) {
+            let sheet = css::sheet(&sheet);
+            remote.fetch_add(sheet.remote, Ordering::Relaxed);
+            if sheet.colour {
                 colours.store(true, Ordering::Relaxed);
             }
             html_out.push_str("<style>");
-            html_out.push_str(&sheet);
+            html_out.push_str(&sheet.text);
             html_out.push_str("</style>");
         }
     }
@@ -272,6 +272,32 @@ fn image<'a>(src: &'a str, cids: &Cids, remote: &AtomicU32) -> Option<Cow<'a, st
         remote.fetch_add(1, Ordering::Relaxed);
     }
     None
+}
+
+/// Whether a srcset names an image that is not inside the email. Candidates are read as a browser
+/// does: an address runs to the next space, and one that ends in a comma has no descriptors, so
+/// the commas inside a data: address do not split it.
+fn srcset_remote(srcset: &str) -> bool {
+    let mut rest = srcset;
+    loop {
+        rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == ',');
+        if rest.is_empty() {
+            return false;
+        }
+        let end = rest
+            .find(|c: char| c.is_ascii_whitespace())
+            .unwrap_or(rest.len());
+        let (url, after) = rest.split_at(end);
+        rest = after;
+        let address = url.trim_end_matches(',');
+        if address.len() == url.len() {
+            rest = rest.find(',').map_or("", |i| &rest[i + 1..]);
+        }
+        let lower = address.to_ascii_lowercase();
+        if !(lower.starts_with("data:") || lower.starts_with("cid:")) {
+            return true;
+        }
+    }
 }
 
 /// An address on the network, as opposed to one inside the email or the document. Browsers read
