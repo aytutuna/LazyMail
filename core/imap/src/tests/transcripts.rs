@@ -379,6 +379,42 @@ async fn gmail_rows_are_keyed_by_msgid_with_their_labels() {
 }
 
 #[tokio::test]
+async fn gmail_mail_is_listed_in_the_inbox_and_under_its_label_after_a_sync() {
+    let replay = serve(&all_mail_script(""));
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let (_dir, store) = store();
+    sync_named(&mut conn, &store, "[Gmail]/All Mail", &Policy::default()).await;
+    let store = store.lock().unwrap();
+
+    // The scope the core lists the Inbox through finds what the sync stored.
+    let inbox = store.inbox_scope(true).unwrap();
+    assert_eq!(store.scope_counts(&inbox).unwrap().total, 1);
+    assert_eq!(store.scope_page(&inbox, 0, 50).unwrap().len(), 1);
+    let threads = store.scope_threads(&inbox, 0, 50).unwrap();
+    assert_eq!((threads.len(), threads[0].messages), (1, 1));
+
+    let mut labels: Vec<_> = store
+        .label_counts()
+        .unwrap()
+        .into_iter()
+        .map(|l| (l.label, l.counts.total))
+        .collect();
+    labels.sort();
+    assert_eq!(
+        labels,
+        [
+            ("Receipts".to_string(), 1),
+            ("\\Inbox".to_string(), 1),
+            ("ässig".to_string(), 1)
+        ]
+    );
+    let receipts = lazymail_store::Scope::Label("Receipts".into());
+    assert_eq!(store.scope_page(&receipts, 0, 50).unwrap().len(), 1);
+    drop(store);
+    drop(conn);
+    replay.finish().unwrap();
+}
+#[tokio::test]
 async fn gmail_leaves_the_settings_label_out_of_the_store() {
     // The header of the message is one of ours, so its literal grows by the longer Message-ID.
     let n = literal(HEADER).0;
