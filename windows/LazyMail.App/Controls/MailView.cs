@@ -20,6 +20,7 @@ sealed class MailView : UserControl
     static readonly TimeSpan MeasureTimeout = TimeSpan.FromSeconds(10);
 
     static int lastId;
+    static int lastView;
 
     readonly WebView2 view = new();
     readonly RequestPolicy policy = RequestPolicy.ForMail();
@@ -29,6 +30,8 @@ sealed class MailView : UserControl
     readonly StackPanel linkRows = new() { Spacing = 6 };
     readonly Button allow = new() { Content = Strings.Get("MailAllowImages") };
     readonly bool check;
+    readonly string profile = "mail-" + ++lastView;
+    Task wiping = Task.CompletedTask;
     readonly List<(string Uri, RequestContext Context)> seen = [];
     readonly List<string> refused = [];
     MailContent? mail;
@@ -189,7 +192,16 @@ sealed class MailView : UserControl
         try
         {
             var web = view.CoreWebView2;
-            web.CookieManager.DeleteAllCookies();
+            // Each email starts with nothing the one before it left in the profile: cookies, and cached
+            // answers (an ETag a tracker set comes back as If-None-Match). The profile is this view's
+            // own, so the views of a thread, which load at the same time, never wipe one another
+            // mid-load; only the renders of this view do, one after the other.
+            await (wiping = Wipe(wiping, web));
+            if (version != renders)
+            {
+                await rendering;
+                return;
+            }
             var document = ++lastId;
             expected = policy.Open(document, imagesAllowed ? ImageUrls.Find(mail!.Html) : []);
             page = MailPage.Build(mail!, ActualTheme == ElementTheme.Dark, zoom, document);
@@ -218,6 +230,19 @@ sealed class MailView : UserControl
         {
             if (version == renders) Fail();
         }
+    }
+
+    static async Task Wipe(Task before, CoreWebView2 web)
+    {
+        try
+        {
+            await before;
+        }
+        catch (Exception)
+        {
+            // Its own render reported it.
+        }
+        await web.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.Cookies | CoreWebView2BrowsingDataKinds.DiskCache);
     }
 
     // The notice above the email: the failure, or how many images were left out.
@@ -276,10 +301,10 @@ sealed class MailView : UserControl
             Loaded += (_, _) => loaded.TrySetResult();
             await loaded.Task;
         }
-        // Its own in-memory profile, so no cookies or storage are shared with the app's view.
+        // A profile of its own in memory, so nothing is shared with the app's view or another email view.
         var environment = await WebEnvironment.Get();
         var options = environment.CreateCoreWebView2ControllerOptions();
-        options.ProfileName = "mail";
+        options.ProfileName = profile;
         options.IsInPrivateModeEnabled = true;
         await view.EnsureCoreWebView2Async(environment, options);
 

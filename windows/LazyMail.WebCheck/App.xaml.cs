@@ -107,7 +107,7 @@ public partial class App : Application
         Expect(!web.Settings.AreDevToolsEnabled && !web.Settings.AreDefaultContextMenusEnabled && !web.Settings.AreBrowserAcceleratorKeysEnabled && !web.Settings.IsStatusBarEnabled,
             "developer tools, context menus, accelerator keys and the status bar are off");
         Expect(!web.Settings.IsReputationCheckingRequired, "SmartScreen is off in the mail view");
-        Expect(web.Profile.ProfileName == "mail" && web.Profile.IsInPrivateModeEnabled, "the mail view has its own in-memory profile");
+        Expect(web.Profile.ProfileName.StartsWith("mail-") && web.Profile.IsInPrivateModeEnabled, "the mail view has its own in-memory profile");
         stage.Children.Remove(view);
     }
 
@@ -286,26 +286,44 @@ public partial class App : Application
         stage.Children.Remove(view);
     }
 
-    // The mail views share one profile; a cookie from one email's allowed image is gone before the next.
+    // The mail views have a profile each, wiped before every email: the cookies and the cached answers
+    // (an ETag a tracker set comes back as If-None-Match) of one email never reach the next.
     async Task CookiesStayWithTheEmail()
     {
         using var a = new Listener();
         var content = new MailContent(FromAllowedHost(a.Port), [], 1, false);
+        var url = $"http://127.0.0.1:{a.Port}/";
         var one = new MailView(check: true);
         stage.Children.Add(one);
         await one.Show(content);
         one.AllowImages();
-        await Task.Delay(3000);
-        var held = await one.Core!.CookieManager.GetCookiesAsync($"http://127.0.0.1:{a.Port}/");
-        report.Add($"info: cookies held after the first email's image: {held.Count}");
+        Expect(await WaitFor(() => a.Hits("/allowed.png") == 1), "the first email's allowed image arrived");
+        var jar = one.Core!.CookieManager;
+        jar.AddOrUpdateCookie(jar.CreateCookie("t", "1", "127.0.0.1", "/"));
+        Expect((await jar.GetCookiesAsync(url)).Count == 1, "the first email's view holds a cookie");
 
         var two = new MailView(check: true);
         stage.Children.Add(two);
         await two.Show(content);
+        Expect((await two.Core!.CookieManager.GetCookiesAsync(url)).Count == 0, "a second view starts with no cookie");
         two.AllowImages();
-        await Task.Delay(3000);
-        Expect(a.Hits("/allowed.png") >= 2, $"the second email's allowed image arrived (got {a.Hits("/allowed.png")})");
-        Expect(a.CookieSent == 0, $"no cookie from the first email's image was sent on the second ({a.CookieSent})");
+        Expect(await WaitFor(() => a.Hits("/allowed.png") == 2), "the second view's allowed image arrived");
+
+        // The same view for the next email, as a message list does.
+        jar.AddOrUpdateCookie(jar.CreateCookie("t", "1", "127.0.0.1", "/"));
+        Expect((await jar.GetCookiesAsync(url)).Count == 1, "the first view holds a cookie again");
+        await one.Show(content);
+        Expect((await jar.GetCookiesAsync(url)).Count == 0, "the cookie is gone once the next email is shown in the same view");
+        one.AllowImages();
+        Expect(await WaitFor(() => a.Hits("/allowed.png") == 3), "the next email's allowed image arrived");
+
+        var images = a.Requests.Where(r => r.Path == "/allowed.png").ToList();
+        foreach (var n in new[] { 1, 2 })
+        {
+            var who = n == 1 ? "in another view" : "in the same view";
+            Expect(images.ElementAtOrDefault(n) is { Cookie: false }, $"no cookie came with the next email's image {who}");
+            Expect(images.ElementAtOrDefault(n) is { Conditional: false }, $"no If-None-Match came with the next email's image {who}");
+        }
         stage.Children.Remove(one);
         stage.Children.Remove(two);
     }
@@ -478,13 +496,14 @@ public partial class App : Application
 
         readonly TcpListener listener = new(IPAddress.Loopback, 0);
         readonly Dictionary<string, int> hits = [];
-        int cookieSent;
+        readonly List<(string Path, bool Conditional, bool Cookie)> requests = [];
 
-        public int CookieSent
+        // Every request in order, with whether it carried a cookie or asked for a cached answer.
+        public List<(string Path, bool Conditional, bool Cookie)> Requests
         {
             get
             {
-                lock (hits) return cookieSent;
+                lock (hits) return requests.ToList();
             }
         }
 
@@ -549,9 +568,10 @@ public partial class App : Application
                     lock (hits)
                     {
                         hits[line[1]] = hits.GetValueOrDefault(line[1]) + 1;
-                        if (request.Contains("\r\nCookie:", StringComparison.OrdinalIgnoreCase)) cookieSent++;
+                        requests.Add((line[1], request.Contains("\r\nIf-None-Match:", StringComparison.OrdinalIgnoreCase),
+                            request.Contains("\r\nCookie:", StringComparison.OrdinalIgnoreCase)));
                     }
-                    var head = $"HTTP/1.1 200 OK\r\nSet-Cookie: t=1; SameSite=None; Secure\r\nContent-Type: image/png\r\nContent-Length: {Pixel.Length}\r\nConnection: close\r\n\r\n";
+                    var head = $"HTTP/1.1 200 OK\r\nSet-Cookie: t=1; SameSite=None; Secure\r\nETag: \"v1\"\r\nCache-Control: no-cache\r\nContent-Type: image/png\r\nContent-Length: {Pixel.Length}\r\nConnection: close\r\n\r\n";
                     await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
                     await stream.WriteAsync(Pixel);
                 }
