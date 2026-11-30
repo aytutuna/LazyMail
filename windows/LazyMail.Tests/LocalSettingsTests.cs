@@ -73,4 +73,42 @@ public class LocalSettingsTests : IDisposable
         Assert.Equal(2, again.Get(LocalKeys.WindowY, 0));
         Assert.False(File.Exists(SettingsFile + ".tmp"));
     }
+
+    [Fact]
+    public void ALockedFileIsNotOverwrittenByALaterSet()
+    {
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(SettingsFile, "{\"window.x\":5,\"tray\":true}");
+        LocalSettings settings;
+        using (new FileStream(SettingsFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            settings = new LocalSettings(SettingsFile);
+            settings.Set(LocalKeys.WindowY, 9);
+        }
+        Assert.Contains("window.x", File.ReadAllText(SettingsFile));
+        Assert.Equal(7, new LocalSettings(SettingsFile).Get(LocalKeys.WindowY, 7));
+
+        settings.Set(LocalKeys.WindowWidth, 800);
+        var again = new LocalSettings(SettingsFile);
+        Assert.Equal(5, again.Get(LocalKeys.WindowX, 0));
+        Assert.True(again.Get(LocalKeys.Tray, false));
+        Assert.Equal(9, again.Get(LocalKeys.WindowY, 0));
+        Assert.Equal(800, again.Get(LocalKeys.WindowWidth, 0));
+    }
+
+    [Fact]
+    public void AFileThatCannotBeWrittenEndsQuietly()
+    {
+        var settings = new LocalSettings(SettingsFile);
+        settings.Set(LocalKeys.WindowX, 1);
+        using (new FileStream(SettingsFile, FileMode.Open, FileAccess.Read, FileShare.None))
+            settings.Set(LocalKeys.WindowY, 2);
+        Assert.Equal(2, settings.Get(LocalKeys.WindowY, 0));
+
+        settings.Set(LocalKeys.WindowWidth, 3);
+        var again = new LocalSettings(SettingsFile);
+        Assert.Equal(1, again.Get(LocalKeys.WindowX, 0));
+        Assert.Equal(2, again.Get(LocalKeys.WindowY, 0));
+        Assert.Equal(3, again.Get(LocalKeys.WindowWidth, 0));
+    }
 }

@@ -22,6 +22,7 @@ sealed class LocalSettings
     readonly string path;
     readonly object gate = new();
     Dictionary<string, JsonElement> values = [];
+    bool unread;
 
     public LocalSettings(string path)
     {
@@ -50,12 +51,28 @@ sealed class LocalSettings
         lock (gate)
         {
             values[key] = JsonSerializer.SerializeToElement(value);
-            Save();
+            if (unread) Reread();
+            if (!unread) Save();
         }
+    }
+
+    // The file was locked when it was first read; what is on disk comes first, then what was set since.
+    void Reread()
+    {
+        var set = values;
+        values = [];
+        Load();
+        if (unread)
+        {
+            values = set;
+            return;
+        }
+        foreach (var (key, element) in set) values[key] = element;
     }
 
     void Load()
     {
+        unread = false;
         if (!File.Exists(path)) return;
         try
         {
@@ -74,15 +91,23 @@ sealed class LocalSettings
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            // A locked file: run with the defaults and leave it alone.
+            // A locked file: run with the defaults and write nothing until it can be read.
+            unread = true;
         }
     }
 
     void Save()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var temp = path + ".tmp";
-        File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(values));
-        File.Move(temp, path, true);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(values));
+            File.Move(temp, path, true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // The value stays in memory and goes out with the next save.
+        }
     }
 }
