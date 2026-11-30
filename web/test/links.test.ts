@@ -78,3 +78,12 @@ test("a host with a port is not taken for a scheme", () => {
   assert.equal(linkTarget("localhost:3000/a"), "https://localhost:3000/a");
   assert.equal(linkTarget("example.com:8080"), "https://example.com:8080/");
 });
+
+test("file names as link text are not site names", () => {
+  for (const name of ["invoice.pdf", "Q3-report.xlsx", "Download.zip", "node.js"]) {
+    assert.equal(normaliseLink("https://drive.example.com/f/1", name)?.mismatch, false, name);
+  }
+  assert.equal(normaliseLink("https://drive.example.com/f/1", "paypal.com")?.mismatch, true);
+  assert.equal(normaliseLink("https://drive.example.com/f/1", "www.paypal.example")?.mismatch, true);
+  assert.equal(normaliseLink("https://drive.example.com/f/1", "paypal.example/login")?.mismatch, true);
+});

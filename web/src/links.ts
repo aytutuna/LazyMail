@@ -8,11 +8,15 @@ export type ShownLink = {
 
 const DEFAULT_SCHEME = "https";
 const SHOWN_ADDRESS = /^[^\s@]+@[^\s@]+$/;
+// Bare names that end in one of these are read as addresses; "report.pdf" or "node.js" are not.
+const TLDS = new Set(["com", "net", "org", "edu", "gov", "io", "co", "app", "dev", "ai", "ca", "uk", "us", "de", "fr", "es", "it", "nl", "eu", "info", "biz", "me", "ly", "tr"]);
 
 // The host a link text names, as the browser would read it, or null when the
 // text is not an address.
 function shownHost(text: string): string | null {
   if (/\s/.test(text)) return null;
+  const explicit = /^(https?:\/\/|www\.)/i.test(text) || /[a-z0-9]\//i.test(text);
+  if (!explicit && !TLDS.has(text.slice(text.lastIndexOf(".") + 1).toLowerCase())) return null;
   try {
     const host = new URL(/^https?:\/\//i.test(text) ? text : `${DEFAULT_SCHEME}://${text}`).hostname;
     return host.includes(".") ? host : null;
