@@ -115,24 +115,26 @@ sealed class DeviceKey : WrappingKey
     public static DeviceKey Open(IKeyVault vault, bool dataExists)
     {
         var blob = vault.Read();
-        if (blob is null)
+        if (blob is not null)
         {
+            try
+            {
+                var key = ProtectedData.Unprotect(blob, null, DataProtectionScope.CurrentUser);
+                if (key.Length == KeySize) return new DeviceKey(key);
+            }
+            catch (CryptographicException)
+            {
+            }
             if (dataExists)
-                throw new LostKeyException("The device key is gone but the mail data is still here.");
-            var fresh = RandomNumberGenerator.GetBytes(KeySize);
-            vault.Write(ProtectedData.Protect(fresh, null, DataProtectionScope.CurrentUser));
-            return new DeviceKey(fresh);
+                throw new LostKeyException("The device key cannot be read but the mail data is still here.");
         }
-        try
+        else if (dataExists)
         {
-            var key = ProtectedData.Unprotect(blob, null, DataProtectionScope.CurrentUser);
-            if (key.Length != KeySize) throw new CryptographicException("wrong key size");
-            return new DeviceKey(key);
+            throw new LostKeyException("The device key is gone but the mail data is still here.");
         }
-        catch (CryptographicException e)
-        {
-            throw new LostKeyException($"The device key cannot be read: {e.Message}");
-        }
+        var fresh = RandomNumberGenerator.GetBytes(KeySize);
+        vault.Write(ProtectedData.Protect(fresh, null, DataProtectionScope.CurrentUser));
+        return new DeviceKey(fresh);
     }
 
     public byte[] Wrap(byte[] aad, byte[] plain)

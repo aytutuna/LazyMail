@@ -79,6 +79,19 @@ public class DeviceKeyTests
     }
 
     [Fact]
+    public void ReplacesAnUnreadableKeyWhenThereIsNoData()
+    {
+        var vault = new MemoryVault();
+        DeviceKey.Open(vault, false);
+        vault.Blob![^2] ^= 1;
+        var broken = vault.Blob;
+        DeviceKey.Open(vault, dataExists: false);
+        Assert.NotEqual(broken, vault.Blob);
+        Assert.Equal(2, vault.Writes);
+        DeviceKey.Open(vault, dataExists: true);
+    }
+
+    [Fact]
     public void StopsWhenTheKeyIsGoneButDataIsStill()
     {
         var vault = new MemoryVault();
