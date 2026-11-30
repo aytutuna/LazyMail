@@ -58,6 +58,9 @@ public partial class App : Application
         await Links();
         await SizeAndTheme();
         await EditorPage();
+        await OvertakenRenders();
+        await FollowDuringRender();
+        await CookiesStayWithTheEmail();
     }
 
     // A page with no policy header of its own asks for every kind of subresource there is. The
@@ -86,8 +89,13 @@ public partial class App : Application
         {
             "img", "srcset", "picture", "bgattr", "inlinebg", "styleblock", "import", "fontface", "linkcss", "linkprint", "poster", "video",
             "audio", "object", "embed", "iframe", "iframesrcdoc", "form", "ping", "inputimage", "svgimage", "listimg", "cursor", "lazyimg", "meta",
+            "preload", "prefetch",
         })
             Expect(view.Seen.Any(s => s.Uri.StartsWith($"http://127.0.0.1:{b.Port}/{path}")), $"the filter saw and refused the request for {path}");
+
+        // These only exist if a script ran or an error handler fired; with scripts off the filter must not see them at all.
+        foreach (var path in new[] { "onerror", "svgonload", "scriptinline", "scriptsrc", "srcdocscript" })
+            Expect(!view.Seen.Any(s => s.Uri.StartsWith($"http://127.0.0.1:{b.Port}/{path}")) && !b.Paths.Contains("/" + path), $"nothing for {path} was asked of the filter or the network");
 
         report.AddRange(view.Seen.Select(s => $"log: {s.Context} {s.Uri}"));
         Expect(await web.ExecuteScriptAsync("window.__ran") == "null", "no script of the page ran");
@@ -192,10 +200,15 @@ public partial class App : Application
         using var b = new Listener();
         var folder = Path.Combine(Path.GetTempPath(), "alazy-webcheck-" + Guid.NewGuid());
         Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, "editor.html"), """<!doctype html><html><body><script src="editor.js"></script></body></html>""");
+        File.WriteAllText(Path.Combine(folder, "editor.html"), """
+            <!doctype html><html><body><script src="editor.js"></script>
+            <iframe srcdoc="&lt;script&gt;try { window.chrome.webview.postMessage({ from: 'frame' }); } catch (e) {} try { parent.postMessage({ from: 'frame-parent' }, '*'); } catch (e) {}&lt;/script&gt;"></iframe>
+            </body></html>
+            """);
         File.WriteAllText(Path.Combine(folder, "editor.js"), $$"""
             document.addEventListener("securitypolicyviolation", e => window.chrome.webview.postMessage({ violated: e.blockedURI }));
             window.chrome.webview.postMessage({ from: "top" });
+            window.addEventListener("message", e => window.chrome.webview.postMessage({ relayed: String(e.data && e.data.from) }));
             const stray = document.createElement("img");
             stray.src = "http://127.0.0.1:{{b.Port}}/stray.png";
             document.body.appendChild(stray);
@@ -215,11 +228,83 @@ public partial class App : Application
         await Task.Delay(3000);
 
         Expect(messages.Contains("{\"from\":\"top\"}"), "the editor page's script ran and reached the host");
+        Expect(!messages.Any(m => m.Contains("frame")), "a frame inside the editor page cannot reach the host through postMessage");
         Expect(messages.Any(m => m.Contains($":{b.Port}/stray.png")), "the page's policy header stopped the outside image");
         Expect(b.Total == 0, "the outside image never reached the listener");
         Expect(editor.Blocked.Count == 0, "the header stopped it before the filter");
         Expect(editor.Core!.Profile.ProfileName != "mail", "the editor does not share the mail views' profile");
         stage.Children.Remove(editor);
+    }
+
+    // A render that is still loading when the theme, the zoom or the images change must not hang
+    // the Show that started it.
+    async Task OvertakenRenders()
+    {
+        var tall = "<div style=\"height:1000px\">tall</div>";
+        var view = new MailView();
+        stage.Children.Add(view);
+        await view.Show(new MailContent("<p>first</p>", [], 0, false));
+        var show = view.Show(new MailContent(tall, [], 0, false));
+        view.Zoom = 2;
+        view.RequestedTheme = ElementTheme.Dark;
+        Expect(await Task.WhenAny(show, Task.Delay(15000)) == show, "Show returned when zoom and theme changed while it was loading");
+        await Task.Delay(1500);
+        Expect(view.ContentHeight is >= 2000 and < 2200, $"the view shows the newest zoom after the overtaken render (got {view.ContentHeight})");
+        stage.Children.Remove(view);
+
+        using var a = new Listener();
+        var images = new MailView(check: true);
+        stage.Children.Add(images);
+        await images.Show(new MailContent("<p>first</p>", [], 0, false));
+        var pending = images.Show(new MailContent(FromAllowedHost(a.Port), [], 1, false));
+        images.AllowImages();
+        images.Zoom = 2;
+        Expect(await Task.WhenAny(pending, Task.Delay(15000)) == pending, "Show returned when the images were allowed while it was loading");
+        await Task.Delay(1500);
+        Expect(a.Hits("/allowed.png") >= 1, $"the allowed image arrived after the overtaken render (got {a.Hits("/allowed.png")})");
+        stage.Children.Remove(images);
+    }
+
+    // A click in the email that is leaving is dropped while the next one renders.
+    async Task FollowDuringRender()
+    {
+        var view = new MailView(check: true);
+        var seenLinks = new List<LinkDecision>();
+        view.LinkRequested += seenLinks.Add;
+        stage.Children.Add(view);
+        var one = new MailLink("https://first.example/", "first");
+        await view.Show(new MailContent(LinkPage(), [one, one, one, one, one, one], 0, false));
+        await Task.Delay(500);
+        var next = view.Show(new MailContent("<p>next</p>", [new MailLink("https://second.example/", "second")], 0, false));
+        await view.Core!.ExecuteScriptAsync("document.getElementById('l0').click()");
+        await next;
+        await Task.Delay(1000);
+        Expect(!seenLinks.Any(l => l.Uri?.Host == "second.example"), "a click in the old email was not read against the new email's links");
+        stage.Children.Remove(view);
+    }
+
+    // The mail views share one profile; a cookie from one email's allowed image is gone before the next.
+    async Task CookiesStayWithTheEmail()
+    {
+        using var a = new Listener();
+        var content = new MailContent(FromAllowedHost(a.Port), [], 1, false);
+        var one = new MailView(check: true);
+        stage.Children.Add(one);
+        await one.Show(content);
+        one.AllowImages();
+        await Task.Delay(3000);
+        var held = await one.Core!.CookieManager.GetCookiesAsync($"http://127.0.0.1:{a.Port}/");
+        report.Add($"info: cookies held after the first email's image: {held.Count}");
+
+        var two = new MailView(check: true);
+        stage.Children.Add(two);
+        await two.Show(content);
+        two.AllowImages();
+        await Task.Delay(3000);
+        Expect(a.Hits("/allowed.png") >= 2, $"the second email's allowed image arrived (got {a.Hits("/allowed.png")})");
+        Expect(a.CookieSent == 0, $"no cookie from the first email's image was sent on the second ({a.CookieSent})");
+        stage.Children.Remove(one);
+        stage.Children.Remove(two);
     }
 
     // Like the filter's own proof: a page that asks for every kind of resource from a listener on this PC.
@@ -304,6 +389,15 @@ public partial class App : Application
 
         readonly TcpListener listener = new(IPAddress.Loopback, 0);
         readonly Dictionary<string, int> hits = [];
+        int cookieSent;
+
+        public int CookieSent
+        {
+            get
+            {
+                lock (hits) return cookieSent;
+            }
+        }
 
         public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
 
@@ -360,10 +454,15 @@ public partial class App : Application
                     var stream = client.GetStream();
                     var buffer = new byte[4096];
                     var read = await stream.ReadAsync(buffer);
-                    var line = Encoding.ASCII.GetString(buffer, 0, read).Split(' ');
+                    var request = Encoding.ASCII.GetString(buffer, 0, read);
+                    var line = request.Split(' ');
                     if (line.Length < 2) return;
-                    lock (hits) hits[line[1]] = hits.GetValueOrDefault(line[1]) + 1;
-                    var head = $"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {Pixel.Length}\r\nConnection: close\r\n\r\n";
+                    lock (hits)
+                    {
+                        hits[line[1]] = hits.GetValueOrDefault(line[1]) + 1;
+                        if (request.Contains("\r\nCookie:", StringComparison.OrdinalIgnoreCase)) cookieSent++;
+                    }
+                    var head = $"HTTP/1.1 200 OK\r\nSet-Cookie: t=1; SameSite=None; Secure\r\nContent-Type: image/png\r\nContent-Length: {Pixel.Length}\r\nConnection: close\r\n\r\n";
                     await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
                     await stream.WriteAsync(Pixel);
                 }

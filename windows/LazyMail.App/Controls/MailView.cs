@@ -127,17 +127,32 @@ sealed class MailView : UserControl
 
     async void Refresh()
     {
-        if (mail is not null) await Render();
+        try
+        {
+            if (mail is not null) await Render();
+        }
+        catch (Exception)
+        {
+            ShowFailure();
+        }
     }
 
     async void Remeasure(double newWidth)
     {
         width = newWidth;
-        if (mail is not null && view.CoreWebView2 is not null) await Measure();
+        try
+        {
+            if (mail is not null && view.CoreWebView2 is not null) await Measure();
+        }
+        catch (Exception)
+        {
+            ShowFailure();
+        }
     }
 
     // Only the latest render loads and measures; one that is overtaken waits for it, so the
-    // caller that started it returns when the view shows the newest state.
+    // caller that started it returns when the view shows the newest state. An overtaken render
+    // resumes only after this method has stored the newest task, never inline inside it.
     Task Render() => rendering = Render(++renders);
 
     async Task Render(int version)
@@ -159,14 +174,22 @@ sealed class MailView : UserControl
             await rendering;
             return;
         }
-        var web = view.CoreWebView2;
-        expected = policy.Open(++lastId, imagesAllowed ? ImageUrls.Find(mail!.Html) : []);
-        page = MailPage.Build(mail!, ActualTheme == ElementTheme.Dark, zoom);
-        var done = loaded = new TaskCompletionSource();
-        web.Navigate(expected.AbsoluteUri);
-        await done.Task;
-        if (version == renders) await Measure();
-        else await rendering;
+        try
+        {
+            var web = view.CoreWebView2;
+            web.CookieManager.DeleteAllCookies();
+            expected = policy.Open(++lastId, imagesAllowed ? ImageUrls.Find(mail!.Html) : []);
+            page = MailPage.Build(mail!, ActualTheme == ElementTheme.Dark, zoom);
+            var done = loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            web.Navigate(expected.AbsoluteUri);
+            await done.Task;
+            if (version == renders) await Measure();
+            else await rendering;
+        }
+        catch (Exception)
+        {
+            if (version == renders) ShowFailure();
+        }
     }
 
     void ShowFailure()
@@ -219,6 +242,11 @@ sealed class MailView : UserControl
         {
             if (e.NavigationId == navigation) loaded?.TrySetResult();
         };
+        web.ProcessFailed += (_, _) =>
+        {
+            ShowFailure();
+            loaded?.TrySetResult();
+        };
         web.NavigationStarting += (_, e) =>
         {
             if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var target) && target == expected)
@@ -244,7 +272,8 @@ sealed class MailView : UserControl
 
     void Follow(string address)
     {
-        if (mail is null || !Uri.TryCreate(address, UriKind.Absolute, out var uri)
+        // A click in the email that is leaving must not be read against the list of the one arriving.
+        if (mail is null || !rendering.IsCompleted || !Uri.TryCreate(address, UriKind.Absolute, out var uri)
             || policy.LinkIndex(uri) is not int n || n >= mail.Links.Count)
         {
             if (check) refused.Add(address);
