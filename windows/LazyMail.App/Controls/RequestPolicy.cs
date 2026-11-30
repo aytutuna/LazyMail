@@ -47,6 +47,9 @@ readonly record struct ImageSource(string Scheme, string Host, int Port)
     }
 }
 
+// The kinds of request the web view reports, named as WebView2 names them.
+public enum RequestContext { Other, Document, Stylesheet, Image, Media, Font, Script, XmlHttpRequest, Fetch, TextTrack, EventSource, Websocket, Manifest, SignedExchange, Ping, CspViolationReport }
+
 // What the web view may fetch: its own pages and the sources the person allowed for the email
 // on screen. Also the policy header the viewer page is served with.
 sealed class RequestPolicy
@@ -65,6 +68,15 @@ sealed class RequestPolicy
         uri.Scheme == Uri.UriSchemeHttps && string.Equals(uri.Host, VirtualHost, StringComparison.OrdinalIgnoreCase);
 
     public bool Allows(Uri uri) => IsOwn(uri) || allowed.Any(s => s.Matches(uri));
+
+    // Remote sources are for images only; the page's own files load in any context.
+    public bool Permits(Uri uri, RequestContext context) =>
+        IsOwn(uri) || (context == RequestContext.Image && Allows(uri));
+
+    // Only the top frame of our own page may talk to the host. Frames inside it report to
+    // their own CoreWebView2Frame, and the source of those is never the virtual host.
+    public bool AcceptsMessage(string? source) =>
+        Uri.TryCreate(source, UriKind.Absolute, out var uri) && IsOwn(uri);
 
     public bool IsViewer(Uri uri) => IsOwn(uri) && uri.AbsolutePath == "/" + ViewerPage;
 

@@ -93,4 +93,51 @@ public class RequestPolicyTests
         Assert.True(policy.IsViewer(new Uri($"https://{RequestPolicy.VirtualHost}/viewer.html?x=1")));
         Assert.False(policy.IsViewer(new Uri($"https://{RequestPolicy.VirtualHost}/editor.html")));
     }
+
+    [Theory]
+    [InlineData("https://app.alazy.invalid/viewer.html", true)]
+    [InlineData("https://APP.alazy.invalid/", true)]
+    [InlineData("https://evil.example.com/viewer.html", false)]
+    [InlineData("http://app.alazy.invalid/viewer.html", false)]
+    [InlineData("about:srcdoc", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void AcceptsMessagesOnlyFromItsOwnPage(string? source, bool accepted)
+    {
+        Assert.Equal(accepted, new RequestPolicy().AcceptsMessage(source));
+    }
+
+    [Theory]
+    [InlineData(RequestContext.Image, true)]
+    [InlineData(RequestContext.Document, false)]
+    [InlineData(RequestContext.Script, false)]
+    [InlineData(RequestContext.Fetch, false)]
+    [InlineData(RequestContext.XmlHttpRequest, false)]
+    [InlineData(RequestContext.Stylesheet, false)]
+    [InlineData(RequestContext.Media, false)]
+    [InlineData(RequestContext.Font, false)]
+    [InlineData(RequestContext.Websocket, false)]
+    public void LetsAnAllowedHostLoadImagesOnly(RequestContext context, bool permitted)
+    {
+        var policy = new RequestPolicy();
+        policy.Allow(["https://img.example.com/a.png"]);
+        Assert.Equal(permitted, policy.Permits(new Uri("https://img.example.com/a.png"), context));
+    }
+
+    [Theory]
+    [InlineData(RequestContext.Image)]
+    [InlineData(RequestContext.Document)]
+    [InlineData(RequestContext.Script)]
+    [InlineData(RequestContext.Fetch)]
+    [InlineData(RequestContext.XmlHttpRequest)]
+    [InlineData(RequestContext.Stylesheet)]
+    [InlineData(RequestContext.Media)]
+    [InlineData(RequestContext.Font)]
+    [InlineData(RequestContext.Websocket)]
+    public void OwnHostPassesInEveryContextAndOthersDoNot(RequestContext context)
+    {
+        var policy = new RequestPolicy();
+        Assert.True(policy.Permits(new Uri($"https://{RequestPolicy.VirtualHost}/viewer.js"), context));
+        Assert.False(policy.Permits(new Uri("https://img.example.com/a.png"), context));
+    }
 }

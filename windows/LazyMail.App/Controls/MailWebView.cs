@@ -23,6 +23,7 @@ sealed class MailWebView : UserControl
     readonly RequestPolicy policy = new();
     readonly List<string> blocked = [];
     string contentFolder = "";
+    bool started;
 
     public MailWebView() => Content = view;
 
@@ -35,12 +36,15 @@ sealed class MailWebView : UserControl
 
     public async Task Start(string folder)
     {
+        if (started) return;
+        started = true;
         contentFolder = Path.GetFullPath(folder);
         await view.EnsureCoreWebView2Async();
         var web = view.CoreWebView2;
         web.Settings.AreDevToolsEnabled = false;
         web.Settings.AreDefaultContextMenusEnabled = false;
         web.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        // TODO: Ctrl+, does not reach the window while focus is in the web view; slice 8a.
         web.Settings.IsStatusBarEnabled = false;
         web.Settings.IsGeneralAutofillEnabled = false;
         web.Settings.IsPasswordAutosaveEnabled = false;
@@ -69,9 +73,7 @@ sealed class MailWebView : UserControl
         };
         web.WebMessageReceived += (_, e) =>
         {
-            // Only the top frame of our own page may talk to the host; frames inside it
-            // report to their own CoreWebView2Frame, which nothing listens to.
-            if (!Uri.TryCreate(e.Source, UriKind.Absolute, out var source) || !policy.IsOwn(source)) return;
+            if (!policy.AcceptsMessage(e.Source)) return;
             MessageReceived?.Invoke(e.WebMessageAsJson);
         };
         web.NavigationCompleted += (_, _) => PageLoaded?.Invoke();
@@ -88,8 +90,8 @@ sealed class MailWebView : UserControl
 
     async void OnRequest(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs e)
     {
-        if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) || !policy.Allows(uri)
-            || (!policy.IsOwn(uri) && e.ResourceContext != CoreWebView2WebResourceContext.Image))
+        var context = Enum.TryParse<RequestContext>(e.ResourceContext.ToString(), out var kind) ? kind : RequestContext.Other;
+        if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) || !policy.Permits(uri, context))
         {
             blocked.Add(e.Request.Uri);
             e.Response = sender.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");
@@ -101,6 +103,10 @@ sealed class MailWebView : UserControl
         try
         {
             e.Response = await OwnFile(sender, uri);
+        }
+        catch (Exception)
+        {
+            e.Response = sender.Environment.CreateWebResourceResponse(null, 500, "Internal Server Error", "");
         }
         finally
         {
