@@ -676,3 +676,18 @@ fn a_broken_string_in_an_email_still_loses_what_it_names() {
     assert!(!c.html.contains("url("), "{}", c.html);
     assert_eq!(c.remote_images, 1);
 }
+
+#[test]
+fn srcset_is_counted_once_in_either_order_and_per_image() {
+    let c = email("<img src=\"http://t.example/a\"><img srcset=\"http://t.example/b 1x\">");
+    assert_eq!(c.remote_images, 2, "{}", c.html);
+    let c = email("<img srcset=\"http://t.example/b 1x\" src=\"http://t.example/a\">");
+    assert_eq!(c.remote_images, 1, "{}", c.html);
+    let c = email("<img src=\"http://t.example/a\" srcset=\"http://t.example/b 1x\">");
+    assert_eq!(c.remote_images, 1, "{}", c.html);
+    let c = email("<img srcset=\"http://t.example/b 1x\"><img src=\"http://t.example/a\">");
+    assert_eq!(c.remote_images, 2, "{}", c.html);
+    let c = email("<img data-end=\"\" src=\"http://t.example/a\"><img src=\"http://t.example/b\">");
+    assert_eq!(c.remote_images, 2, "{}", c.html);
+    assert!(!c.html.contains("data-end"), "{}", c.html);
+}

@@ -107,16 +107,26 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
     }
     let counter = remote.clone();
     let own = colours.clone();
-    let src_counted = AtomicBool::new(false);
+    let src_remote = AtomicBool::new(false);
+    let has_srcset = AtomicBool::new(false);
+    body.set_tag_attribute_value("img", "data-end", "");
     body.attribute_filter(move |tag, attr, value| match (tag, attr) {
         ("img", "src") => {
-            let before = counter.load(Ordering::Relaxed);
-            let kept = image(value, &cids, &counter);
-            src_counted.store(counter.load(Ordering::Relaxed) > before, Ordering::Relaxed);
+            // Counted once per element, at its end marker below.
+            let found = AtomicU32::new(0);
+            let kept = image(value, &cids, &found);
+            src_remote.store(found.load(Ordering::Relaxed) > 0, Ordering::Relaxed);
             kept
         }
         ("img", "srcset") => {
-            if !src_counted.swap(false, Ordering::Relaxed) {
+            has_srcset.store(true, Ordering::Relaxed);
+            None
+        }
+        // Set on every img, so the filter sees it after the element's own attributes.
+        ("img", "data-end") => {
+            let remote = src_remote.swap(false, Ordering::Relaxed);
+            let srcset = has_srcset.swap(false, Ordering::Relaxed);
+            if remote || srcset {
                 counter.fetch_add(1, Ordering::Relaxed);
             }
             None
