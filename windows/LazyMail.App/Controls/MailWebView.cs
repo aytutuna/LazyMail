@@ -88,7 +88,8 @@ sealed class MailWebView : UserControl
 
     async void OnRequest(CoreWebView2 sender, CoreWebView2WebResourceRequestedEventArgs e)
     {
-        if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) || !policy.Allows(uri))
+        if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri) || !policy.Allows(uri)
+            || (!policy.IsOwn(uri) && e.ResourceContext != CoreWebView2WebResourceContext.Image))
         {
             blocked.Add(e.Request.Uri);
             e.Response = sender.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");
