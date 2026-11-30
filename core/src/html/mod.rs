@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 use ammonia::{Builder, Url};
+use unicode_general_category::{get_general_category, GeneralCategory};
 
 use crate::types::LinkInfo;
 
@@ -57,12 +58,79 @@ impl Cleaned {
     }
 }
 
+/// The sanitizer's time grows with the square of the nesting depth, and a hostile email can nest
+/// every tag it has. A pre-scan cuts the document where tags are nested deeper than this, or where
+/// it has more start tags than the second limit, which holds even when closing tags are used to
+/// hide the depth from the scan.
+const MAX_DEPTH: usize = 512;
+const MAX_TAGS: usize = 10_000;
+
+const VOID: [&str; 14] = [
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
+    "track", "wbr",
+];
+
+/// The document up to the tag that goes past the limits.
+fn limit(html: &str) -> &str {
+    let b = html.as_bytes();
+    let mut open: Vec<&str> = Vec::new();
+    let mut tags = 0;
+    for (i, _) in b.iter().enumerate().filter(|(_, c)| **c == b'<') {
+        let closing = b.get(i + 1) == Some(&b'/');
+        let start = i + 1 + closing as usize;
+        let len = b[start..]
+            .iter()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .count();
+        if len == 0 || !b[start].is_ascii_alphabetic() {
+            continue;
+        }
+        let name = &html[start..start + len];
+        if closing {
+            if let Some(at) = open.iter().rposition(|o| o.eq_ignore_ascii_case(name)) {
+                open.truncate(at);
+            }
+            continue;
+        }
+        tags += 1;
+        if !VOID.iter().any(|v| v.eq_ignore_ascii_case(name)) {
+            open.push(name);
+        }
+        if tags > MAX_TAGS || open.len() > MAX_DEPTH {
+            return &html[..i];
+        }
+    }
+    html
+}
+
+/// At most four combining marks in a row, so one letter cannot grow into a tower of marks.
+fn cap_marks(text: &str) -> String {
+    let mut run = 0;
+    text.chars()
+        .filter(|&c| {
+            if matches!(
+                get_general_category(c),
+                GeneralCategory::NonspacingMark
+                    | GeneralCategory::SpacingMark
+                    | GeneralCategory::EnclosingMark
+            ) {
+                run += 1;
+                run <= 4
+            } else {
+                run = 0;
+                true
+            }
+        })
+        .collect()
+}
+
 pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
+    let html = limit(html);
     let remote = Arc::new(AtomicU32::new(0));
     let colours = Arc::new(AtomicBool::new(false));
     let mut body = Builder::default();
     body.url_schemes(["http", "https", "mailto", "tel", "cid", "data"].into())
-        .add_tags(["font", "big", "tfoot"])
+        .add_tags(["font", "tfoot"])
         .add_clean_content_tags(["title"])
         .add_generic_attributes(["style", "dir"])
         .add_tag_attributes("img", ["border", "srcset"])
@@ -102,8 +170,15 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
                 "nowrap",
             ],
         );
-    if mode == Mode::Email {
-        body.add_generic_attributes(["class", "id"]);
+    match mode {
+        Mode::Email => {
+            body.add_tags(["big"])
+                .add_generic_attributes(["class", "id"]);
+        }
+        // Their text stays; nested, they would grow it without limit.
+        Mode::Fragment => {
+            body.rm_tags(["small"]);
+        }
     }
     let counter = remote.clone();
     let own = colours.clone();
@@ -167,7 +242,12 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
             html_out.push_str("</style>");
         }
     }
-    html_out.push_str(&body.clean(html).to_string());
+    let body_html = body.clean(html).to_string();
+    html_out.push_str(&if mode == Mode::Fragment {
+        cap_marks(&body_html)
+    } else {
+        body_html
+    });
     let (links, anchors) = links(&html_out);
     Cleaned {
         links,
@@ -180,6 +260,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
 
 /// The text of an email's HTML: tags gone, blocks and line breaks kept as lines.
 pub(crate) fn to_text(html: &str) -> String {
+    let html = limit(html);
     let mut b = Builder::empty();
     b.generic_attributes(HashSet::new())
         .add_clean_content_tags(["title"])
@@ -303,8 +384,10 @@ fn srcset_remote(srcset: &str) -> bool {
 /// An address on the network, as opposed to one inside the email or the document. Browsers read
 /// a leading pair of slashes or backslashes, mixed or not, alike.
 fn is_remote(src: &str) -> bool {
-    let s = src.trim().to_ascii_lowercase();
-    s.starts_with("http:")
+    let s = src.trim_matches(|c| c <= ' ').to_ascii_lowercase();
+    // The URL parser keeps other whitespace, so the address is relative to the page.
+    s.starts_with(char::is_whitespace)
+        || s.starts_with("http:")
         || s.starts_with("https:")
         || s.starts_with(['/', '\\']) && s[1..].starts_with(['/', '\\'])
 }
