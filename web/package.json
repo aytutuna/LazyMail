@@ -3,11 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/viewer.ts src/editor.ts --bundle --format=esm --target=es2022 --outdir=dist && node -e \"for (const f of ['viewer.html', 'editor.html']) require('fs').copyFileSync(f, 'dist/' + f)\"",
-    "check": "tsc --noEmit",
+    "build": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\" && esbuild src/editor.ts --bundle --format=esm --target=es2022 --outdir=dist && node -e \"for (const f of ['editor.html']) require('fs').copyFileSync(f, 'dist/' + f)\" && node scripts/check-dist.ts",
+    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "node --test \"test/*.test.ts\""
   },
   "devDependencies": {
+    "@types/node": "24.19.4",
     "esbuild": "0.28.2",
     "typescript": "7.0.2"
   }
