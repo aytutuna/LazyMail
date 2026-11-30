@@ -2,45 +2,19 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 
 namespace LazyMail.WebCheck;
 
 // Usage: LazyMail.WebCheck.exe <result file>. Writes what it found and exits 0 only if every check held.
+// webcheck.ps1 runs it several times, each time with a fresh web view profile.
 public partial class App : Application
 {
-    const string Bare = """
-        <!doctype html><html><body>
-        <iframe sandbox="" srcdoc="&lt;img src='http://127.0.0.1:{P}/frame-img.png'&gt;"></iframe>
-        <img src="http://127.0.0.1:{P}/top-img.png">
-        <iframe srcdoc="&lt;script&gt;window.chrome.webview.postMessage({ from: 'frame' });&lt;/script&gt;"></iframe>
-        <script>window.chrome.webview.postMessage({ from: "top" });</script>
-        </body></html>
-        """;
-
-    const string Viewer = """<!doctype html><html><body><script src="viewer.js"></script></body></html>""";
-
-    // Like the real viewer: a sandboxed frame with the email's own policy, and a stray image on the
-    // page itself that the page's policy must stop before the host sees it.
-    const string ViewerScript = """
-        const q = new URLSearchParams(location.search);
-        const ok = "http://127.0.0.1:" + q.get("ok");
-        const other = "http://127.0.0.1:" + q.get("other");
-        document.addEventListener("securitypolicyviolation", e =>
-            window.chrome.webview.postMessage({ violated: e.blockedURI }));
-        const frame = document.createElement("iframe");
-        frame.setAttribute("sandbox", "");
-        frame.srcdoc = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src ' + ok + ' ' + other + '">'
-            + '<img src="' + ok + '/ok.png"><img src="' + other + '/other.png">';
-        document.body.appendChild(frame);
-        const stray = document.createElement("img");
-        stray.src = other + "/stray.png";
-        document.body.appendChild(stray);
-        """;
-
     readonly List<string> failures = [];
     readonly List<string> report = [];
     readonly List<string> messages = [];
-    string resultFile = "";
+    readonly List<LinkDecision> links = [];
+    Grid stage = new();
 
     public App()
     {
@@ -49,10 +23,15 @@ public partial class App : Application
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
-        resultFile = Environment.GetCommandLineArgs()[1];
+        var resultFile = Environment.GetCommandLineArgs()[1];
         var exit = 1;
         try
         {
+            var shown = new TaskCompletionSource();
+            stage.Loaded += (_, _) => shown.TrySetResult();
+            Window window = new() { Content = stage };
+            window.Activate();
+            await shown.Task;
             await Check();
             exit = failures.Count == 0 ? 0 : 1;
         }
@@ -74,56 +53,242 @@ public partial class App : Application
 
     async Task Check()
     {
-        using var first = new Listener();
-        using var second = new Listener();
+        await NoPolicyHeader();
+        await OneAllowedImage();
+        await Links();
+        await SizeAndTheme();
+        await EditorPage();
+    }
+
+    // A page with no policy header of its own asks for every kind of subresource there is. The
+    // filter alone has to stop all of it, and has to have seen whatever reached the network.
+    async Task NoPolicyHeader()
+    {
+        using var b = new Listener();
+        var view = new MailView { OmitPolicyHeader = true };
+        stage.Children.Add(view);
+        await view.Show(new MailContent(Everything(b.Port), [], 0, false));
+        await Task.Delay(3000);
+        var web = view.Core!;
+        // The page has no script of its own to click with; the host does it, as a person would.
+        foreach (var id in new[] { "sub", "ping" })
+        {
+            await web.ExecuteScriptAsync($"document.getElementById('{id}').click()");
+            await Task.Delay(500);
+        }
+        await web.ExecuteScriptAsync("document.getElementById('lazy').scrollIntoView()");
+        await Task.Delay(2500);
+
+        Expect(b.Total == 0, $"no request reached the listener from a page without a policy header (got {string.Join(", ", b.Paths)})");
+        var unseen = b.Paths.Where(p => !view.Seen.Any(s => s.Uri.EndsWith(p))).ToList();
+        Expect(unseen.Count == 0, $"every request that reached the network was in the filter's log (missing {string.Join(", ", unseen)})");
+        foreach (var path in new[]
+        {
+            "img", "srcset", "picture", "bgattr", "inlinebg", "styleblock", "import", "fontface", "linkcss", "linkprint", "poster", "video",
+            "audio", "object", "embed", "iframe", "iframesrcdoc", "form", "ping", "inputimage", "svgimage", "listimg", "cursor", "lazyimg", "meta",
+        })
+            Expect(view.Seen.Any(s => s.Uri.StartsWith($"http://127.0.0.1:{b.Port}/{path}")), $"the filter saw and refused the request for {path}");
+
+        report.AddRange(view.Seen.Select(s => $"log: {s.Context} {s.Uri}"));
+        Expect(await web.ExecuteScriptAsync("window.__ran") == "null", "no script of the page ran");
+        Expect(!web.Settings.IsScriptEnabled, "scripts are off in the mail view");
+        Expect(!web.Settings.IsWebMessageEnabled, "web messages are off in the mail view");
+        Expect(!web.Settings.AreDevToolsEnabled && !web.Settings.AreDefaultContextMenusEnabled && !web.Settings.AreBrowserAcceleratorKeysEnabled && !web.Settings.IsStatusBarEnabled,
+            "developer tools, context menus, accelerator keys and the status bar are off");
+        Expect(!web.Settings.IsReputationCheckingRequired, "SmartScreen is off in the mail view");
+        Expect(web.Profile.ProfileName == "mail" && web.Profile.IsInPrivateModeEnabled, "the mail view has its own in-memory profile");
+        stage.Children.Remove(view);
+    }
+
+    // With the policy header and one source allowed, exactly one image arrives, as an image.
+    // Everything else the page asks for from that same host stays away.
+    async Task OneAllowedImage()
+    {
+        using var a = new Listener();
+        var view = new MailView();
+        stage.Children.Add(view);
+        await view.Show(new MailContent(FromAllowedHost(a.Port), [], 1, false));
+        await Task.Delay(3000);
+        Expect(view.NoticeShown, "the notice about blocked images is shown");
+        Expect(a.Total == 0, $"nothing reached the host before the images were allowed (got {string.Join(", ", a.Paths)})");
+
+        view.AllowImages();
+        await Task.Delay(4000);
+        Expect(!view.NoticeShown, "the notice is gone once the images are allowed");
+        Expect(a.Hits("/allowed.png") == 1, $"the allowed image arrived once (got {a.Hits("/allowed.png")})");
+        Expect(a.Total == 1, $"nothing else reached the allowed host (got {string.Join(", ", a.Paths)})");
+        Expect(view.Seen.Where(s => s.Uri.EndsWith("/allowed.png")).All(s => s.Context == RequestContext.Image) && view.Seen.Any(s => s.Uri.EndsWith("/allowed.png")),
+            "the filter saw the image as an image");
+        stage.Children.Remove(view);
+    }
+
+    // A clicked link reaches the host's handler by its number and nothing goes to the real address.
+    async Task Links()
+    {
+        using var real = new Listener();
+        var view = new MailView();
+        links.Clear();
+        view.LinkRequested += links.Add;
+        stage.Children.Add(view);
+        var targets = new[]
+        {
+            $"http://127.0.0.1:{real.Port}/real", "https://example.org/blank", "mailto:team@example.org?subject=Hi",
+            "ms-msdt:/id PCWDiagnostic", "file:///C:/Windows/System32/calc.exe", "javascript:alert(1)",
+        };
+        await view.Show(new MailContent(LinkPage(), targets, 0, false));
+        await Task.Delay(1500);
+        foreach (var id in new[] { "l0", "l1", "l2", "l3", "l4", "l5", "l9", "rawexe", "rawhttp", "rawmail" })
+        {
+            await view.Core!.ExecuteScriptAsync($"document.getElementById('{id}').click()");
+            await Task.Delay(700);
+        }
+
+        report.AddRange(links.Select(l => $"link: {l.Kind} {l.Uri}"));
+        report.AddRange(view.Refused.Select(r => $"refused: {r}"));
+        Expect(links.Count == 3,$"three links reached the handler (got {links.Count})");
+        Expect(links.ElementAtOrDefault(0) is { Kind: LinkKind.Web } first && first.Uri!.Port == real.Port, "a link in the same window reached the handler as a web address");
+        Expect(links.ElementAtOrDefault(1) is { Kind: LinkKind.Web } second && second.Uri!.Host == "example.org", "a link that wants a new window reached the handler as a web address");
+        Expect(links.ElementAtOrDefault(2) is { Kind: LinkKind.Compose } third && third.Uri!.Scheme == "mailto", "a mailto link reached the handler as a compose request");
+        Expect(real.Total == 0, "nothing was sent to the address of a followed link");
+        Expect(!view.Seen.Any(s => s.Uri.Contains($":{real.Port}") || s.Uri == "https://example.org/blank"), "the filter never saw a request for the address of a followed link");
+        foreach (var dropped in new[] { "ms-msdt:", "file:", "javascript:", "/l/9", "https://example.org/plain" })
+            Expect(view.Refused.Any(r => r.StartsWith(dropped) || r.EndsWith(dropped) || r == dropped), $"{dropped} was refused");
+        Expect(view.Refused.Any(r => r.StartsWith("mailto:x@example.org")), "a mailto link that is not one of the email's own was refused");
+        stage.Children.Remove(view);
+    }
+
+    async Task SizeAndTheme()
+    {
+        var tall = "<div style=\"height:1000px\">tall</div>";
+        var view = new MailView { RequestedTheme = ElementTheme.Dark };
+        stage.Children.Add(view);
+        await view.Show(new MailContent(tall, [], 0, false));
+        var height = view.ContentHeight;
+        Expect(height is >= 1000 and < 1100, $"the view is as tall as the email (got {height})");
+        Expect(await view.Core!.ExecuteScriptAsync("getComputedStyle(document.documentElement).backgroundColor") == "\"rgb(28, 28, 30)\"", "an email without colours of its own follows the dark theme");
+
+        view.Zoom = 2;
+        await Task.Delay(2000);
+        Expect(view.ContentHeight is >= 2000 and < 2200, $"zoom 2 doubles the height (got {view.ContentHeight})");
+        stage.Children.Remove(view);
+
+        var own = new MailView { RequestedTheme = ElementTheme.Dark };
+        stage.Children.Add(own);
+        await own.Show(new MailContent(tall, [], 0, true));
+        Expect(await own.Core!.ExecuteScriptAsync("getComputedStyle(document.documentElement).backgroundColor") == "\"rgb(255, 255, 255)\"", "an email with colours of its own stays on a light page");
+        stage.Children.Remove(own);
+    }
+
+    // The app's own web view serves the editor page with its policy: its script runs, it talks to the
+    // host, and an image from outside is stopped by the page's header before the filter sees it.
+    async Task EditorPage()
+    {
+        using var b = new Listener();
         var folder = Path.Combine(Path.GetTempPath(), "alazy-webcheck-" + Guid.NewGuid());
         Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, "bare.html"), Bare.Replace("{P}", first.Port.ToString()));
-        File.WriteAllText(Path.Combine(folder, RequestPolicy.ViewerPage), Viewer);
-        File.WriteAllText(Path.Combine(folder, "viewer.js"), ViewerScript);
+        File.WriteAllText(Path.Combine(folder, "editor.html"), """<!doctype html><html><body><script src="editor.js"></script></body></html>""");
+        File.WriteAllText(Path.Combine(folder, "editor.js"), $$"""
+            document.addEventListener("securitypolicyviolation", e => window.chrome.webview.postMessage({ violated: e.blockedURI }));
+            window.chrome.webview.postMessage({ from: "top" });
+            const stray = document.createElement("img");
+            stray.src = "http://127.0.0.1:{{b.Port}}/stray.png";
+            document.body.appendChild(stray);
+            """);
 
-        var view = new MailWebView();
-        var shown = new TaskCompletionSource();
-        view.Loaded += (_, _) => shown.TrySetResult();
-        Window window = new() { Content = view };
-        window.Activate();
-        await shown.Task;
-        await view.Start(folder);
-        view.MessageReceived += messages.Add;
-
-        // No policy on the page and nothing allowed: the page, its sandboxed frame and the
-        // frame inside it all ask for an image on this PC, and the filter has to stop every one.
-        await Load(view, "bare.html", []);
-        Expect(first.Hits("/frame-img.png") == 0, "the image of the sandboxed frame never reached the listener");
-        Expect(first.Hits("/top-img.png") == 0, "the image of the page never reached the listener");
-        Expect(view.Blocked.Any(b => b.EndsWith($":{first.Port}/frame-img.png")), "the filter saw and refused the sandboxed frame's request");
-        Expect(view.Blocked.Any(b => b.EndsWith($":{first.Port}/top-img.png")), "the filter saw and refused the page's request");
-        Expect(messages.SequenceEqual(["{\"from\":\"top\"}"]), $"only the top page may talk to the host (got {string.Join(",", messages)})");
-
-        // The viewer page, served with the policy header: one source allowed for the email, its
-        // frame's own policy allows two, and a stray image on the page is outside the header.
-        messages.Clear();
-        await Load(view, $"viewer.html?ok={first.Port}&other={second.Port}", [$"http://127.0.0.1:{first.Port}/x.png"]);
-        Expect(first.Hits("/ok.png") == 1, "the allowed image arrived once through both policies");
-        Expect(second.Hits("/other.png") == 0, "an image the person did not allow stayed away");
-        Expect(second.Hits("/stray.png") == 0, "the stray image stayed away");
-        Expect(messages.Any(m => m.Contains($":{second.Port}/stray.png")), "the page's policy header stopped the stray image");
-        Expect(!view.Blocked.Any(b => b.EndsWith("/stray.png")), "the header stopped it before the filter");
-
-        window.Close();
-    }
-
-    static async Task Load(MailWebView view, string page, string[] allowed)
-    {
+        var editor = new MailWebView();
+        var inTree = new TaskCompletionSource();
+        editor.Loaded += (_, _) => inTree.TrySetResult();
+        stage.Children.Add(editor);
+        await inTree.Task;
         var loaded = new TaskCompletionSource();
-        void Done() => loaded.TrySetResult();
-        view.PageLoaded += Done;
-        view.Show(page, allowed);
+        editor.PageLoaded += () => loaded.TrySetResult();
+        editor.MessageReceived += messages.Add;
+        await editor.Start(folder);
+        editor.Show("editor.html");
         await loaded.Task;
-        view.PageLoaded -= Done;
-        // Images and frames load after the page; give them time to come or to be refused.
         await Task.Delay(3000);
+
+        Expect(messages.Contains("{\"from\":\"top\"}"), "the editor page's script ran and reached the host");
+        Expect(messages.Any(m => m.Contains($":{b.Port}/stray.png")), "the page's policy header stopped the outside image");
+        Expect(b.Total == 0, "the outside image never reached the listener");
+        Expect(editor.Blocked.Count == 0, "the header stopped it before the filter");
+        Expect(editor.Core!.Profile.ProfileName != "mail", "the editor does not share the mail views' profile");
+        stage.Children.Remove(editor);
     }
+
+    // Like the filter's own proof: a page that asks for every kind of resource from a listener on this PC.
+    static string Everything(int port)
+    {
+        var b = $"http://127.0.0.1:{port}";
+        return $$"""
+            <meta http-equiv="refresh" content="2; url={{b}}/meta">
+            <link rel="stylesheet" href="{{b}}/linkcss.css">
+            <link rel="stylesheet" media="print" href="{{b}}/linkprint.css">
+            <link rel="preload" as="image" href="{{b}}/preload">
+            <link rel="prefetch" href="{{b}}/prefetch">
+            <style>
+            @import url({{b}}/import.css);
+            @font-face { font-family: F; src: url({{b}}/fontface); }
+            .f { font-family: F; }
+            .sb { width: 20px; height: 20px; background: url({{b}}/styleblock); }
+            .li { list-style-image: url({{b}}/listimg); }
+            .cur { cursor: url({{b}}/cursor), auto; }
+            </style>
+            <img src="{{b}}/img">
+            <img srcset="{{b}}/srcset 1x">
+            <picture><source srcset="{{b}}/picture" type="image/png"><img src="{{b}}/picture-fallback"></picture>
+            <table><tr><td background="{{b}}/bgattr">x</td></tr></table>
+            <div style="background-image: url({{b}}/inlinebg); width: 20px; height: 20px"></div>
+            <div class="sb"></div><div class="f">text</div>
+            <video poster="{{b}}/poster" src="{{b}}/video" preload="auto"></video>
+            <audio src="{{b}}/audio" preload="auto"></audio>
+            <object data="{{b}}/object"></object><embed src="{{b}}/embed">
+            <iframe src="{{b}}/iframe"></iframe>
+            <iframe srcdoc="&lt;script&gt;new Image().src='{{b}}/srcdocscript'&lt;/script&gt;&lt;img src='{{b}}/iframesrcdoc'&gt;"></iframe>
+            <form action="{{b}}/form" method="get"><input name="q" value="1"><input type="submit" id="sub"></form>
+            <a id="ping" ping="{{b}}/ping" href="https://{{RequestPolicy.MailHost}}/l/0" target="_self">p</a>
+            <input type="image" src="{{b}}/inputimage">
+            <ul><li class="li">x</li></ul><div class="cur">c</div>
+            <svg width="20" height="20"><image href="{{b}}/svgimage" width="20" height="20"/></svg>
+            <svg onload="new Image().src='{{b}}/svgonload'" width="1" height="1"></svg>
+            <script>window.__ran = 1; new Image().src='{{b}}/scriptinline'</script>
+            <script src="{{b}}/scriptsrc"></script>
+            <img src="bad:x" onerror="new Image().src='{{b}}/onerror'">
+            <div style="height: 3000px"></div>
+            <img id="lazy" loading="lazy" src="{{b}}/lazyimg">
+            """;
+    }
+
+    // Everything asked of the allowed host is one image; the rest is what the policy has to refuse
+    // even there.
+    static string FromAllowedHost(int port)
+    {
+        var a = $"http://127.0.0.1:{port}";
+        return $$"""
+            <link rel="stylesheet" href="{{a}}/a-style.css">
+            <style>@import url({{a}}/a-import.css); @font-face { font-family: F; src: url({{a}}/a-font); } .f { font-family: F; }</style>
+            <img src="{{a}}/allowed.png">
+            <div class="f">text</div>
+            <audio src="{{a}}/a-audio" preload="auto"></audio>
+            <video src="{{a}}/a-video" preload="auto"></video>
+            <object data="{{a}}/a-object"></object>
+            <iframe src="{{a}}/a-frame"></iframe>
+            <form action="{{a}}/a-form"><input type="submit"></form>
+            """;
+    }
+
+    static string LinkPage() => $$"""
+        <a id="l0" href="https://{{RequestPolicy.MailHost}}/l/0">one</a>
+        <a id="l1" href="https://{{RequestPolicy.MailHost}}/l/1" target="_blank">two</a>
+        <a id="l2" href="https://{{RequestPolicy.MailHost}}/l/2">three</a>
+        <a id="l3" href="https://{{RequestPolicy.MailHost}}/l/3">four</a>
+        <a id="l4" href="https://{{RequestPolicy.MailHost}}/l/4">five</a>
+        <a id="l5" href="https://{{RequestPolicy.MailHost}}/l/5">six</a>
+        <a id="l9" href="https://{{RequestPolicy.MailHost}}/l/9">seven</a>
+        <a id="rawexe" href="ms-msdt:/id PCWDiagnostic">raw</a>
+        <a id="rawhttp" href="https://example.org/plain">raw</a>
+        <a id="rawmail" href="mailto:x@example.org">raw</a>
+        """;
 
     // A server on this PC that counts what is asked of it and answers with a one pixel image.
     sealed class Listener : IDisposable
@@ -147,6 +312,22 @@ public partial class App : Application
             lock (hits) return hits.GetValueOrDefault(path);
         }
 
+        public int Total
+        {
+            get
+            {
+                lock (hits) return hits.Values.Sum();
+            }
+        }
+
+        public List<string> Paths
+        {
+            get
+            {
+                lock (hits) return hits.Keys.ToList();
+            }
+        }
+
         async Task Accept()
         {
             while (true)
@@ -168,15 +349,22 @@ public partial class App : Application
         {
             using (client)
             {
-                var stream = client.GetStream();
-                var buffer = new byte[4096];
-                var read = await stream.ReadAsync(buffer);
-                var line = Encoding.ASCII.GetString(buffer, 0, read).Split(' ');
-                if (line.Length < 2) return;
-                lock (hits) hits[line[1]] = hits.GetValueOrDefault(line[1]) + 1;
-                var head = $"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {Pixel.Length}\r\nConnection: close\r\n\r\n";
-                await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
-                await stream.WriteAsync(Pixel);
+                try
+                {
+                    var stream = client.GetStream();
+                    var buffer = new byte[4096];
+                    var read = await stream.ReadAsync(buffer);
+                    var line = Encoding.ASCII.GetString(buffer, 0, read).Split(' ');
+                    if (line.Length < 2) return;
+                    lock (hits) hits[line[1]] = hits.GetValueOrDefault(line[1]) + 1;
+                    var head = $"HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: {Pixel.Length}\r\nConnection: close\r\n\r\n";
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes(head));
+                    await stream.WriteAsync(Pixel);
+                }
+                catch (Exception)
+                {
+                    // A connection the page opened and dropped again.
+                }
             }
         }
 
