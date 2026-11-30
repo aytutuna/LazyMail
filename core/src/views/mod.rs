@@ -40,6 +40,30 @@ fn label_name(label: &str) -> (String, Option<&'static str>) {
     }
 }
 
+/// The view that `views` lists with this role, found without counting anything: the Inbox, the
+/// first folder with the role, or on Gmail the \Sent and \Draft labels.
+fn role_view(acc: &AccountRt, role: &str) -> Result<Option<MailView>> {
+    if role == "inbox" {
+        return Ok(Some(MailView::Inbox));
+    }
+    let store = acc.store.lock().unwrap();
+    let mut folders: Vec<_> = store
+        .folders()?
+        .into_iter()
+        .filter(|f| f.role.as_deref() == Some(role))
+        .collect();
+    folders.sort_by_cached_key(|f| f.name.to_lowercase());
+    if let Some(f) = folders.first() {
+        return Ok(Some(MailView::Folder { id: f.id }));
+    }
+    let label = match role {
+        "sent" => "\\Sent",
+        "drafts" => "\\Draft",
+        _ => return Ok(None),
+    };
+    Ok(is_gmail(acc).then(|| MailView::Label { name: label.into() }))
+}
+
 /// Sent and Drafts first, then the person's own folders and labels, then the places mail is
 /// kept out of the way.
 fn rank(role: Option<&str>) -> u8 {
@@ -184,13 +208,16 @@ impl Shared {
             .collect();
         let mut rows = Vec::new();
         for id in ids {
-            let views = self.views(&id)?;
-            let Some(v) = views.iter().find(|v| v.role.as_deref() == Some(role)) else {
+            // An account removed since the ids were read is no longer in the list.
+            let Ok(acc) = self.account(&id) else {
+                continue;
+            };
+            let Some(view) = role_view(&acc, role)? else {
                 continue;
             };
             // Each account can hold the first rows of the merged page, so it gives offset + limit.
             let n = (offset + limit).min(u32::MAX as usize) as u32;
-            for thread in self.threads(&id, &v.view, 0, n)? {
+            for thread in self.threads(&id, &view, 0, n)? {
                 rows.push(AccountThread {
                     account_id: id.clone(),
                     thread,
