@@ -66,7 +66,7 @@ static partial class ImageUrls
 // What a web view may fetch and how its pages are served. The app's own view (the editor) loads
 // its files from one host and nothing remote. A mail view shows one email from memory at /m/<n>,
 // may fetch the images the person allowed for it and nothing else, and meets its links as
-// navigations to /l/<n>.
+// navigations to /l/<m>/<n>: the n-th link of email number m.
 sealed class RequestPolicy
 {
     public const string AppHost = "app.alazy.invalid";
@@ -75,6 +75,7 @@ sealed class RequestPolicy
     readonly string host;
     ImageSource[] allowed = [];
     string document = "";
+    string links = "/l/";
 
     RequestPolicy(string host) => this.host = host;
 
@@ -90,6 +91,7 @@ sealed class RequestPolicy
     {
         allowed = imageUrls.Select(ImageSource.From).OfType<ImageSource>().Distinct().ToArray();
         document = $"/m/{id}";
+        links = $"/l/{id}/";
         return new Uri($"https://{MailHost}{document}");
     }
 
@@ -105,11 +107,12 @@ sealed class RequestPolicy
         return context == RequestContext.Image && allowed.Any(s => s.Matches(uri));
     }
 
-    // A navigation to /l/<n> is the person following the n-th link of the email.
+    // A navigation to /l/<m>/<n> is the person following the n-th link of the email now open, as
+    // long as m is its number; a link of any other email is nothing.
     public int? LinkIndex(Uri uri)
     {
-        if (host != MailHost || !IsOwn(uri) || !uri.AbsolutePath.StartsWith("/l/")) return null;
-        var digits = uri.AbsolutePath[3..];
+        if (host != MailHost || document.Length == 0 || !IsOwn(uri) || !uri.AbsolutePath.StartsWith(links)) return null;
+        var digits = uri.AbsolutePath[links.Length..];
         return digits.Length is > 0 and < 7 && digits.All(char.IsAsciiDigit) ? int.Parse(digits) : null;
     }
 

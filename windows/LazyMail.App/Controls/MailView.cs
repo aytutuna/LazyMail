@@ -12,7 +12,7 @@ namespace LazyMail;
 // Shows one email as the top-level page of a web view of its own, with scripts off. The host
 // serves the page from memory with a content policy, answers every request itself (only the
 // images the person allowed go to the network) and meets every link as a navigation to
-// /l/<n>, which it looks up in the email's own link list. The web view is as tall as the email,
+// /l/<document>/<n>, which it looks up in the email's own link list. The web view is as tall as the email,
 // so a thread can stack several of them in one scroll viewer.
 sealed class MailView : UserControl
 {
@@ -178,8 +178,9 @@ sealed class MailView : UserControl
         {
             var web = view.CoreWebView2;
             web.CookieManager.DeleteAllCookies();
-            expected = policy.Open(++lastId, imagesAllowed ? ImageUrls.Find(mail!.Html) : []);
-            page = MailPage.Build(mail!, ActualTheme == ElementTheme.Dark, zoom);
+            var document = ++lastId;
+            expected = policy.Open(document, imagesAllowed ? ImageUrls.Find(mail!.Html) : []);
+            page = MailPage.Build(mail!, ActualTheme == ElementTheme.Dark, zoom, document);
             var done = loaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             web.Navigate(expected.AbsoluteUri);
             await done.Task;

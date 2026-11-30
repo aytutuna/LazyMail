@@ -143,21 +143,47 @@ public class RequestPolicyTests
     }
 
     [Theory]
-    [InlineData("https://mail.alazy.invalid/l/0", 0)]
-    [InlineData("https://MAIL.alazy.invalid/l/12", 12)]
-    [InlineData("https://mail.alazy.invalid/l/12?x=1", 12)]
-    [InlineData("https://mail.alazy.invalid/l/", null)]
-    [InlineData("https://mail.alazy.invalid/l/-1", null)]
-    [InlineData("https://mail.alazy.invalid/l/1x", null)]
-    [InlineData("https://mail.alazy.invalid/l/99999999999", null)]
-    [InlineData("https://mail.alazy.invalid/m/1", null)]
-    [InlineData("http://mail.alazy.invalid/l/0", null)]
-    [InlineData("https://example.com/l/0", null)]
-    [InlineData("https://mail.alazy.invalid.example.com/l/0", null)]
-    [InlineData("https://app.alazy.invalid/l/0", null)]
+    [InlineData("https://mail.alazy.invalid/l/5/0", 0)]
+    [InlineData("https://MAIL.alazy.invalid/l/5/12", 12)]
+    [InlineData("https://mail.alazy.invalid/l/5/12?x=1", 12)]
+    [InlineData("https://mail.alazy.invalid/l/5/", null)]
+    [InlineData("https://mail.alazy.invalid/l/5/-1", null)]
+    [InlineData("https://mail.alazy.invalid/l/5/1x", null)]
+    [InlineData("https://mail.alazy.invalid/l/5/99999999999", null)]
+    [InlineData("https://mail.alazy.invalid/l/5", null)]
+    [InlineData("https://mail.alazy.invalid/l/0", null)]
+    [InlineData("https://mail.alazy.invalid/l/4/0", null)]
+    [InlineData("https://mail.alazy.invalid/l/55/0", null)]
+    [InlineData("https://mail.alazy.invalid/l/5/1/2", null)]
+    [InlineData("https://mail.alazy.invalid/m/5", null)]
+    [InlineData("http://mail.alazy.invalid/l/5/0", null)]
+    [InlineData("https://example.com/l/5/0", null)]
+    [InlineData("https://mail.alazy.invalid.example.com/l/5/0", null)]
+    [InlineData("https://app.alazy.invalid/l/5/0", null)]
     public void ReadsTheLinkNumberOfARewrittenLink(string url, int? index)
     {
-        Assert.Equal(index, RequestPolicy.ForMail().LinkIndex(new Uri(url)));
+        var policy = RequestPolicy.ForMail();
+        policy.Open(5, []);
+        Assert.Equal(index, policy.LinkIndex(new Uri(url)));
+    }
+
+    [Fact]
+    public void ALinkOfAnEarlierEmailIsNothingOnceAnotherIsOpen()
+    {
+        var policy = RequestPolicy.ForMail();
+        policy.Open(1, []);
+        var old = new Uri($"https://{RequestPolicy.MailHost}/l/1/0");
+        Assert.Equal(0, policy.LinkIndex(old));
+        policy.Open(2, []);
+        Assert.Null(policy.LinkIndex(old));
+        Assert.Equal(0, policy.LinkIndex(new Uri($"https://{RequestPolicy.MailHost}/l/2/0")));
+    }
+
+    [Fact]
+    public void NoLinkIsReadBeforeAnEmailIsOpen()
+    {
+        Assert.Null(RequestPolicy.ForMail().LinkIndex(new Uri($"https://{RequestPolicy.MailHost}/l//0")));
+        Assert.Null(RequestPolicy.ForMail().LinkIndex(new Uri($"https://{RequestPolicy.MailHost}/l/0")));
     }
 
     [Fact]
@@ -173,7 +199,7 @@ public class RequestPolicyTests
         }
         Assert.False(policy.Permits(new Uri($"http://{RequestPolicy.AppHost}/editor.js"), RequestContext.Script));
         Assert.False(policy.Permits(new Uri($"https://{RequestPolicy.AppHost}.example.com/editor.js"), RequestContext.Script));
-        Assert.Null(policy.LinkIndex(new Uri($"https://{RequestPolicy.AppHost}/l/0")));
+        Assert.Null(policy.LinkIndex(new Uri($"https://{RequestPolicy.AppHost}/l/0/0")));
     }
 
     [Fact]
