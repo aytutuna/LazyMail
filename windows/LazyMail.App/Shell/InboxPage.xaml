@@ -2,13 +2,18 @@
     x:Class="LazyMail.InboxPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Loaded="OnLoaded">
+    xmlns:ap="using:Microsoft.UI.Xaml.Automation">
     <Grid Margin="24">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
         <TextBlock x:Uid="InboxTitle" Style="{StaticResource TitleTextBlockStyle}" />
-        <Grid x:Name="MailHost" x:Uid="MailView" Grid.Row="1" Margin="0,12,0,0" />
+        <Grid x:Name="MailHost" Grid.Row="1" Margin="0,12,0,0">
+            <TextBlock
+                x:Name="NoMessage"
+                x:Uid="NoMessage"
+                ap:AutomationProperties.AutomationId="NoMessage" />
+        </Grid>
     </Grid>
 </Page>

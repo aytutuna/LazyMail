@@ -1,0 +1,21 @@
+using System.Globalization;
+
+namespace LazyMail;
+
+// An email as the plain inputs the view needs: the cleaned HTML, the real address of each link
+// (the HTML points at /l/<n> for the n-th), the number of remote images left out, and whether
+// the email sets its own colours.
+sealed record MailContent(string Html, IReadOnlyList<string> Links, int RemoteImages, bool OwnColours);
+
+static class MailPage
+{
+    // An email that sets its own colours was written for a light page and stays on one.
+    public static string Build(MailContent mail, bool dark, double zoom)
+    {
+        var scheme = dark && !mail.OwnColours
+            ? "html { color-scheme: dark; background: #1c1c1e; color: #e5e5e7; } a { color: #8ab4ff; }"
+            : "html { color-scheme: light; background: #ffffff; color: #1c1c1e; }";
+        var factor = zoom.ToString("0.##", CultureInfo.InvariantCulture);
+        return $"<!doctype html><html><head><meta charset=\"utf-8\"><style>{scheme} body {{ margin: 8px; zoom: {factor}; }}</style></head><body>{mail.Html}</body></html>";
+    }
+}

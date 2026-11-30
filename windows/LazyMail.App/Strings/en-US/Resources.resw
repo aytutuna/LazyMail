@@ -16,8 +16,8 @@
   <data name="SettingsTitle" xml:space="preserve"><value>Settings</value></data>
   <data name="TodayTitle.Text" xml:space="preserve"><value>Today</value></data>
   <data name="InboxTitle.Text" xml:space="preserve"><value>Inbox</value></data>
+  <data name="NoMessage.Text" xml:space="preserve"><value>No message selected</value></data>
   <data name="OrganizeTitle.Text" xml:space="preserve"><value>Organize</value></data>
-  <data name="MailView.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Message</value></data>
   <data name="LostKeyTitle" xml:space="preserve"><value>Alazy cannot open your mail</value></data>
   <data name="LostKeyBody.Text" xml:space="preserve"><value>The key that protects the mail stored on this PC is gone, so the stored mail cannot be read. Nothing has been changed or deleted. Sign in to the Windows account that created the key, or remove the Alazy folder in %LOCALAPPDATA% to start again from the mail servers.</value></data>
   <data name="StartFailedTitle" xml:space="preserve"><value>Alazy cannot start</value></data>
@@ -27,4 +27,7 @@
   <data name="LinkPromptHost" xml:space="preserve"><value>This link goes to {0}</value></data>
   <data name="LinkPromptOpen" xml:space="preserve"><value>Open</value></data>
   <data name="LinkPromptCancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="MailViewName" xml:space="preserve"><value>Message</value></data>
+  <data name="MailImagesBlocked" xml:space="preserve"><value>Images from the web are blocked ({0})</value></data>
+  <data name="MailAllowImages" xml:space="preserve"><value>Allow images</value></data>
 </root>

@@ -32,7 +32,7 @@
 
   <!-- The web part, built by npm run build in web, sits beside the program. -->
   <Target Name="RequireWebPart" BeforeTargets="BeforeBuild">
-    <Error Condition="!Exists('$(WebDist)viewer.html')" Text="web/dist is missing; run npm ci and npm run build in web first." />
+    <Error Condition="!Exists('$(WebDist)editor.html')" Text="web/dist is missing; run npm ci and npm run build in web first." />
   </Target>
   <ItemGroup>
     <Content Include="$(WebDist)**" Link="web\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

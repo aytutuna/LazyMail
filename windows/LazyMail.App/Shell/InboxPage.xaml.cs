@@ -5,7 +5,7 @@ namespace LazyMail;
 
 public sealed partial class InboxPage : Page
 {
-    readonly MailWebView mail = new();
+    readonly MailView mail = new() { Visibility = Visibility.Collapsed };
 
     public InboxPage()
     {
@@ -14,10 +14,12 @@ public sealed partial class InboxPage : Page
         mail.LinkRequested += OnLink;
     }
 
-    async void OnLoaded(object sender, RoutedEventArgs e)
+    // The page opens with no email selected; the list that selects one comes with the inbox.
+    internal async Task ShowMessage(MailContent content)
     {
-        await mail.Start(Path.Combine(AppContext.BaseDirectory, "web"));
-        mail.Show(RequestPolicy.ViewerPage, []);
+        NoMessage.Visibility = Visibility.Collapsed;
+        mail.Visibility = Visibility.Visible;
+        await mail.Show(content);
     }
 
     async void OnLink(LinkDecision link)

@@ -1,15 +1,13 @@
 using System.Runtime.InteropServices.WindowsRuntime;
-using System.Text;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Web.WebView2.Core;
 using Windows.Storage.Streams;
 
 namespace LazyMail;
 
-// Hosts the web part. Everything the page asks for goes through the request policy, the
-// sandboxed email frame included, and every link goes to the host to decide. The page's own
-// files are answered here too, since a folder mapped to a virtual host is served without
-// the filter or a policy header being involved.
+// Hosts the web part's editor page. Everything the page asks for goes through the request
+// policy, and its own files are answered here too, since a folder mapped to a virtual host is
+// served without the filter or a policy header being involved. Emails are read in MailView.
 sealed class MailWebView : UserControl
 {
     static readonly Dictionary<string, string> ContentTypes = new()
@@ -20,7 +18,7 @@ sealed class MailWebView : UserControl
     };
 
     readonly WebView2 view = new();
-    readonly RequestPolicy policy = new();
+    readonly RequestPolicy policy = RequestPolicy.ForApp();
     readonly List<string> blocked = [];
     string contentFolder = "";
     bool started;
@@ -30,7 +28,8 @@ sealed class MailWebView : UserControl
     // The requests the filter refused, for tests.
     public IReadOnlyList<string> Blocked => blocked;
 
-    public event Action<LinkDecision>? LinkRequested;
+    internal CoreWebView2? Core => view.CoreWebView2;
+
     public event Action<string>? MessageReceived;
     public event Action? PageLoaded;
 
@@ -39,7 +38,7 @@ sealed class MailWebView : UserControl
         if (started) return;
         started = true;
         contentFolder = Path.GetFullPath(folder);
-        await view.EnsureCoreWebView2Async();
+        await view.EnsureCoreWebView2Async(await WebEnvironment.Get());
         var web = view.CoreWebView2;
         web.Settings.AreDevToolsEnabled = false;
         web.Settings.AreDefaultContextMenusEnabled = false;
@@ -49,28 +48,15 @@ sealed class MailWebView : UserControl
         web.Settings.IsGeneralAutofillEnabled = false;
         web.Settings.IsPasswordAutosaveEnabled = false;
 
-        // The kinds overload is the one that also sees what the frames inside the page ask for.
+        // The kinds overload is the one that also sees what frames inside the page ask for.
         web.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
         web.WebResourceRequested += OnRequest;
         web.NavigationStarting += (_, e) =>
         {
-            if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var target) || !policy.IsOwn(target))
-            {
-                e.Cancel = true;
-                LinkRequested?.Invoke(LinkPolicy.Decide(e.Uri));
-            }
+            if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var target) || !policy.IsOwn(target)) e.Cancel = true;
         };
-        web.FrameNavigationStarting += (_, e) =>
-        {
-            if (e.Uri == "about:srcdoc") return;
-            e.Cancel = true;
-            LinkRequested?.Invoke(LinkPolicy.Decide(e.Uri));
-        };
-        web.NewWindowRequested += (_, e) =>
-        {
-            e.Handled = true;
-            LinkRequested?.Invoke(LinkPolicy.Decide(e.Uri));
-        };
+        web.FrameNavigationStarting += (_, e) => e.Cancel = true;
+        web.NewWindowRequested += (_, e) => e.Handled = true;
         web.WebMessageReceived += (_, e) =>
         {
             if (!policy.AcceptsMessage(e.Source)) return;
@@ -79,12 +65,8 @@ sealed class MailWebView : UserControl
         web.NavigationCompleted += (_, _) => PageLoaded?.Invoke();
     }
 
-    // The sources are the remote images the person allowed for what is shown now.
-    public void Show(string page, IEnumerable<string> allowedImages)
-    {
-        policy.Allow(allowedImages);
-        view.CoreWebView2.Navigate($"https://{RequestPolicy.VirtualHost}/{page}");
-    }
+    public void Show(string page) =>
+        view.CoreWebView2.Navigate($"https://{RequestPolicy.AppHost}/{page}");
 
     public void Post(string json) => view.CoreWebView2.PostWebMessageAsJson(json);
 
@@ -97,7 +79,6 @@ sealed class MailWebView : UserControl
             e.Response = sender.Environment.CreateWebResourceResponse(null, 403, "Blocked", "");
             return;
         }
-        if (!policy.IsOwn(uri)) return;
 
         var deferral = e.GetDeferral();
         try
@@ -121,11 +102,9 @@ sealed class MailWebView : UserControl
             || !ContentTypes.TryGetValue(Path.GetExtension(path), out var type))
             return web.Environment.CreateWebResourceResponse(null, 404, "Not Found", "");
 
-        var headers = new StringBuilder($"Content-Type: {type}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n");
-        if (policy.IsViewer(uri)) headers.Append($"Content-Security-Policy: {policy.HeaderPolicy()}\r\n");
         var stream = new InMemoryRandomAccessStream();
         await stream.WriteAsync(File.ReadAllBytes(path).AsBuffer());
         stream.Seek(0);
-        return web.Environment.CreateWebResourceResponse(stream, 200, "OK", headers.ToString());
+        return web.Environment.CreateWebResourceResponse(stream, 200, "OK", policy.Headers(type));
     }
 }

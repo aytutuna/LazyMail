@@ -14,6 +14,7 @@
     <Compile Include="..\LazyMail.App\Services\*.cs" />
     <Compile Include="..\LazyMail.App\Controls\LinkPolicy.cs" />
     <Compile Include="..\LazyMail.App\Controls\RequestPolicy.cs" />
+    <Compile Include="..\LazyMail.App\Controls\MailPage.cs" />
     <Compile Include="..\LazyMail.App\Generated\*.cs" />
   </ItemGroup>
 

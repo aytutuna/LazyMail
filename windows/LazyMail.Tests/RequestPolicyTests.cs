@@ -38,73 +38,25 @@ public class RequestPolicyTests
         Assert.Null(ImageSource.From(url));
     }
 
-    [Fact]
-    public void MatchesSchemeHostAndPortSeparately()
+    static RequestPolicy MailWith(params string[] images)
     {
-        var policy = new RequestPolicy();
-        policy.Allow(["https://img.example.com/a.png", "http://127.0.0.1:5000/x"]);
-        Assert.True(policy.Allows(new Uri("https://img.example.com/other.png")));
-        Assert.False(policy.Allows(new Uri("https://img.example.com:8443/a.png")));
-        Assert.False(policy.Allows(new Uri("http://img.example.com/a.png")));
-        Assert.False(policy.Allows(new Uri("https://evil.example.com/a.png")));
-        Assert.False(policy.Allows(new Uri("https://example.com/a.png")));
-        Assert.True(policy.Allows(new Uri("http://127.0.0.1:5000/pixel")));
-        Assert.False(policy.Allows(new Uri("http://127.0.0.1:5001/pixel")));
-        Assert.False(policy.Allows(new Uri("http://localhost:5000/pixel")));
+        var policy = RequestPolicy.ForMail();
+        policy.Open(1, images);
+        return policy;
     }
 
     [Fact]
-    public void AllowsOnlyItsOwnHostWithoutAList()
+    public void AnImageSourceMatchesSchemeHostAndPortSeparately()
     {
-        var policy = new RequestPolicy();
-        Assert.True(policy.Allows(new Uri($"https://{RequestPolicy.VirtualHost}/viewer.js")));
-        Assert.False(policy.Allows(new Uri($"http://{RequestPolicy.VirtualHost}/viewer.js")));
-        Assert.False(policy.Allows(new Uri("https://app.alazy.invalid.example.com/viewer.js")));
-        Assert.False(policy.Allows(new Uri("https://example.com/a.png")));
-        Assert.False(policy.Allows(new Uri("http://127.0.0.1:5000/pixel")));
-    }
-
-    [Fact]
-    public void ANewEmailReplacesTheList()
-    {
-        var policy = new RequestPolicy();
-        policy.Allow(["https://img.example.com/a.png"]);
-        policy.Allow([]);
-        Assert.False(policy.Allows(new Uri("https://img.example.com/a.png")));
-    }
-
-    [Fact]
-    public void ListsTheAllowedSourcesInTheHeaderPolicy()
-    {
-        var policy = new RequestPolicy();
-        Assert.Contains("img-src cid: data:;", policy.HeaderPolicy());
-        policy.Allow(["https://img.example.com/a.png", "https://x'; script-src *", "http://127.0.0.1:5000/x"]);
-        var header = policy.HeaderPolicy();
-        Assert.Contains("img-src cid: data: https://img.example.com http://127.0.0.1:5000;", header);
-        Assert.Contains("default-src 'none'", header);
-        Assert.Contains("frame-src about:", header);
-        Assert.DoesNotContain("script-src *", header);
-    }
-
-    [Fact]
-    public void ServesThePolicyHeaderOnlyWithTheViewerPage()
-    {
-        var policy = new RequestPolicy();
-        Assert.True(policy.IsViewer(new Uri($"https://{RequestPolicy.VirtualHost}/viewer.html?x=1")));
-        Assert.False(policy.IsViewer(new Uri($"https://{RequestPolicy.VirtualHost}/editor.html")));
-    }
-
-    [Theory]
-    [InlineData("https://app.alazy.invalid/viewer.html", true)]
-    [InlineData("https://APP.alazy.invalid/", true)]
-    [InlineData("https://evil.example.com/viewer.html", false)]
-    [InlineData("http://app.alazy.invalid/viewer.html", false)]
-    [InlineData("about:srcdoc", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void AcceptsMessagesOnlyFromItsOwnPage(string? source, bool accepted)
-    {
-        Assert.Equal(accepted, new RequestPolicy().AcceptsMessage(source));
+        var policy = MailWith("https://img.example.com/a.png", "http://127.0.0.1:5000/x");
+        Assert.True(policy.Permits(new Uri("https://img.example.com/other.png"), RequestContext.Image));
+        Assert.False(policy.Permits(new Uri("https://img.example.com:8443/a.png"), RequestContext.Image));
+        Assert.False(policy.Permits(new Uri("http://img.example.com/a.png"), RequestContext.Image));
+        Assert.False(policy.Permits(new Uri("https://evil.example.com/a.png"), RequestContext.Image));
+        Assert.False(policy.Permits(new Uri("https://example.com/a.png"), RequestContext.Image));
+        Assert.True(policy.Permits(new Uri("http://127.0.0.1:5000/pixel"), RequestContext.Image));
+        Assert.False(policy.Permits(new Uri("http://127.0.0.1:5001/pixel"), RequestContext.Image));
+        Assert.False(policy.Permits(new Uri("http://localhost:5000/pixel"), RequestContext.Image));
     }
 
     [Theory]
@@ -117,27 +69,151 @@ public class RequestPolicyTests
     [InlineData(RequestContext.Media, false)]
     [InlineData(RequestContext.Font, false)]
     [InlineData(RequestContext.Websocket, false)]
+    [InlineData(RequestContext.Ping, false)]
+    [InlineData(RequestContext.Other, false)]
     public void LetsAnAllowedHostLoadImagesOnly(RequestContext context, bool permitted)
     {
-        var policy = new RequestPolicy();
-        policy.Allow(["https://img.example.com/a.png"]);
-        Assert.Equal(permitted, policy.Permits(new Uri("https://img.example.com/a.png"), context));
+        Assert.Equal(permitted, MailWith("https://img.example.com/a.png").Permits(new Uri("https://img.example.com/a.png"), context));
+    }
+
+    [Fact]
+    public void AMailViewServesOnlyTheEmailItWasOpenedWith()
+    {
+        var policy = RequestPolicy.ForMail();
+        var uri = policy.Open(7, []);
+        Assert.Equal($"https://{RequestPolicy.MailHost}/m/7", uri.AbsoluteUri);
+        Assert.True(policy.Permits(uri, RequestContext.Document));
+        Assert.False(policy.Permits(new Uri($"https://{RequestPolicy.MailHost}/m/8"), RequestContext.Document));
+        Assert.False(policy.Permits(new Uri($"https://{RequestPolicy.MailHost}/m/7/x"), RequestContext.Document));
+        Assert.False(policy.Permits(new Uri($"https://{RequestPolicy.MailHost}/l/0"), RequestContext.Document));
+        Assert.False(policy.Permits(uri, RequestContext.Image));
+        Assert.False(policy.Permits(uri, RequestContext.Stylesheet));
+        Assert.False(policy.Permits(new Uri($"http://{RequestPolicy.MailHost}/m/7"), RequestContext.Document));
+        Assert.False(policy.Permits(new Uri($"https://{RequestPolicy.AppHost}/editor.html"), RequestContext.Document));
+    }
+
+    [Fact]
+    public void OpeningAnotherEmailReplacesTheSourcesAndThePage()
+    {
+        var policy = RequestPolicy.ForMail();
+        var first = policy.Open(1, ["https://img.example.com/a.png"]);
+        var second = policy.Open(2, []);
+        Assert.False(policy.Permits(new Uri("https://img.example.com/a.png"), RequestContext.Image));
+        Assert.False(policy.Permits(first, RequestContext.Document));
+        Assert.True(policy.Permits(second, RequestContext.Document));
     }
 
     [Theory]
-    [InlineData(RequestContext.Image)]
-    [InlineData(RequestContext.Document)]
-    [InlineData(RequestContext.Script)]
-    [InlineData(RequestContext.Fetch)]
-    [InlineData(RequestContext.XmlHttpRequest)]
-    [InlineData(RequestContext.Stylesheet)]
-    [InlineData(RequestContext.Media)]
-    [InlineData(RequestContext.Font)]
-    [InlineData(RequestContext.Websocket)]
-    public void OwnHostPassesInEveryContextAndOthersDoNot(RequestContext context)
+    [InlineData("https://mail.alazy.invalid/l/0", 0)]
+    [InlineData("https://MAIL.alazy.invalid/l/12", 12)]
+    [InlineData("https://mail.alazy.invalid/l/12?x=1", 12)]
+    [InlineData("https://mail.alazy.invalid/l/", null)]
+    [InlineData("https://mail.alazy.invalid/l/-1", null)]
+    [InlineData("https://mail.alazy.invalid/l/1x", null)]
+    [InlineData("https://mail.alazy.invalid/l/99999999999", null)]
+    [InlineData("https://mail.alazy.invalid/m/1", null)]
+    [InlineData("http://mail.alazy.invalid/l/0", null)]
+    [InlineData("https://example.com/l/0", null)]
+    [InlineData("https://mail.alazy.invalid.example.com/l/0", null)]
+    [InlineData("https://app.alazy.invalid/l/0", null)]
+    public void ReadsTheLinkNumberOfARewrittenLink(string url, int? index)
     {
-        var policy = new RequestPolicy();
-        Assert.True(policy.Permits(new Uri($"https://{RequestPolicy.VirtualHost}/viewer.js"), context));
-        Assert.False(policy.Permits(new Uri("https://img.example.com/a.png"), context));
+        Assert.Equal(index, RequestPolicy.ForMail().LinkIndex(new Uri(url)));
+    }
+
+    [Fact]
+    public void TheAppViewLoadsItsOwnFilesInAnyContextAndNothingElse()
+    {
+        var policy = RequestPolicy.ForApp();
+        foreach (var context in Enum.GetValues<RequestContext>())
+        {
+            Assert.True(policy.Permits(new Uri($"https://{RequestPolicy.AppHost}/editor.js"), context));
+            Assert.False(policy.Permits(new Uri("https://img.example.com/a.png"), context));
+            Assert.False(policy.Permits(new Uri("http://127.0.0.1:5000/pixel"), context));
+            Assert.False(policy.Permits(new Uri($"https://{RequestPolicy.MailHost}/m/0"), context));
+        }
+        Assert.False(policy.Permits(new Uri($"http://{RequestPolicy.AppHost}/editor.js"), RequestContext.Script));
+        Assert.False(policy.Permits(new Uri($"https://{RequestPolicy.AppHost}.example.com/editor.js"), RequestContext.Script));
+        Assert.Null(policy.LinkIndex(new Uri($"https://{RequestPolicy.AppHost}/l/0")));
+    }
+
+    [Fact]
+    public void ListsTheAllowedSourcesInTheMailPolicy()
+    {
+        var none = MailWith().HeaderPolicy();
+        Assert.Contains("img-src cid: data:;", none);
+        var policy = MailWith("https://img.example.com/a.png", "https://x'; script-src *", "http://127.0.0.1:5000/x").HeaderPolicy();
+        Assert.Contains("img-src cid: data: https://img.example.com http://127.0.0.1:5000;", policy);
+        foreach (var directive in new[] { "default-src 'none'", "style-src 'unsafe-inline'", "base-uri 'none'", "form-action 'none'", "frame-src 'none'" })
+            Assert.Contains(directive, policy);
+        Assert.DoesNotContain("script-src", policy);
+    }
+
+    [Fact]
+    public void ServesAMailPageWithItsPolicyAndNoReferrer()
+    {
+        var policy = MailWith("https://img.example.com/a.png");
+        var headers = policy.Headers("text/html; charset=utf-8");
+        Assert.Contains($"Content-Security-Policy: {policy.HeaderPolicy()}\r\n", headers);
+        Assert.Contains("Referrer-Policy: no-referrer\r\n", headers);
+        Assert.Contains("X-DNS-Prefetch-Control: off\r\n", headers);
+        Assert.Contains("X-Content-Type-Options: nosniff\r\n", headers);
+        Assert.Contains("Cache-Control: no-store\r\n", headers);
+        Assert.Contains("Content-Type: text/html; charset=utf-8\r\n", headers);
+    }
+
+    [Fact]
+    public void TheCheckCanLeaveThePolicyHeaderOut()
+    {
+        var headers = MailWith().Headers("text/html; charset=utf-8", withPolicy: false);
+        Assert.DoesNotContain("Content-Security-Policy", headers);
+        Assert.Contains("Referrer-Policy: no-referrer", headers);
+    }
+
+    [Fact]
+    public void TheEditorPageGetsScriptsFromItsOwnHostAndDataImagesOnly()
+    {
+        var policy = RequestPolicy.ForApp();
+        var page = policy.Headers("text/html; charset=utf-8");
+        Assert.Contains("script-src 'self'", page);
+        Assert.Contains("img-src data:;", page);
+        Assert.Contains("default-src 'none'", page);
+        Assert.DoesNotContain("Referrer-Policy", page);
+        Assert.DoesNotContain("Content-Security-Policy", policy.Headers("text/javascript; charset=utf-8"));
+    }
+
+    [Theory]
+    [InlineData("https://app.alazy.invalid/editor.html", true)]
+    [InlineData("https://APP.alazy.invalid/", true)]
+    [InlineData("https://evil.example.com/editor.html", false)]
+    [InlineData("https://mail.alazy.invalid/m/1", false)]
+    [InlineData("http://app.alazy.invalid/editor.html", false)]
+    [InlineData("about:srcdoc", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void AcceptsMessagesOnlyFromItsOwnPage(string? source, bool accepted)
+    {
+        Assert.Equal(accepted, RequestPolicy.ForApp().AcceptsMessage(source));
+    }
+
+    [Fact]
+    public void FindsTheImageAddressesOfAnEmail()
+    {
+        var html = """
+            <img src="https://a.example.com/x.png"><img srcset="https://b.example.com/1.png 1x, https://c.example.com:8443/2.png 2x">
+            <td background='http://127.0.0.1:5000/bg'><div style="background:url(https://d.example.com/p?a=1&amp;b=2)"></div>
+            <style>.x { background: url("https://e.example.com/q.png"); }</style>
+            """;
+        var sources = ImageUrls.Find(html).Select(ImageSource.From).OfType<ImageSource>().Select(s => s.ToString()).ToArray();
+        Assert.Equal(
+            ["https://a.example.com", "https://b.example.com", "https://c.example.com:8443", "http://127.0.0.1:5000", "https://d.example.com", "https://e.example.com"],
+            sources);
+    }
+
+    [Fact]
+    public void AnAddressThatCannotBeASourceIsLeftOut()
+    {
+        var html = """<img src="http://tracker.example.com/x.png"><img src="data:image/png;base64,AAAA">""";
+        Assert.Empty(ImageUrls.Find(html).Select(ImageSource.From).OfType<ImageSource>());
     }
 }

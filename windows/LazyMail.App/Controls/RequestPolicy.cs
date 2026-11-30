@@ -50,39 +50,87 @@ readonly record struct ImageSource(string Scheme, string Host, int Port)
 // The kinds of request the web view reports, named as WebView2 names them.
 public enum RequestContext { Other, Document, Stylesheet, Image, Media, Font, Script, XmlHttpRequest, Fetch, TextTrack, EventSource, Websocket, Manifest, SignedExchange, Ping, CspViolationReport }
 
-// What the web view may fetch: its own pages and the sources the person allowed for the email
-// on screen. Also the policy header the viewer page is served with.
+// The image sources an email asks for, found in its markup and CSS. This reads every web address
+// in the text, which also takes in ones that are only shown as text; that does no harm, because a
+// source only ever lets that host answer image requests.
+static partial class ImageUrls
+{
+    [GeneratedRegex(@"https?://[^\s""'<>()\\]+", RegexOptions.IgnoreCase)]
+    private static partial Regex Address();
+
+    public static IEnumerable<string> Find(string html) => Address().Matches(html).Select(m => m.Value);
+}
+
+// What a web view may fetch and how its pages are served. The app's own view (the editor) loads
+// its files from one host and nothing remote. A mail view shows one email from memory at /m/<n>,
+// may fetch the images the person allowed for it and nothing else, and meets its links as
+// navigations to /l/<n>.
 sealed class RequestPolicy
 {
-    public const string VirtualHost = "app.alazy.invalid";
-    public const string ViewerPage = "viewer.html";
+    public const string AppHost = "app.alazy.invalid";
+    public const string MailHost = "mail.alazy.invalid";
 
+    readonly string host;
     ImageSource[] allowed = [];
+    string document = "";
+
+    RequestPolicy(string host) => this.host = host;
+
+    public static RequestPolicy ForApp() => new(AppHost);
+
+    public static RequestPolicy ForMail() => new(MailHost);
 
     public IReadOnlyList<ImageSource> Allowed => allowed;
 
-    public void Allow(IEnumerable<string> urls) =>
-        allowed = urls.Select(ImageSource.From).OfType<ImageSource>().Distinct().ToArray();
+    // Starts the email with this number and the remote image addresses the person allowed for
+    // it, and returns the address it is served at.
+    public Uri Open(int id, IEnumerable<string> imageUrls)
+    {
+        allowed = imageUrls.Select(ImageSource.From).OfType<ImageSource>().Distinct().ToArray();
+        document = $"/m/{id}";
+        return new Uri($"https://{MailHost}{document}");
+    }
 
     public bool IsOwn(Uri uri) =>
-        uri.Scheme == Uri.UriSchemeHttps && string.Equals(uri.Host, VirtualHost, StringComparison.OrdinalIgnoreCase);
+        uri.Scheme == Uri.UriSchemeHttps && string.Equals(uri.Host, host, StringComparison.OrdinalIgnoreCase);
 
-    public bool Allows(Uri uri) => IsOwn(uri) || allowed.Any(s => s.Matches(uri));
+    // Remote sources are for images only. The app's files load in any context; a mail view
+    // loads only the email it was opened with.
+    public bool Permits(Uri uri, RequestContext context)
+    {
+        if (IsOwn(uri))
+            return host == AppHost || (context == RequestContext.Document && uri.AbsolutePath == document);
+        return context == RequestContext.Image && allowed.Any(s => s.Matches(uri));
+    }
 
-    // Remote sources are for images only; the page's own files load in any context.
-    public bool Permits(Uri uri, RequestContext context) =>
-        IsOwn(uri) || (context == RequestContext.Image && Allows(uri));
+    // A navigation to /l/<n> is the person following the n-th link of the email.
+    public int? LinkIndex(Uri uri)
+    {
+        if (host != MailHost || !IsOwn(uri) || !uri.AbsolutePath.StartsWith("/l/")) return null;
+        var digits = uri.AbsolutePath[3..];
+        return digits.Length is > 0 and < 7 && digits.All(char.IsAsciiDigit) ? int.Parse(digits) : null;
+    }
 
     // Only the top frame of our own page may talk to the host. Frames inside it report to
     // their own CoreWebView2Frame, and the source of those is never the virtual host.
     public bool AcceptsMessage(string? source) =>
         Uri.TryCreate(source, UriKind.Absolute, out var uri) && IsOwn(uri);
 
-    public bool IsViewer(Uri uri) => IsOwn(uri) && uri.AbsolutePath == "/" + ViewerPage;
+    public string Headers(string contentType, bool withPolicy = true)
+    {
+        var headers = $"Content-Type: {contentType}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n";
+        if (withPolicy && contentType.StartsWith("text/html"))
+            headers += $"Content-Security-Policy: {HeaderPolicy()}\r\n";
+        if (host == MailHost)
+            headers += "Referrer-Policy: no-referrer\r\nX-DNS-Prefetch-Control: off\r\n";
+        return headers;
+    }
 
     public string HeaderPolicy()
     {
+        if (host == AppHost)
+            return "default-src 'none'; script-src 'self'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'";
         var images = string.Concat(allowed.Select(s => " " + s));
-        return $"default-src 'none'; script-src 'self'; img-src cid: data:{images}; style-src 'unsafe-inline'; frame-src about:";
+        return $"default-src 'none'; img-src cid: data:{images}; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-src 'none'";
     }
 }
