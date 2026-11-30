@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/viewer.ts src/editor.ts --bundle --format=esm --target=es2022 --outdir=dist && node -e \"for (const f of ['viewer.html', 'editor.html']) require('fs').copyFileSync(f, 'dist/' + f)\" && node scripts/write-policy.ts && node scripts/check-dist.ts",
-    "check": "tsc --noEmit",
+    "build": "esbuild src/editor.ts --bundle --format=esm --target=es2022 --outdir=dist && node -e \"for (const f of ['editor.html']) require('fs').copyFileSync(f, 'dist/' + f)\" && node scripts/check-dist.ts",
+    "check": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "test": "node --test \"test/*.test.ts\""
   },
   "devDependencies": {

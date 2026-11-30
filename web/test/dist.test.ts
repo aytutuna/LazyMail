@@ -16,6 +16,6 @@ test("protocol-relative addresses are found", () => {
 
 test("comments and local paths are not", () => {
   assert.ok(!holdsRemoteAddress("const a = 1; // a note\n// another\n"));
-  assert.ok(!holdsRemoteAddress('<script type="module" src="viewer.js"></script>'));
+  assert.ok(!holdsRemoteAddress('<script type="module" src="editor.js"></script>'));
   assert.ok(!holdsRemoteAddress('a = "/path/to"'));
 });

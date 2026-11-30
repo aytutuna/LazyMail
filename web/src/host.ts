@@ -1,4 +1,3 @@
-export type Link = { href: string; text: string };
 export type Format = "rich" | "plain";
 
 export type QuoteMessage = {
@@ -13,7 +12,6 @@ export type QuoteMessage = {
 
 // What the host tells a page.
 export type ToPage =
-  | { type: "show"; id: string; html?: string; text?: string; links: Link[]; blocked: number; allowed: string[]; dark: boolean }
   | { type: "set-content"; format: Format; html: string; text: string; quote?: QuoteMessage; signature: string; pasteAsText: boolean }
   | { type: "get-content"; id: string }
   | { type: "insert-html"; html: string }
@@ -21,15 +19,11 @@ export type ToPage =
 
 // What a page tells the host.
 export type ToHost =
-  | { type: "loaded"; id: string }
-  | { type: "allow-images"; id: string }
   | { type: "content"; id: string; format: Format; html: string; text: string }
   | { type: "paste-html"; html: string }
   | { type: "changed" };
 
 export const MAX_TEXT = 16 * 1024 * 1024;
-const MAX_LINKS = 2000;
-const MAX_ALLOWED = 64;
 const MAX_ID = 64;
 
 export type Parsed<T> = { ok: true; msg: T } | { ok: false; reason: "unknown" | "invalid" | "too-large" };
@@ -58,19 +52,6 @@ function strList(v: unknown, maxItems: number, maxLen: number): string[] | null 
   return out;
 }
 
-function links(v: unknown): Link[] | null {
-  if (!Array.isArray(v) || v.length > MAX_LINKS) return null;
-  const out: Link[] = [];
-  for (const item of v) {
-    if (typeof item !== "object" || item === null) return null;
-    const href = str((item as Obj).href, 8192);
-    const text = str((item as Obj).text, 8192);
-    if (href === null || text === null) return null;
-    out.push({ href, text });
-  }
-  return out;
-}
-
 function format(v: unknown): Format | null {
   return v === "rich" || v === "plain" ? v : null;
 }
@@ -88,23 +69,6 @@ function quote(v: unknown): QuoteMessage | null {
   const html = str(o.html);
   if (from === null || date === null || subject === null || to === null || cc === null || html === null) return null;
   return { kind, from, to, cc, date, subject, html };
-}
-
-function parseShow(o: Obj): Parsed<ToPage> {
-  const id = str(o.id, MAX_ID);
-  const html = o.html === undefined ? undefined : str(o.html);
-  const text = o.text === undefined ? undefined : str(o.text);
-  const l = links(o.links ?? []);
-  const allowed = strList(o.allowed ?? [], MAX_ALLOWED, 300);
-  const blocked = o.blocked ?? 0;
-  const dark = o.dark ?? false;
-  if (html === null) return refuse(o.html);
-  if (text === null) return refuse(o.text);
-  if (id === null || l === null || allowed === null) return invalid;
-  if ((html === undefined) === (text === undefined)) return invalid;
-  if (typeof blocked !== "number" || !Number.isInteger(blocked) || blocked < 0) return invalid;
-  if (typeof dark !== "boolean") return invalid;
-  return { ok: true, msg: { type: "show", id, html, text, links: l, blocked, allowed, dark } };
 }
 
 function parseSetContent(o: Obj): Parsed<ToPage> {
@@ -125,8 +89,6 @@ export function parseToPage(data: unknown): Parsed<ToPage> {
   const o = asObject(data);
   if (!o) return invalid;
   switch (o.type) {
-    case "show":
-      return parseShow(o);
     case "set-content":
       return parseSetContent(o);
     case "get-content": {
@@ -150,11 +112,6 @@ export function parseToHost(data: unknown): Parsed<ToHost> {
   const o = asObject(data);
   if (!o) return invalid;
   switch (o.type) {
-    case "loaded":
-    case "allow-images": {
-      const id = str(o.id, MAX_ID);
-      return id === null ? invalid : { ok: true, msg: { type: o.type, id } };
-    }
     case "content": {
       const id = str(o.id, MAX_ID);
       const f = format(o.format);
