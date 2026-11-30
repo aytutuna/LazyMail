@@ -283,6 +283,35 @@ fn a_fragment_cannot_position_itself_over_the_page() {
 }
 
 #[test]
+fn a_fragment_cannot_move_by_inset_functions_variables_outline_or_offsets() {
+    for bad in [
+        "position:relative; inset:-400px auto auto auto",
+        "position:relative; inset-block-start:-400px",
+        "position:relative; top:calc(0px - 400px)",
+        "margin-top:calc(0px - 900px)",
+        "margin-top:calc(9px*-100)",
+        "--m:-9999px; margin-top:var(--m)",
+        "margin-top:var(--m)",
+        "outline:3000px solid #fff",
+        "box-shadow:0 0 0 3000px #fff",
+        "offset-path:path('M0 0 L0 -900'); offset-distance:100%",
+    ] {
+        let c = fragment(&format!("<p style=\"{bad}; color: red\">x</p>"));
+        for word in [
+            "inset", "top", "calc", "--", "var(", "outline", "shadow", "offset", "margin",
+        ] {
+            assert!(!c.html.contains(word), "{word} kept from {bad}: {}", c.html);
+        }
+        assert!(c.html.contains("color: red"), "{}", c.html);
+    }
+}
+
+#[test]
+fn text_keeps_no_attribute_values() {
+    assert_eq!(to_text("<p title=\"a>b\">x</p>"), "x");
+}
+
+#[test]
 fn text_is_made_from_html_in_lines() {
     let t = to_text("<style>p{x:y}</style><h1>A &amp; B</h1><p>one<br>two</p><script>x()</script><p>  three   four </p>");
     assert_eq!(t, "A & B\none\ntwo\nthree four");

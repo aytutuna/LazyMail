@@ -239,24 +239,62 @@ pub(super) fn declarations(css: &str, contained: bool) -> (String, u32) {
     (finish(out), count)
 }
 
-/// A declaration that takes an element out of the flow or above its neighbours.
+/// Properties a quoted part may keep: how its text and boxes look, nothing that places it. The
+/// rest (offsets, inset, outline, shadows, offset-path, transforms, z-index, custom properties)
+/// can move or paint over the page the quote sits in.
+const FRAGMENT_PREFIXES: [&str; 12] = [
+    "font",
+    "text-",
+    "background",
+    "border",
+    "padding",
+    "list-style",
+    "min-",
+    "max-",
+    "word-",
+    "line-",
+    "letter-",
+    "white-",
+];
+const FRAGMENT_NAMES: [&str; 15] = [
+    "color",
+    "width",
+    "height",
+    "display",
+    "direction",
+    "unicode-bidi",
+    "vertical-align",
+    "table-layout",
+    "empty-cells",
+    "caption-side",
+    "box-sizing",
+    "visibility",
+    "quotes",
+    "-webkit-text-fill-color",
+    "-webkit-text-size-adjust",
+];
+
+/// A declaration a quoted part must lose. Margins stay when they are plain lengths, since a
+/// negative one, or one worked out by a function or a variable, pulls the part over its
+/// neighbours.
 fn escapes_box(norm: &str) -> bool {
     let Some((name, value)) = norm.split_once(':') else {
-        return false;
+        return true;
     };
-    let name = name.trim();
-    match name {
-        "z-index" | "transform" | "-webkit-transform" | "-ms-transform" | "translate"
-        | "rotate" | "scale" => true,
-        "position" => !matches!(
-            value.trim().trim_end_matches("!important").trim(),
-            "static" | "relative"
-        ),
-        _ => {
-            (name.starts_with("margin") || matches!(name, "top" | "right" | "bottom" | "left"))
-                && negative(value)
-        }
+    let (name, value) = (name.trim(), value.trim());
+    if value.contains("var(") {
+        return true;
     }
+    if name == "position" {
+        return !matches!(
+            value.trim_end_matches("!important").trim(),
+            "static" | "relative"
+        );
+    }
+    if name.starts_with("margin") {
+        return value.contains('(') || negative(value);
+    }
+    !(FRAGMENT_NAMES.contains(&name) || FRAGMENT_PREFIXES.iter().any(|p| name.starts_with(p)))
 }
 
 /// Whether a value has a number below zero in it.
