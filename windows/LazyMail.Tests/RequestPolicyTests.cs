@@ -126,9 +126,9 @@ public class RequestPolicyTests
     [Fact]
     public void OnlyTheValidSourcesOfAMixedListReachThePolicy()
     {
-        var policy = MailWith("https:", "*", "'self'", "https://ok.example/x");
-        Assert.Contains("img-src cid: data: https://ok.example;", policy.HeaderPolicy());
-        Assert.Single(policy.Allowed);
+        var policy = MailWith("https:", "*", "'self'", "https://a.com/x", "https://ok.example");
+        Assert.Contains("img-src cid: data: https://a.com https://ok.example;", policy.HeaderPolicy());
+        Assert.Equal(2, policy.Allowed.Count);
     }
 
     [Fact]
