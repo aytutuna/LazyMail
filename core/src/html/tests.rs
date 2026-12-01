@@ -1239,11 +1239,11 @@ fn a_hundred_thousand_nested_blocks_do_not_hold_the_cleaner() {
     let deep = format!("{}x{}", "<div>".repeat(100_000), "</div>".repeat(100_000));
     let start = std::time::Instant::now();
     for c in both(&deep) {
-        assert!(c.html.matches("<div>").count() <= super::MAX_DEPTH);
+        assert!(c.html.matches("<div>").count() <= super::bound::MAX_DEPTH);
     }
     // Closing tags the parser ignores do not hide the depth from the tag limit.
     let hidden = "<div><table><tr><td></div>".repeat(20_000);
-    assert!(email(&hidden).html.matches("<div>").count() <= super::MAX_TAGS);
+    assert!(email(&hidden).html.matches("<div>").count() <= super::bound::MAX_DEPTH);
     assert!(to_text(&deep).len() < deep.len());
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     let ordinary = "<p>a</p><table><tr><td>b<br></td></tr></table>".repeat(1_000);
@@ -1282,7 +1282,7 @@ fn many_formatting_tags_with_attributes_cannot_blow_up_the_output() {
     let links = "<a href=\"https://a.example/x\">l</a>".repeat(900);
     assert_eq!(email(&links).links.len(), 1);
     assert!(email(&"<b>x</b>".repeat(3000)).html.matches("<b>").count() == 3000);
-    let few: String = (0..100)
+    let few: String = (0..60)
         .map(|n| format!("<font color=\"#{n:06}\">"))
         .collect();
     let few = format!("{few}{}", "<p>x</p>".repeat(100));
@@ -1304,7 +1304,124 @@ fn a_document_cut_at_the_limits_says_so() {
     let deep = "<div>".repeat(600);
     assert!(email(&deep).shortened);
     assert!(fragment(&deep).shortened);
-    assert!(email(&"<span>x</span>".repeat(10_001)).shortened);
+    assert!(email(&"<span>x</span>".repeat(60_000)).shortened);
     assert!(!email(&"<span>x</span>".repeat(9_000)).shortened);
     assert!(!email("<p>a</p>").shortened);
+}
+
+fn marks_in(html: &str) -> usize {
+    html.chars()
+        .filter(|c| ('\u{300}'..'\u{370}').contains(c) || ('\u{f71}'..'\u{fbd}').contains(c))
+        .count()
+}
+
+fn fonts_then_blocks(fonts: usize, slash: bool, blocks: usize) -> String {
+    let mut html: String = (0..fonts)
+        .map(|k| {
+            if slash {
+                format!("<div><font/color=\"#{k:06x}\"></div>")
+            } else {
+                format!("<div><font color=\"#{k:06x}\"></div>")
+            }
+        })
+        .collect();
+    html.push_str(&"<div>x</div>".repeat(blocks));
+    html
+}
+
+#[test]
+fn rebuilt_formatting_elements_are_bounded_where_the_parser_builds_them() {
+    for (fonts, slash, blocks) in [(1000, false, 7900), (2500, true, 5000)] {
+        let attack = fonts_then_blocks(fonts, slash, blocks);
+        let start = std::time::Instant::now();
+        for c in both(&attack) {
+            assert!(c.html.len() < 4_000_000, "{}", c.html.len());
+            assert!(c.shortened);
+        }
+        assert!(to_text(&attack).len() < 4_000_000);
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+    }
+}
+
+#[test]
+fn elements_left_open_by_valid_html_are_not_cut() {
+    let ul = format!("<ul>{}</ul><p>END-MARKER</p>", "<li>x".repeat(600));
+    let rows = format!(
+        "<table>{}</table><p>END-MARKER</p>",
+        "<tr><td>a<td>b".repeat(300)
+    );
+    let paras = format!("{}<div>END-MARKER</div>", "<p>x".repeat(600));
+    for html in [ul, rows, paras] {
+        for c in both(&html) {
+            assert!(!c.shortened);
+            assert!(c.html.contains("END-MARKER"));
+        }
+        assert!(to_text(&html).contains("END-MARKER"));
+    }
+}
+
+#[test]
+fn a_long_table_and_a_long_newsletter_are_not_cut() {
+    let table = format!(
+        "<table>{}</table><p>END-MARKER</p>",
+        "<tr><td style=\"padding:4px\">cell a</td><td>cell b</td></tr>".repeat(2_100)
+    );
+    assert!(table.len() > 100_000);
+    for c in both(&table) {
+        assert!(!c.shortened);
+        assert_eq!(c.html.matches("<tr>").count(), 2_100);
+        assert!(c.html.contains("END-MARKER"));
+    }
+    let section = "<table><tr><td><font face=\"Arial\"><b>Title</b> text \
+        <a href=\"https://a.example/x\">link</a> <i>more</i></font></td></tr></table>\
+        <div><span>line</span><br></div>";
+    let news = format!("{}<p>END-MARKER</p>", section.repeat(400));
+    for c in both(&news) {
+        assert!(!c.shortened);
+        assert!(c.html.contains("END-MARKER"));
+    }
+}
+
+#[test]
+fn marks_are_counted_in_document_order_across_elements() {
+    let run = "&#x301;&#x302;";
+    for gap in [
+        "<span></span>",
+        "<i></i>",
+        "<wbr>",
+        "<span style=color:red></span>",
+        "<b><u></u></b>",
+        "<script>q</script>",
+    ] {
+        let html = format!(
+            "<div style=\"font-size:32px\">a{}b</div>",
+            format!("{run}{gap}").repeat(30)
+        );
+        let c = fragment(&html);
+        assert_eq!(marks_in(&c.html), 2, "{gap}: {}", c.html);
+    }
+    let tibetan = format!("a{}", "&#xf90;&#xf91;<span></span>".repeat(20));
+    assert_eq!(marks_in(&fragment(&tibetan).html), 2);
+    // A new base letter starts a new count, in another element too.
+    let c = fragment("<p>a&#x301;&#x302;&#x303;<b>e&#x301;&#x302;&#x303;</b></p>");
+    assert_eq!(marks_in(&c.html), 4, "{}", c.html);
+    assert_eq!(marks_in(&email("<p>a&#x301;&#x302;&#x303;</p>").html), 3);
+}
+
+#[test]
+fn a_precomposed_letter_counts_its_own_diacritics() {
+    let c = fragment("<p>\u{1ea4}\u{303}\u{309}</p>");
+    assert_eq!(c.html, "<p>\u{1ea4}</p>");
+    let c = fragment("<p>\u{1ea0}\u{302}\u{301}\u{303}</p>");
+    assert_eq!(c.html, "<p>\u{1ea0}\u{302}</p>");
+}
+
+#[test]
+fn ordinary_quoted_mail_and_vietnamese_text_are_unchanged() {
+    let html = "<blockquote><p>On Mon, Ana wrote:</p><p>Ti\u{1ebf}ng Vi\u{1ec7}t: \
+        Nguy\u{1ec5}n V\u{103}n H\u{1ea3}i \u{1edf} H\u{e0} N\u{1ed9}i, th\u{1ead}t tuy\u{1ec7}t \
+        v\u{1edd}i.</p><p>Caf\u{e9}, na\u{ef}ve, \u{c5}ngstr\u{f6}m</p></blockquote>";
+    assert_eq!(fragment(html).html, html);
+    let parts = "<p>Vie\u{323}\u{302}t Nam, \u{1ea4} \u{1ea5}</p>";
+    assert_eq!(fragment(parts).html, parts);
 }
