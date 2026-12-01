@@ -19,10 +19,9 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         if (e is CoreEvent.SettingsChanged or CoreEvent.JoinRequested) await Guard(ShowAnswered);
     }
 
-    JoinProgress? join;
     bool showingCodes;
 
-    JoinProgress Join => join ??= new(
+    JoinProgress Join => Ctx.Join ??= new(
         nonce => Save(c => c.OfferJoin(nonce)),
         nonce => Host.Read(c => c.JoinCode(nonce)));
 
@@ -171,11 +170,13 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         showingCodes = true;
         try
         {
+            var requests = await Host.Read(c => c.JoinRequests());
+            Join.Retain(requests.Select(r => r.Nonce));
             var answered = await Join.Answered();
             if (answered.Count == 0) return;
-            var requests = await Host.Read(c => c.JoinRequests());
-            foreach (var (nonce, mine) in answered)
+            for (var i = 0; i < answered.Count; i++)
             {
+                var (nonce, mine) = answered[i];
                 var request = requests.FirstOrDefault(r => r.Nonce == nonce);
                 if (request is null) continue;
                 var typed = new TextBox { Header = string.Format(Strings.Get("DevicesTypeCode"), request.Name), MinWidth = 160 };
@@ -185,7 +186,18 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
                     Spacing = 8,
                     Children = { Line(string.Format(Strings.Get("DevicesReadOut"), request.Name, mine)), typed },
                 };
-                if (await Dialog(Strings.Get("DevicesAllowTitle"), content, "DevicesAllow", "Cancel"))
+                bool allowed;
+                try
+                {
+                    allowed = await Dialog(Strings.Get("DevicesAllowTitle"), content, "DevicesAllow", "Cancel");
+                }
+                catch
+                {
+                    // Another dialog is open; the code comes up again on the next change.
+                    foreach (var (left, _) in answered.Skip(i)) Join.Restore(left);
+                    throw;
+                }
+                if (allowed)
                 {
                     var entered = typed.Text.Trim();
                     await Save(c => c.ApproveJoin(nonce, entered));

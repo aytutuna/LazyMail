@@ -7,7 +7,11 @@ using uniffi.lazymail_core;
 
 namespace LazyMail;
 
-sealed record SettingsContext(CoreHost Host, LocalSettings Local, Window Window, Action OpenOrganize);
+sealed record SettingsContext(CoreHost Host, LocalSettings Local, Window Window, Action OpenOrganize)
+{
+    // Kept here so it survives moving to another section and back.
+    public JoinProgress? Join { get; set; }
+}
 
 readonly record struct Choice(string Value, string Label)
 {

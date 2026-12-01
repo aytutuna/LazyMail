@@ -86,13 +86,33 @@ sealed class JoinProgress(Func<string, Task> offer, Func<string, Task<string?>> 
 
     public void Forget(string nonce) => waiting.Remove(nonce);
 
+    // Back on the list, for a code that could not be shown yet.
+    public void Restore(string nonce)
+    {
+        if (!waiting.Contains(nonce)) waiting.Add(nonce);
+    }
+
+    // A request that has left the folder, answered by another device or expired, is not waited for any more.
+    public void Retain(IEnumerable<string> listed) => waiting.RemoveAll(n => !listed.Contains(n));
+
     // The requests whose new device has answered, with the code to read out. They stop waiting.
     public async Task<List<(string Nonce, string Code)>> Answered()
     {
         var found = new List<(string, string)>();
         foreach (var nonce in waiting.ToList())
         {
-            if (await code(nonce) is not { } shown) continue;
+            string? shown;
+            try
+            {
+                shown = await code(nonce);
+            }
+            catch (CoreException e) when (e is CoreException.NotFound or CoreException.Invalid or CoreException.Sync)
+            {
+                // The core reports a request that has left the folder as a Sync error ("no such join request").
+                waiting.Remove(nonce);
+                continue;
+            }
+            if (shown is null) continue;
             waiting.Remove(nonce);
             found.Add((nonce, shown));
         }

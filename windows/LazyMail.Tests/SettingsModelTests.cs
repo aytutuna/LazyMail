@@ -77,6 +77,34 @@ public class SettingsModelTests
     }
 
     [Fact]
+    public async Task ARequestThatHasGoneDoesNotStopTheOthers()
+    {
+        var join = new JoinProgress(_ => Task.CompletedTask, nonce =>
+            nonce == "gone" ? throw new CoreException.Sync("no such join request") : Task.FromResult<string?>("1234"));
+        await join.Allow("gone");
+        await join.Allow("here");
+
+        Assert.Equal([("here", "1234")], await join.Answered());
+        Assert.False(join.Waiting("gone"));
+    }
+
+    [Fact]
+    public async Task RequestsNoLongerListedAreForgottenAndALostCodeCanBePutBack()
+    {
+        var join = new JoinProgress(_ => Task.CompletedTask, _ => Task.FromResult<string?>("1234"));
+        await join.Allow("a");
+        await join.Allow("b");
+        join.Retain(["b"]);
+        Assert.False(join.Waiting("a"));
+        Assert.True(join.Waiting("b"));
+
+        var answered = await join.Answered();
+        Assert.False(join.Waiting("b"));
+        join.Restore(answered[0].Nonce);
+        Assert.True(join.Waiting("b"));
+    }
+
+    [Fact]
     public async Task AllowingWritesTheOfferAndTheCodeComesOnlyAfterTheNewDeviceAnswers()
     {
         var steps = new List<string>();
