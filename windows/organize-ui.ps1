@@ -108,6 +108,15 @@ function Count-Inbox($fixture) {
     $text
 }
 
+function Set-Text($element, [string] $value) {
+    $element.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($value)
+}
+
+function Expand-It($element) {
+    $pattern = $element.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern)
+    if ($pattern.Current.ExpandCollapseState -ne 'Expanded') { $pattern.Expand() }
+}
+
 function Dialog-Text($window, [string] $pattern) {
     Wait-Until { Text-Like $window $pattern } "a dialog saying '$pattern'" 30
 }
@@ -128,6 +137,21 @@ try {
     if (-not (Text-Like $window '^Receipts: \d+ senders')) { throw 'the plan shows no Receipts folder' }
     if (-not (Text-Like $window '^Unsure: ')) { throw 'the plan shows no Unsure folder' }
     if (-not (Text-Like $window '^Protected senders \(\d+\)') -and -not (By-Id $window 'OrganizeProtected')) { throw 'the protected list is missing' }
+
+    # An address or domain the person adds is listed and can be taken off again, from its own
+    # row and through the box.
+    Expand-It (Wait-Until { By-Id $window 'OrganizeProtected' } 'the protected list' 30)
+    Set-Text (By-Id $window 'OrganizeNewProtected') 'example.com'
+    Press-Id $window 'OrganizeProtect'
+    Wait-Until { Text-Like $window '^example\.com: added by you' } 'the added domain in the list' 30 | Out-Null
+    Press $window 'Stop protecting example.com'
+    Wait-Until { if (-not (Text-Like $window '^example\.com: added by you')) { $true } } 'the added domain to leave the list' 30 | Out-Null
+    Set-Text (By-Id $window 'OrganizeNewProtected') 'example.com'
+    Press-Id $window 'OrganizeProtect'
+    Wait-Until { Text-Like $window '^example\.com: added by you' } 'the added domain again' 30 | Out-Null
+    Set-Text (By-Id $window 'OrganizeNewProtected') 'example.com'
+    Press-Id $window 'OrganizeUnprotect'
+    Wait-Until { if (-not (Text-Like $window '^example\.com: added by you')) { $true } } 'the domain to leave through the box' 30 | Out-Null
 
     $before = Wait-Until { $t = Text-Of $window 'OrganizeMoveSummary'; if ($t -match '^(\d+) messages would move') { [int]$Matches[1] } } 'the move summary'
     if ($before -le 0) { throw 'the plan has nothing to move' }
@@ -187,6 +211,38 @@ try {
     Stop-Fixture $run
 }
 
+# Mail that arrives between Label and Move is not moved by Move mail and stays a proposal
+
+$run = Start-Fixture 'local'
+try {
+    $window = Open-Organize $run
+    Wait-Until { (Text-Of $window 'OrganizeEngine') -match 'Fixture local' } 'the engine line' 30 | Out-Null
+    Press-Id $window 'OrganizeLook'
+    Wait-Until { (Text-Of $window 'OrganizeLookResult') -match 'senders sorted' } 'the look to finish' | Out-Null
+    $planned = Wait-Until { $t = Text-Of $window 'OrganizeMoveSummary'; if ($t -match '^(\d+) messages would move') { [int]$Matches[1] } } 'the move summary'
+    Press-Id $window 'OrganizeLabel'
+    Wait-Until { (Text-Of $window 'OrganizeLabelResult') -match '^Labelled \d+ messages' } 'the labels' | Out-Null
+
+    $fixture = Wait-Until { Window-Named $run.Process 'Fixture tools' } 'the fixture tools window' 30
+    $inbox0 = Count-Inbox $fixture
+    Invoke-It (Wait-Until { By-Id $fixture 'FixtureSeedMore' } 'the seed button' 30)
+    $boxes = Wait-Until { $b = Check-Boxes $window; if ($b.Count -ge 1) { , $b } } 'proposals for the mail that arrived after the labels' 150
+    $inbox1 = Count-Inbox $fixture
+    if ($inbox1 -le $inbox0) { throw "the new mail is not in the Inbox: it went from $inbox0 to $inbox1" }
+
+    Press-Id $window 'OrganizeMove'
+    Dialog-Text $window '^\d+ messages move into \d+ folders' | Out-Null
+    Press $window 'Move'
+    $moved = Wait-Until { $t = Text-Of $window 'OrganizeMoveResult'; if ($t -match '^Moved (\d+)') { [int]$Matches[1] } } 'the moves'
+    if ($moved -ne $planned) { throw "$moved messages moved, not the $planned the labels were put on" }
+    $inbox2 = Count-Inbox $fixture
+    if ($inbox2 -ne $inbox1 - $moved) { throw "the Inbox went from $inbox1 to $inbox2 after $moved moves" }
+    $left = Wait-Until { $b = Check-Boxes $window; if ($b.Count -ge 1) { $b.Count } } 'the new mail to stay a proposal' 30
+    Write-Host "new mail after the labels: $($boxes.Count) proposals, $left after the move"
+} finally {
+    Stop-Fixture $run
+}
+
 # The Cloud fixture engine: nothing is sent until the notice and the cost have been accepted
 
 $run = Start-Fixture 'cloud'
@@ -204,7 +260,7 @@ try {
     Press-Id $window 'OrganizeLook'
     Dialog-Text $window '^To sort the mail of me@demo.test' | Out-Null
     Press $window 'Allow'
-    $cost = Dialog-Text $window 'would receive the sender, subject and the start of up to \d+ emails'
+    $cost = Dialog-Text $window 'would receive the sender, subject and the start of up to \d+ emails?'
     Write-Host "cost notice: $($cost.Current.Name)"
     if ($cost.Current.Name -notmatch 'Fixture cloud' -or $cost.Current.Name -notmatch '\$') { throw 'the cost notice names no recipient or price' }
     Press $window 'Cancel'
@@ -223,14 +279,14 @@ try {
     $fixture = Wait-Until { Window-Named $run.Process 'Fixture tools' } 'the fixture tools window' 30
     Invoke-It (Wait-Until { By-Id $fixture 'FixtureSeedMore' } 'the seed button' 30)
     Press-Id $window 'OrganizeCheckNew'
-    $cost = Dialog-Text $window 'would receive the sender, subject and the start of up to \d+ emails'
+    $cost = Dialog-Text $window 'would receive the sender, subject and the start of up to \d+ emails?'
     Write-Host "propose notice: $($cost.Current.Name)"
     if ($cost.Current.Name -notmatch 'Fixture cloud' -or $cost.Current.Name -notmatch '\$') { throw 'the notice for new mail names no recipient or price' }
     Press $window 'Cancel'
     Start-Sleep -Seconds 2
     if ((Check-Boxes $window).Count -gt 0) { throw 'proposals were made after the cost was refused' }
     Press-Id $window 'OrganizeCheckNew'
-    Dialog-Text $window 'would receive the sender, subject and the start of up to \d+ emails' | Out-Null
+    Dialog-Text $window 'would receive the sender, subject and the start of up to \d+ emails?' | Out-Null
     Press $window 'Start'
     Wait-Until { if ((Check-Boxes $window).Count -gt 0) { $true } } 'proposals for the new mail' | Out-Null
 } finally {
