@@ -55,10 +55,13 @@ vulkan = ["lazymail-ai/vulkan"]
 # A wrapping key kept in a plain file next to the data, for the command line tool and tests.
 # Anything that ships to people keeps the key in the platform's own store instead.
 dev-key = ["dep:chacha20poly1305"]
+# Demo data and stand-in engines for UI tests, and the exports that reach them. No shipped build
+# turns it on; CI checks that the release library has none of it.
+dev-fixture = ["lazymail-ai/fixture"]
 
 [dev-dependencies]
 wiremock = "0.6"
-lazymail-core = { path = ".", features = ["dev-key"] }
+lazymail-core = { path = ".", features = ["dev-key", "dev-fixture"] }
 tempfile = "3"
 lazymail-store = { path = "store", features = ["test-wrapper"] }
 lazymail-testserver = { path = "testserver" }

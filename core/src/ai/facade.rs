@@ -7,9 +7,10 @@ use crate::facade::Core;
 use super::*;
 
 impl Core {
-    /// Points the hosted engine and the providers at a server of the test's own.
+    /// Points the hosted engine and the providers at a server of the test's own. The fixture
+    /// build exports its own copy of this (see fixture.rs).
     #[doc(hidden)]
-    #[cfg(feature = "dev-key")]
+    #[cfg(all(feature = "dev-key", not(feature = "dev-fixture")))]
     pub fn set_ai_address_override(&self, address: Option<String>) {
         self.shared.ai.set_address_override(address);
     }
@@ -144,6 +145,12 @@ impl Core {
         listener: Option<Box<dyn AiTextListener>>,
     ) -> Result<AiAnswer, CoreError> {
         self.run(self.shared.ai_run(plan_id, listener))
+    }
+
+    /// Prices a request and says who would get it, without keeping anything to run. For the
+    /// person's own cloud key this is the number to show before each request.
+    pub fn ai_estimate(&self, request: AiTaskRequest) -> Result<AiEstimate, CoreError> {
+        self.run(self.shared.ai_estimate(request))
     }
 
     pub fn ai_discard(&self, plan_id: u64) {

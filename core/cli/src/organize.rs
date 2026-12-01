@@ -24,6 +24,8 @@ pub enum OrganizeCmd {
     Unprotect {
         entry: String,
     },
+    /// Who would receive a look and what it could cost, before it runs
+    Estimate,
     /// Ask the model about the Inbox senders that have no decision yet
     Look,
     /// What a sorting would do, counted per folder
@@ -92,6 +94,7 @@ pub fn organize(core: &Core, account: String, cmd: OrganizeCmd) -> Result<(), Fa
         OrganizeCmd::RemoveFolder { name } => print_settings(core.organize_remove_folder(a, name)?),
         OrganizeCmd::Protect { entry } => print_settings(core.organize_protect(a, entry)?),
         OrganizeCmd::Unprotect { entry } => print_settings(core.organize_unprotect(a, entry)?),
+        OrganizeCmd::Estimate => crate::ai::print_estimate(&core.organize_estimate(a)?),
         OrganizeCmd::Look => {
             let r = core.organize_look(a)?;
             println!(

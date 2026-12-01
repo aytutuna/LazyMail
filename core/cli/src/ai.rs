@@ -77,6 +77,20 @@ pub enum AiCmd {
         #[arg(long)]
         yes: bool,
     },
+    /// Who would receive a task and what it could cost, without keeping it to send. Item text
+    /// comes from standard input.
+    Estimate {
+        #[arg(long)]
+        task: String,
+        #[arg(long)]
+        instructions: String,
+        #[arg(long)]
+        account: Option<String>,
+        #[arg(long)]
+        engine: Option<String>,
+        #[arg(long, default_value_t = 400)]
+        max_output_tokens: u32,
+    },
     /// The AI log, newest first
     Log {
         #[arg(long, default_value_t = 20)]
@@ -287,6 +301,32 @@ pub fn ai(core: &Core, cmd: AiCmd) -> Result<(), Failure> {
                 println!();
             }
         }
+        AiCmd::Estimate {
+            task,
+            instructions,
+            account,
+            engine,
+            max_output_tokens,
+        } => {
+            let mut text = String::new();
+            std::io::stdin().read_to_string(&mut text)?;
+            let e = core.ai_estimate(AiTaskRequest {
+                name: task,
+                instructions,
+                items: vec![AiItem {
+                    kind: AiItemKind::Mail,
+                    account_id: account,
+                    decrypted: false,
+                    title: String::new(),
+                    text,
+                }],
+                schema_json: None,
+                size_limit: 20_000,
+                max_output_tokens,
+                engine_id: engine,
+            })?;
+            print_estimate(&e);
+        }
         AiCmd::Log { limit, offset } => {
             for l in core.ai_log(offset, limit)? {
                 println!(
@@ -350,6 +390,22 @@ pub fn ai(core: &Core, cmd: AiCmd) -> Result<(), Failure> {
         AiCmd::DeleteModel { model } => core.ai_delete_model(model)?,
     }
     Ok(())
+}
+
+pub fn print_estimate(e: &lazymail_core::AiEstimate) {
+    println!(
+        "{} ({}, {}), {:?}: {} item(s) sent, {} kept back, about {} tokens in, up to {} out, at most {}",
+        if e.recipient.is_empty() { "-" } else { &e.recipient },
+        e.engine,
+        e.model,
+        e.class,
+        e.items_sent,
+        e.items_dropped,
+        e.input_tokens,
+        e.max_output_tokens,
+        e.max_cost_usd
+            .map_or("no known price".to_string(), |c| format!("${c:.4}")),
+    );
 }
 
 fn print_loaded(m: lazymail_core::AiLoadedModel) {

@@ -10,8 +10,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use common::{open, Events, Time};
 use lazymail_accounts::Provider;
 use lazymail_core::{
-    AccountSetup, AccountStatus, ConnectionSecurity, Core, CoreError, CoreEvent, FlagSet,
-    MailAddress, MailView, OutboxStatus, OutgoingMessage, ProviderKind, SearchRequest,
+    AccountSetup, AccountStatus, AutomationStop, ConnectionSecurity, Core, CoreError, CoreEvent,
+    FlagSet, MailAddress, MailView, OutboxStatus, OutgoingMessage, ProviderKind, SearchRequest,
     ServerConfig, SettingsSetup, SettingsState,
 };
 use lazymail_imap::{Connection, Credential, Server, Transport};
@@ -539,6 +539,56 @@ fn the_lease_moves_to_another_device_when_the_main_computer_goes_quiet() {
     assert!(!b.hold_lease().unwrap());
     assert!(a.hold_lease().unwrap());
     a.drop_lease().unwrap();
+}
+
+#[test]
+#[ignore]
+fn automation_runs_only_on_the_device_with_the_lease() {
+    let s = servers();
+    let time = Time::now();
+
+    let dir_a = TempDir::new().unwrap();
+    let a = open(dir_a.path(), "desktop", &time);
+    let id_a = a.add_account(s.setup()).unwrap().account.id;
+    let dir_b = TempDir::new().unwrap();
+    let (b, id_b) = second_device(&s, &dir_b, &time, "laptop");
+    b.request_join().unwrap();
+    let request = a.join_requests().unwrap().pop().unwrap();
+    a.offer_join(request.nonce.clone()).unwrap();
+    let offer = b.join_offers().unwrap().pop().unwrap();
+    let shown = a.join_code(request.nonce.clone()).unwrap();
+    a.approve_join(request.nonce, offer.code).unwrap();
+    b.finish_join(offer.device_id, shown).unwrap();
+    let desktop = a
+        .devices()
+        .unwrap()
+        .into_iter()
+        .find(|d| d.is_this_device)
+        .unwrap()
+        .id;
+    a.set_main_computer(Some(desktop)).unwrap();
+
+    let done = a.automation_pass(id_a).unwrap();
+    assert_eq!(done.stopped, None);
+    assert!(done.rules.is_some());
+    let skipped = b.automation_pass(id_b.clone()).unwrap();
+    assert_eq!(skipped.stopped, Some(AutomationStop::NotMainComputer));
+    assert_eq!(skipped.rules, None);
+    assert_eq!(skipped.model, None);
+    // A pass that did not run does not hold the next one back.
+    let again = b.automation_pass(id_b).unwrap();
+    assert_eq!(again.stopped, Some(AutomationStop::NotMainComputer));
+}
+
+#[test]
+#[ignore]
+fn the_smtp_size_limit_comes_from_the_server() {
+    let s = servers();
+    let dir = TempDir::new().unwrap();
+    let core = open(dir.path(), "laptop", &Time::now());
+    let id = core.add_account(s.setup()).unwrap().account.id;
+    // The sink in testdata/servers announces SIZE 10485760.
+    assert_eq!(core.smtp_size_limit(id).unwrap(), Some(10_485_760));
 }
 
 #[test]

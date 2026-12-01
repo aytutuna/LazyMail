@@ -100,20 +100,7 @@ impl Smtp {
     pub async fn send(&mut self, raw: &[u8]) -> Result<(), SendError> {
         let envelope = envelope(raw)?;
         let body = strip_bcc(raw);
-        let mut kept = self.conn.take();
-        // A connection the server dropped while idle would fail the send after the message
-        // was written, which looks like an unsure outcome, so it is tried first.
-        if let Some(c) = kept.as_mut() {
-            if c.has_broken() || !c.test_connected().await {
-                kept = None;
-            }
-        }
-        let mut conn = match kept {
-            Some(c) => c,
-            None => timeout(CONNECT_TIMEOUT, self.connect())
-                .await
-                .unwrap_or_else(|_| Err(SendError::Offline("timed out connecting".into())))?,
-        };
+        let mut conn = self.connection().await?;
         let sent = match timeout(SEND_TIMEOUT, conn.send(&envelope, &body)).await {
             Ok(r) => r.map_err(|e| self.send_error(&e)),
             Err(_) => Err(SendError::Unsure("timed out waiting for the server".into())),
@@ -127,6 +114,46 @@ impl Smtp {
                 conn.abort().await;
                 Err(e)
             }
+        }
+    }
+
+    /// The largest message the server says it takes (the SIZE extension in its EHLO reply), or
+    /// None when it names no limit.
+    pub async fn size_limit(&mut self) -> Result<Option<u64>, SendError> {
+        let mut conn = self.connection().await?;
+        let hello = format!("EHLO {}\r\n", ClientId::default());
+        let reply = match timeout(SEND_TIMEOUT, conn.command(hello)).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => {
+                conn.abort().await;
+                return Err(SendError::Offline(detail(&e)));
+            }
+            Err(_) => {
+                conn.abort().await;
+                return Err(SendError::Offline(
+                    "timed out waiting for the server".into(),
+                ));
+            }
+        };
+        self.conn = Some(conn);
+        Ok(size_of(reply.message()))
+    }
+
+    /// The kept connection if it still works, else a new one.
+    async fn connection(&mut self) -> Result<AsyncSmtpConnection, SendError> {
+        let mut kept = self.conn.take();
+        // A connection the server dropped while idle would fail the send after the message
+        // was written, which looks like an unsure outcome, so it is tried first.
+        if let Some(c) = kept.as_mut() {
+            if c.has_broken() || !c.test_connected().await {
+                kept = None;
+            }
+        }
+        match kept {
+            Some(c) => Ok(c),
+            None => timeout(CONNECT_TIMEOUT, self.connect())
+                .await
+                .unwrap_or_else(|_| Err(SendError::Offline("timed out connecting".into()))),
         }
     }
 
@@ -237,6 +264,19 @@ fn detail(e: &SmtpError) -> String {
     std::error::Error::source(e).map_or_else(|| e.to_string(), |s| s.to_string())
 }
 
+/// The SIZE limit among the lines of an EHLO reply; 0 means the server sets none.
+fn size_of<'a>(mut lines: impl Iterator<Item = &'a str>) -> Option<u64> {
+    lines
+        .find_map(|l| {
+            let mut words = l.split_whitespace();
+            words
+                .next()
+                .filter(|w| w.eq_ignore_ascii_case("SIZE"))
+                .and_then(|_| words.next()?.parse::<u64>().ok())
+        })
+        .filter(|n| *n > 0)
+}
+
 fn envelope(raw: &[u8]) -> Result<Envelope, SendError> {
     let bad = |what: &str| SendError::Permanent(format!("bad message: {what}"));
     let msg = MessageParser::default()
@@ -303,6 +343,14 @@ mod tests {
         assert_eq!(e.from().unwrap().to_string(), "ann@x.test");
         let to: Vec<String> = e.to().iter().map(|a| a.to_string()).collect();
         assert_eq!(to, ["bob@x.test", "carl@x.test", "d@x.test", "e@x.test"]);
+    }
+
+    #[test]
+    fn the_size_limit_is_read_from_the_ehlo_lines() {
+        let lines = ["mail.test", "PIPELINING", "SIZE 10485760", "8BITMIME"];
+        assert_eq!(size_of(lines.into_iter()), Some(10_485_760));
+        assert_eq!(size_of(["size 0"].into_iter()), None);
+        assert_eq!(size_of(["SIZELESS 5", "AUTH PLAIN"].into_iter()), None);
     }
 
     #[test]

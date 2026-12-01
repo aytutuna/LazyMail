@@ -32,6 +32,15 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Test
         run: cargo test
+      - name: Test the command line tool with the demo mailbox
+        run: cargo test -p lazymail-cli --features dev-fixture
+      - name: Check that the library has no test fixture
+        # The features decide this, not the profile, so a debug build shows what a release build has.
+        run: |
+          cargo build -p lazymail-core
+          core/check-fixture.sh target/debug/liblazymail_core.so none
+          cargo build -p lazymail-core --features dev-fixture
+          core/check-fixture.sh target/debug/liblazymail_core.so present
       - uses: EmbarkStudios/cargo-deny-action@v2
 
   core-servers:
@@ -119,6 +128,11 @@ jobs:
         run: |
           cargo build -p lazymail-core --release --features vulkan --target x86_64-pc-windows-msvc
           cargo build -p lazymail-core --release --target aarch64-pc-windows-msvc
+      - name: Check that the release core has no test fixture
+        shell: powershell
+        run: |
+          ./windows/check-fixture.ps1 -Dll "$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\lazymail_core.dll" -Expect none
+          ./windows/check-fixture.ps1 -Dll "$env:CARGO_TARGET_DIR\aarch64-pc-windows-msvc\release\lazymail_core.dll" -Expect none
       - name: Build the command line tool for the engine check
         run: cargo build -p lazymail-cli --release --features vulkan --target x86_64-pc-windows-msvc
       - name: Generate the C# bindings
@@ -194,6 +208,17 @@ jobs:
         run: |
           Get-ChildItem "$env:CARGO_TARGET_DIR" -Recurse -Directory -Filter backends.off |
             ForEach-Object { Rename-Item $_.FullName 'backends' }
+      - name: Build the core with the test fixture
+        # Last, because it replaces the release library the steps above used. The features are the same
+        # apart from the fixture, so only the core is rebuilt.
+        run: cargo build -p lazymail-core --release --features vulkan,dev-fixture --target x86_64-pc-windows-msvc
+      - name: Check that the fixture build has the fixture
+        # Proves the check above can tell.
+        shell: powershell
+        run: ./windows/check-fixture.ps1 -Dll "$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\lazymail_core.dll" -Expect present
+      - name: Generate the fixture C# binding
+        # Kept apart from the app's Generated folder, so the demo calls are never compiled into it.
+        run: uniffi-bindgen-cs --library $env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/lazymail_core.dll --out-dir "$env:RUNNER_TEMP/fixture-binding"
 
   ai-windows:
     # The built-in engine with Vulkan, tested on its own. The runner has no GPU, so the tests run on the CPU.

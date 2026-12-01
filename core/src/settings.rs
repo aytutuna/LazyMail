@@ -36,6 +36,9 @@ impl Shared {
                 Ok(AccountFolder::imap(imap, &address))
             }
             MailAccess::Graph => Ok(AccountFolder::graph(acc.graph.clone(), &address)),
+            #[cfg(feature = "dev-fixture")]
+            MailAccess::None => Ok(AccountFolder::Memory(self.fixture.folder(&address))),
+            #[cfg(not(feature = "dev-fixture"))]
             MailAccess::None => Err(sync_error("the sync account needs a mailbox")),
         }
     }
