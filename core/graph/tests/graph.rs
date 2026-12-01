@@ -679,6 +679,80 @@ async fn trash_moves_to_deleted_items_and_a_second_trash_deletes() {
 }
 
 #[tokio::test]
+async fn delete_forever_posts_permanent_delete_and_never_moves_or_deletes_softly() {
+    let e = env().await;
+    e.mailbox().await;
+    e.inbox().await;
+    e.graph.sync(&e.store).await.unwrap();
+    let id = e.store.find_by_graph_id(M1).unwrap().unwrap();
+
+    Mock::given(method("POST"))
+        .and(path(format!("/me/messages/{M1}/permanentDelete")))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&e.server)
+        .await;
+    // Anything else touching the message would answer 404 and fail the call.
+    e.graph.delete_forever(&e.store, id).await.unwrap();
+    assert!(e.store.message(id).unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_folder_is_renamed_deleted_and_emptied_on_the_server() {
+    let e = env().await;
+    e.mailbox().await;
+    e.inbox().await;
+    e.graph.sync(&e.store).await.unwrap();
+    let projects = e
+        .store
+        .folders()
+        .unwrap()
+        .into_iter()
+        .find(|f| f.name == "Projects")
+        .unwrap();
+
+    Mock::given(method("PATCH"))
+        .and(path("/me/mailFolders/projects-id"))
+        .and(body_json(serde_json::json!({ "displayName": "Work" })))
+        .respond_with(ResponseTemplate::new(200).set_body_raw("{}", "application/json"))
+        .expect(1)
+        .mount(&e.server)
+        .await;
+    e.graph
+        .rename_folder(&e.store, projects.id, "Work")
+        .await
+        .unwrap();
+    let row = e.store.folder(projects.id).unwrap().unwrap();
+    assert_eq!(
+        (row.name.as_str(), row.remote_id.as_deref()),
+        ("Work", Some("projects-id"))
+    );
+
+    // The inbox holds three messages; emptying it deletes each one for good.
+    let inbox = e.folder("inbox");
+    for m in [M1, M2, M3] {
+        Mock::given(method("POST"))
+            .and(path(format!("/me/messages/{m}/permanentDelete")))
+            .respond_with(ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&e.server)
+            .await;
+    }
+    let gone = e.graph.empty_folder(&e.store, inbox.id).await.unwrap();
+    assert_eq!(gone, 3);
+    assert!(e.store.folder_message_ids(inbox.id).unwrap().is_empty());
+
+    Mock::given(method("DELETE"))
+        .and(path("/me/mailFolders/projects-id"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&e.server)
+        .await;
+    e.graph.delete_folder(&e.store, projects.id).await.unwrap();
+    assert!(e.store.folder(projects.id).unwrap().is_none());
+}
+
+#[tokio::test]
 async fn send_mail_posts_the_message_as_base64_text() {
     let e = env().await;
     let raw = b"From: a@contoso.example\r\nTo: b@contoso.example\r\nSubject: Hi\r\n\r\nHello\r\n";

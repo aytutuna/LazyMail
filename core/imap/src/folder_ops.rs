@@ -1,0 +1,126 @@
+use std::sync::Mutex;
+
+use lazymail_store::{Folder, Store};
+
+use crate::conn::{quote, Connection, RemoteFolder};
+use crate::error::{Error, Result};
+use crate::folders::role_of;
+use crate::utf7;
+
+impl Connection {
+    /// Makes the folder on the server and a row for it in the store. On Gmail the folder is a
+    /// label, which the store keeps only on messages, so no row is made there.
+    pub async fn make_folder(
+        &mut self,
+        store: &Mutex<Store>,
+        name: &str,
+    ) -> Result<Option<Folder>> {
+        self.create_folder(name).await?;
+        if self.is_gmail() {
+            return Ok(None);
+        }
+        let role = role_of(&RemoteFolder {
+            name: name.to_string(),
+            delimiter: None,
+            attributes: Vec::new(),
+        });
+        Ok(Some(store.lock().unwrap().upsert_folder(name, role)?))
+    }
+
+    /// Renames a folder on the server and in the store, or a Gmail label when `folder_id` is
+    /// none. Folders inside it follow on the server and are found again by the next sync.
+    pub async fn rename_folder(
+        &mut self,
+        store: &Mutex<Store>,
+        folder_id: Option<i64>,
+        old: &str,
+        new: &str,
+    ) -> Result<()> {
+        self.rename_on_server(old, new).await?;
+        let s = store.lock().unwrap();
+        match folder_id {
+            Some(id) => s.rename_folder(id, new)?,
+            None => s.rename_label(old, new)?,
+        }
+        Ok(())
+    }
+
+    /// Deletes a folder, or a Gmail label when `folder_id` is none, with its mail on the
+    /// server; the store forgets it too.
+    pub async fn delete_folder(
+        &mut self,
+        store: &Mutex<Store>,
+        folder_id: Option<i64>,
+        name: &str,
+    ) -> Result<()> {
+        if self.current.as_deref() == Some(name) {
+            self.current = None;
+        }
+        self.exec(&format!("DELETE {}", quote(&utf7::encode(name))?))
+            .await?;
+        let s = store.lock().unwrap();
+        match folder_id {
+            Some(id) => s.remove_folder(id)?,
+            None => s.drop_label(name)?,
+        }
+        Ok(())
+    }
+
+    /// Deletes every message in the folder for good and drops them from the store.
+    pub async fn empty_folder(&mut self, store: &Mutex<Store>, folder_id: i64) -> Result<usize> {
+        let (name, ids) = {
+            let s = store.lock().unwrap();
+            let f = s
+                .folder(folder_id)?
+                .ok_or(lazymail_store::Error::NotFound)?;
+            (f.name, s.folder_message_ids(folder_id)?)
+        };
+        let selected = self.select(&name).await?;
+        if selected.exists > 0 {
+            self.exec(r"STORE 1:* +FLAGS.SILENT (\Deleted)").await?;
+            self.exec("EXPUNGE").await?;
+        }
+        let s = store.lock().unwrap();
+        for id in &ids {
+            s.delete_message(*id)?;
+        }
+        Ok(ids.len())
+    }
+
+    /// Deletes a message for good. An expunge from Gmail's All Mail does not end a message, one
+    /// from its Trash does, so there the message goes to `trash` first when it is not in it.
+    pub async fn delete_forever(
+        &mut self,
+        store: &Mutex<Store>,
+        message_id: i64,
+        trash: Option<i64>,
+    ) -> Result<()> {
+        if self.is_gmail() {
+            let at = store
+                .lock()
+                .unwrap()
+                .message(message_id)?
+                .ok_or(lazymail_store::Error::NotFound)?
+                .folder_id;
+            let trash =
+                trash.ok_or_else(|| Error::Refused("the account has no Trash folder".into()))?;
+            if at != trash {
+                self.move_unrecorded(store, message_id, trash).await?;
+            }
+        }
+        self.delete_message(store, message_id).await
+    }
+
+    async fn rename_on_server(&mut self, old: &str, new: &str) -> Result<()> {
+        if self.current.as_deref() == Some(old) {
+            self.current = None;
+        }
+        self.exec(&format!(
+            "RENAME {} {}",
+            quote(&utf7::encode(old))?,
+            quote(&utf7::encode(new))?
+        ))
+        .await
+        .map(drop)
+    }
+}

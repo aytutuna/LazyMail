@@ -1,0 +1,209 @@
+//! Deleting for good, and making, renaming, emptying and deleting folders and Gmail labels.
+
+use std::sync::{Arc, Mutex};
+
+use lazymail_accounts::Provider;
+use lazymail_store::{NewMessage, Store};
+
+use super::transcripts::{login, old_server, open, select, serve, store, with_message, GMAIL_CAPS};
+use crate::Error;
+
+/// A Gmail message in All Mail with uid 38 and a Trash folder next to it.
+fn gmail_message(store: &Arc<Mutex<Store>>) -> (i64, i64) {
+    let s = store.lock().unwrap();
+    let all = s.upsert_folder("[Gmail]/All Mail", Some("all")).unwrap();
+    let trash = s.upsert_folder("[Gmail]/Trash", Some("trash")).unwrap();
+    let id = s
+        .insert_message(&NewMessage {
+            folder_id: all.id,
+            uid: Some(38),
+            subject: "old".into(),
+            message_id: Some("g1@example.com".into()),
+            gm_msgid: Some(77),
+            labels: vec!["\\Inbox".into()],
+            body_text: Some("hello box".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    (id, trash.id)
+}
+
+#[tokio::test]
+async fn gmail_deletes_for_good_only_after_moving_the_message_to_trash() {
+    let script = format!(
+        "{}{}C: <tag> UID MOVE 38 \"[Gmail]/Trash\"\n\
+         S: * OK [COPYUID 9 38 41] Moved\n\
+         S: <tag> OK Success\n\
+         {}\
+         C: <tag> UID STORE 41 +FLAGS.SILENT (\\Deleted)\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID EXPUNGE 41\n\
+         S: <tag> OK Success\n",
+        login(GMAIL_CAPS),
+        select("[Gmail]/All Mail", 5, 1, 39, 10),
+        select("[Gmail]/Trash", 9, 1, 42, 20),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let (_dir, store) = store();
+    let (id, trash) = gmail_message(&store);
+    conn.delete_forever(&store, id, Some(trash)).await.unwrap();
+    assert!(store.lock().unwrap().message(id).unwrap().is_none());
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+#[tokio::test]
+async fn gmail_expunges_a_message_that_is_in_trash_without_moving_it() {
+    let script = format!(
+        "{}{}C: <tag> UID STORE 41 +FLAGS.SILENT (\\Deleted)\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID EXPUNGE 41\n\
+         S: <tag> OK Success\n",
+        login(GMAIL_CAPS),
+        select("[Gmail]/Trash", 9, 1, 42, 20),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let (_dir, store) = store();
+    let (id, trash) = gmail_message(&store);
+    store
+        .lock()
+        .unwrap()
+        .move_message(id, trash, Some(41))
+        .unwrap();
+    conn.delete_forever(&store, id, Some(trash)).await.unwrap();
+    assert!(store.lock().unwrap().message(id).unwrap().is_none());
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+#[tokio::test]
+async fn gmail_without_a_trash_folder_deletes_nothing() {
+    let replay = serve(&login(GMAIL_CAPS));
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let (_dir, store) = store();
+    let (id, _) = gmail_message(&store);
+    let err = conn.delete_forever(&store, id, None).await.err().unwrap();
+    assert!(matches!(err, Error::Refused(_)), "{err:?}");
+    assert!(store.lock().unwrap().message(id).unwrap().is_some());
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+#[tokio::test]
+async fn other_servers_delete_for_good_where_the_message_is() {
+    let script = old_server(
+        "C: <tag> UID SEARCH DELETED\n\
+         S: * SEARCH\n\
+         S: <tag> OK SEARCH completed.\n\
+         C: <tag> UID STORE 38 +FLAGS.SILENT (\\Deleted)\n\
+         S: <tag> OK STORE completed.\n\
+         C: <tag> EXPUNGE\n\
+         S: * 3 EXPUNGE\n\
+         S: <tag> OK EXPUNGE completed.\n",
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Other, false).await.unwrap();
+    let (_dir, store) = store();
+    let (id, archive) = with_message(&store, 38);
+    conn.delete_forever(&store, id, Some(archive))
+        .await
+        .unwrap();
+    assert!(store.lock().unwrap().message(id).unwrap().is_none());
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+#[tokio::test]
+async fn a_gmail_label_is_made_renamed_and_deleted_on_the_server_and_on_its_messages() {
+    let script = format!(
+        "{}C: <tag> CREATE \"Receipts\"\n\
+         S: <tag> OK Success\n\
+         C: <tag> RENAME \"Receipts\" \"Bills\"\n\
+         S: <tag> OK Success\n\
+         C: <tag> DELETE \"Bills\"\n\
+         S: <tag> OK Success\n",
+        login(GMAIL_CAPS)
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let (_dir, store) = store();
+    let (id, _) = gmail_message(&store);
+    store
+        .lock()
+        .unwrap()
+        .set_labels(id, &["\\Inbox".into(), "Receipts".into()])
+        .unwrap();
+
+    // A label is not a folder of the store.
+    assert!(conn
+        .make_folder(&store, "Receipts")
+        .await
+        .unwrap()
+        .is_none());
+    let folders = store.lock().unwrap().folders().unwrap().len();
+
+    conn.rename_folder(&store, None, "Receipts", "Bills")
+        .await
+        .unwrap();
+    assert_eq!(
+        store.lock().unwrap().labels(id).unwrap(),
+        vec!["Bills".to_string(), "\\Inbox".to_string()]
+    );
+    conn.delete_folder(&store, None, "Bills").await.unwrap();
+    assert_eq!(
+        store.lock().unwrap().labels(id).unwrap(),
+        vec!["\\Inbox".to_string()]
+    );
+    assert_eq!(store.lock().unwrap().folders().unwrap().len(), folders);
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+#[tokio::test]
+async fn a_folder_is_made_renamed_emptied_and_deleted() {
+    let script = format!(
+        "{}C: <tag> CREATE \"Archive\"\n\
+         S: <tag> OK Success\n\
+         C: <tag> RENAME \"Archive\" \"Old\"\n\
+         S: <tag> OK Success\n\
+         {}\
+         C: <tag> STORE 1:* +FLAGS.SILENT (\\Deleted)\n\
+         S: <tag> OK Success\n\
+         C: <tag> EXPUNGE\n\
+         S: <tag> OK Success\n\
+         C: <tag> DELETE \"Old\"\n\
+         S: <tag> OK Success\n",
+        login("IMAP4rev1"),
+        select("Old", 3, 1, 40, 0).replace(" (CONDSTORE)", ""),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Other, false).await.unwrap();
+    let (_dir, store) = store();
+    let made = conn.make_folder(&store, "Archive").await.unwrap().unwrap();
+    assert_eq!(made.role.as_deref(), Some("archive"));
+    conn.rename_folder(&store, Some(made.id), "Archive", "Old")
+        .await
+        .unwrap();
+    let id = {
+        let s = store.lock().unwrap();
+        assert_eq!(s.folder(made.id).unwrap().unwrap().name, "Old");
+        s.insert_message(&NewMessage {
+            folder_id: made.id,
+            uid: Some(40),
+            subject: "kept".into(),
+            body_text: Some("x".into()),
+            ..Default::default()
+        })
+        .unwrap()
+    };
+    assert_eq!(conn.empty_folder(&store, made.id).await.unwrap(), 1);
+    assert!(store.lock().unwrap().message(id).unwrap().is_none());
+    conn.delete_folder(&store, Some(made.id), "Old")
+        .await
+        .unwrap();
+    assert!(store.lock().unwrap().folder(made.id).unwrap().is_none());
+    drop(conn);
+    replay.finish().unwrap();
+}

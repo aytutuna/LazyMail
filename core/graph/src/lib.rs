@@ -1,6 +1,7 @@
 mod actions;
 mod blobs;
 mod client;
+mod folders;
 mod mime;
 mod rules;
 mod sync;

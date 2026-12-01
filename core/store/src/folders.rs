@@ -123,6 +123,47 @@ impl Store {
         })
     }
 
+    /// Gives the folder a new name and keeps its row, mail and sync state.
+    pub fn rename_folder(&self, id: i64, name: &str) -> Result<()> {
+        let n = self.conn.execute(
+            "UPDATE folders SET name = ?2 WHERE id = ?1",
+            params![id, name],
+        )?;
+        if n == 0 {
+            return Err(crate::Error::NotFound);
+        }
+        Ok(())
+    }
+
+    /// The messages in the folder, oldest row first.
+    pub fn folder_message_ids(&self, id: i64) -> Result<Vec<i64>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id FROM messages WHERE folder_id = ?1 ORDER BY id")?;
+        let rows = st.query_map([id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Changes a label on every message that has it.
+    pub fn rename_label(&self, old: &str, new: &str) -> Result<()> {
+        self.atomic(|s| {
+            s.conn.execute(
+                "UPDATE OR IGNORE labels SET label = ?2 WHERE label = ?1",
+                params![old, new],
+            )?;
+            s.conn
+                .execute("DELETE FROM labels WHERE label = ?1", [old])?;
+            Ok(())
+        })
+    }
+
+    /// Takes a label off every message that has it.
+    pub fn drop_label(&self, label: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM labels WHERE label = ?1", [label])?;
+        Ok(())
+    }
+
     pub fn remove_folder(&self, id: i64) -> Result<()> {
         self.atomic(|s| {
             s.reset_folder(id)?;

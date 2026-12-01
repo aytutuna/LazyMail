@@ -16,7 +16,7 @@ use crate::conn::{Connection, Credential, Server, Transport};
 use crate::folders;
 use crate::{Error, Imap, Policy, Update};
 
-fn serve(script: &str) -> ReplayServer {
+pub(super) fn serve(script: &str) -> ReplayServer {
     ReplayServer::start(Transcript::parse(script).unwrap()).unwrap()
 }
 
@@ -31,7 +31,11 @@ fn server_of(replay: &ReplayServer, provider: Provider, gmail: bool) -> Server {
     }
 }
 
-async fn open(replay: &ReplayServer, provider: Provider, gmail: bool) -> crate::Result<Connection> {
+pub(super) async fn open(
+    replay: &ReplayServer,
+    provider: Provider,
+    gmail: bool,
+) -> crate::Result<Connection> {
     Connection::open(
         &server_of(replay, provider, gmail),
         &Credential::Password("pw".into()),
@@ -41,7 +45,7 @@ async fn open(replay: &ReplayServer, provider: Provider, gmail: bool) -> crate::
     .await
 }
 
-fn store() -> (TempDir, Arc<Mutex<Store>>) {
+pub(super) fn store() -> (TempDir, Arc<Mutex<Store>>) {
     let dir = TempDir::new().unwrap();
     let s = Store::open(
         dir.path(),
@@ -52,10 +56,11 @@ fn store() -> (TempDir, Arc<Mutex<Store>>) {
     (dir, Arc::new(Mutex::new(s)))
 }
 
-const GMAIL_CAPS: &str = "IMAP4rev1 UNSELECT IDLE NAMESPACE ID CHILDREN X-GM-EXT-1 UIDPLUS \
+pub(super) const GMAIL_CAPS: &str =
+    "IMAP4rev1 UNSELECT IDLE NAMESPACE ID CHILDREN X-GM-EXT-1 UIDPLUS \
                           ENABLE MOVE CONDSTORE ESEARCH LIST-EXTENDED SPECIAL-USE";
 
-fn login(caps: &str) -> String {
+pub(super) fn login(caps: &str) -> String {
     format!(
         "S: * OK server ready\n\
          C: <tag> LOGIN \"u\" \"pw\"\n\
@@ -98,7 +103,7 @@ fn body_fetch(seq: u32, uid: u32) -> String {
     )
 }
 
-fn select(name: &str, validity: u32, exists: u32, uidnext: u32, modseq: u32) -> String {
+pub(super) fn select(name: &str, validity: u32, exists: u32, uidnext: u32, modseq: u32) -> String {
     format!(
         "C: <tag> SELECT \"{name}\" (CONDSTORE)\n\
          S: * {exists} EXISTS\n\
@@ -722,7 +727,7 @@ async fn a_rejected_token_is_a_sign_in_problem_of_the_account() {
     replay.finish().unwrap();
 }
 
-fn old_server(then: &str) -> String {
+pub(super) fn old_server(then: &str) -> String {
     format!(
         "{}C: <tag> SELECT \"INBOX\"\n\
          S: * 3 EXISTS\n\
@@ -733,7 +738,7 @@ fn old_server(then: &str) -> String {
     )
 }
 
-fn with_message(store: &Arc<Mutex<Store>>, uid: u32) -> (i64, i64) {
+pub(super) fn with_message(store: &Arc<Mutex<Store>>, uid: u32) -> (i64, i64) {
     let s = store.lock().unwrap();
     let inbox = s.upsert_folder("INBOX", Some("inbox")).unwrap();
     let archive = s.upsert_folder("Archive", Some("archive")).unwrap();

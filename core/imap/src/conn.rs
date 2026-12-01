@@ -201,7 +201,7 @@ pub struct Connection {
     pub(crate) server: Server,
     pub(crate) caps: Capabilities,
     pub(crate) qresync_on: bool,
-    current: Option<String>,
+    pub(crate) current: Option<String>,
     /// Held while the connection lives, when the account limits its connections.
     pub(crate) permit: Option<tokio::sync::OwnedSemaphorePermit>,
 }
