@@ -37,6 +37,8 @@ pub(crate) struct Cleaned {
     pub links: Vec<LinkInfo>,
     /// The email sets text or background colours of its own, in markup or in CSS.
     pub own_colours: bool,
+    /// The document was cut where it passed the limits on nesting and tags.
+    pub shortened: bool,
     /// The value of each anchor's href in `html` and the index of its link in `links`.
     anchors: Vec<(Range<usize>, usize)>,
 }
@@ -188,7 +190,7 @@ fn font_size(value: &str) -> Option<Cow<'_, str>> {
 }
 
 pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
-    let (html, _) = limit(html);
+    let (html, shortened) = limit(html);
     let remote = Arc::new(AtomicU32::new(0));
     let colours = Arc::new(AtomicBool::new(false));
     let mut body = Builder::default();
@@ -323,6 +325,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
         html: html_out,
         remote_images: remote.load(Ordering::Relaxed),
         own_colours: colours.load(Ordering::Relaxed),
+        shortened,
     }
 }
 

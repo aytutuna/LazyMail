@@ -1298,3 +1298,13 @@ fn stray_closing_tags_are_counted_against_the_limit() {
     assert!(to_text(&attack).len() < 10_000);
     assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
 }
+
+#[test]
+fn a_document_cut_at_the_limits_says_so() {
+    let deep = "<div>".repeat(600);
+    assert!(email(&deep).shortened);
+    assert!(fragment(&deep).shortened);
+    assert!(email(&"<span>x</span>".repeat(10_001)).shortened);
+    assert!(!email(&"<span>x</span>".repeat(9_000)).shortened);
+    assert!(!email("<p>a</p>").shortened);
+}

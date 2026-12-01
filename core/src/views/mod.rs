@@ -284,6 +284,7 @@ impl Shared {
                 remote_images: 0,
                 links: Vec::new(),
                 own_colours: false,
+                shortened: false,
             });
         };
 
@@ -322,6 +323,7 @@ impl Shared {
             remote_images: cleaned.remote_images,
             links: cleaned.links,
             own_colours: cleaned.own_colours,
+            shortened: cleaned.shortened,
         })
     }
 }

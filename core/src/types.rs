@@ -673,6 +673,8 @@ pub struct MessageHtml {
     pub links: Vec<LinkInfo>,
     /// The email sets text or background colours of its own, so it is shown on a light page.
     pub own_colours: bool,
+    /// The email was too deeply nested or too large in tags, so only its first part is shown.
+    pub shortened: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]

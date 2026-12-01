@@ -746,6 +746,7 @@ fn html(core: &Core, account: String, message: i64) -> Result<(), Failure> {
     let m = core.message_html(account, message)?;
     println!("remote images left out: {}", m.remote_images);
     println!("own colours: {}", m.own_colours);
+    println!("shortened: {}", m.shortened);
     for l in &m.links {
         let warn = if l.mismatch {
             " (names another site)"
