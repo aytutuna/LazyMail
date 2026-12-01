@@ -1130,12 +1130,13 @@ fn headings_lose_their_tags_in_a_fragment_and_stay_in_an_email() {
 
 #[test]
 fn a_letter_keeps_at_most_two_combining_marks_in_a_fragment() {
-    let tower = format!("a{}b", "\u{301}".repeat(300));
+    let tower = format!("a{}b", "\u{301}\u{302}\u{303}\u{304}".repeat(75));
     let c = fragment(&format!("<p>{tower}</p>"));
-    assert_eq!(c.html, "<p>a\u{301}\u{301}b</p>");
+    assert_eq!(c.html, "<p>a\u{301}\u{302}b</p>");
     let c = fragment("<p>e\u{323}\u{302}a\u{301}</p>");
     assert_eq!(c.html, "<p>e\u{323}\u{302}a\u{301}</p>");
-    let c = fragment(&format!("<p>{}</p>", "\u{20e3}".repeat(9)));
+    let rings = "\u{20dd}\u{20de}\u{20df}\u{20e0}\u{20e3}".repeat(2);
+    let c = fragment(&format!("<p>{rings}</p>"));
     assert_eq!(c.html.chars().count(), "<p></p>".len() + 2);
 }
 
@@ -1400,7 +1401,10 @@ fn marks_are_counted_in_document_order_across_elements() {
         let c = fragment(&html);
         assert_eq!(marks_in(&c.html), 2, "{gap}: {}", c.html);
     }
-    let tibetan = format!("a{}", "&#xf90;&#xf91;<span></span>".repeat(20));
+    let tibetan = format!(
+        "a{}",
+        "&#xf90;&#xf91;&#xf92;&#xf94;<span></span>".repeat(20)
+    );
     assert_eq!(marks_in(&fragment(&tibetan).html), 4);
     // A new base letter starts a new count, in another element too.
     let c = fragment("<p>a&#x301;&#x302;&#x303;<b>e&#x301;&#x302;&#x303;</b></p>");
@@ -1482,7 +1486,10 @@ fn marks_moved_by_foster_parenting_are_counted_where_they_land() {
 
 #[test]
 fn marks_in_attribute_values_are_capped_in_a_fragment() {
-    let html = format!("<img alt=\"a{}\">", "&#x301;".repeat(80));
+    let html = format!(
+        "<img alt=\"a{}\">",
+        "&#x301;&#x302;&#x303;&#x304;".repeat(20)
+    );
     let c = fragment(&html);
     assert_eq!(marks_in(&c.html), 2, "{}", c.html);
     assert_eq!(marks_in(&email(&html).html), 80);
@@ -1644,7 +1651,7 @@ fn marks_that_belong_to_a_script_keep_up_to_four() {
     let arabic = "<p>\u{643}\u{64e}\u{62a}\u{64e}\u{628}\u{64e}</p>";
     assert_eq!(fragment(arabic).html, arabic);
     let tower = format!("<p>\u{5d1}{}</p>", "\u{5b0}\u{5b8}".repeat(20));
-    assert_eq!(fragment(&tower).html.chars().count(), "<p></p>".len() + 5);
+    assert_eq!(fragment(&tower).html.chars().count(), "<p></p>".len() + 3);
     // The generic diacriticals stay at two, in the same run.
     let mixed = format!("<p>\u{5d1}{}</p>", "\u{301}\u{302}\u{303}\u{5b0}".repeat(5));
     assert_eq!(longest_marks(&fragment(&mixed).html), 2);
@@ -1751,7 +1758,12 @@ fn marks_kept(html: &str) -> usize {
         .filter(|c| {
             matches!(
                 c,
-                '\u{483}' | '\u{e48}' | '\u{e31}' | '\u{e49}' | '\u{e4a}' | '\u{651}'
+                '\u{483}'..='\u{486}'
+                    | '\u{e48}'
+                    | '\u{e31}'
+                    | '\u{e49}'
+                    | '\u{e4a}'
+                    | '\u{64e}'..='\u{651}'
             )
         })
         .count()
@@ -1759,9 +1771,9 @@ fn marks_kept(html: &str) -> usize {
 
 #[test]
 fn marks_that_stack_in_any_script_count_as_generic() {
-    assert_eq!(marks_kept("a\u{483}\u{483}\u{483}\u{483}"), 2);
+    assert_eq!(marks_kept("a\u{483}\u{484}\u{485}\u{486}"), 2);
     assert_eq!(marks_kept("\u{e01}\u{e31}\u{e48}\u{e49}\u{e4a}"), 2);
-    assert_eq!(marks_kept("\u{628}\u{651}\u{651}\u{651}\u{651}"), 2);
+    assert_eq!(marks_kept("\u{628}\u{651}\u{64e}\u{64f}\u{650}"), 2);
     // A Thai vowel with its tone is ordinary.
     assert_eq!(marks_kept("\u{e01}\u{e31}\u{e48}"), 2);
 }
@@ -1835,7 +1847,15 @@ fn quranic_marks_are_script_marks() {
         assert_eq!(fragment(&html).html, html);
     }
     let shadda = format!("<p>\u{628}{}</p>", "\u{651}".repeat(4));
-    assert_eq!(fragment(&shadda).html.matches('\u{651}').count(), 2);
+    assert_eq!(fragment(&shadda).html.matches('\u{651}').count(), 1);
+    let harakat = format!("<p>\u{628}{}</p>", "\u{651}\u{64e}\u{64f}\u{650}".repeat(4));
+    let kept = fragment(&harakat).html;
+    assert_eq!(
+        kept.chars()
+            .filter(|c| ('\u{64e}'..='\u{651}').contains(c))
+            .count(),
+        2
+    );
 }
 
 #[test]
@@ -1895,4 +1915,163 @@ fn a_long_escaped_style_value_is_cut_by_the_first_pass() {
         assert!(c.html.len() < 10_000, "{}", c.html.len());
     }
     assert!(start.elapsed().as_secs_f32() < 1.0);
+}
+
+#[test]
+fn real_text_comes_through_unchanged() {
+    let nfd = icu_normalizer::DecomposingNormalizer::new_nfd();
+    let mut lines: Vec<String> = include_str!("testdata/real_text.txt")
+        .lines()
+        .map(String::from)
+        .collect();
+    let viet = lines.iter().find(|l| l.starts_with("Tiếng")).unwrap();
+    let decomposed = nfd.normalize(viet).into_owned();
+    assert_ne!(&decomposed, viet);
+    lines.push(decomposed);
+    for line in lines {
+        for size in ["", " style=\"font-size:32px\""] {
+            let html = format!("<p><span{size}>{line}</span></p>");
+            for c in both(&html) {
+                assert_eq!(c.html, html);
+                assert!(!c.shortened, "{line}");
+            }
+        }
+    }
+}
+
+/// A script's marks that stack, a base letter for each, with the most one letter keeps in a
+/// fragment.
+const STACKS: [(&str, &str, &str, usize); 17] = [
+    (
+        "generic",
+        "a",
+        "\u{300}\u{301}\u{302}\u{303}\u{304}\u{305}",
+        2,
+    ),
+    (
+        "cyrillic titlo",
+        "\u{430}",
+        "\u{483}\u{484}\u{485}\u{486}\u{487}",
+        2,
+    ),
+    (
+        "thai above",
+        "\u{e01}",
+        "\u{e31}\u{e47}\u{e48}\u{e49}\u{e4a}",
+        2,
+    ),
+    (
+        "arabic harakat",
+        "\u{628}",
+        "\u{64b}\u{64c}\u{64d}\u{64e}\u{64f}\u{650}",
+        2,
+    ),
+    (
+        "arabic waqf",
+        "\u{628}",
+        "\u{6d6}\u{6d7}\u{6d8}\u{6d9}\u{6da}",
+        1,
+    ),
+    (
+        "arabic annotation",
+        "\u{628}",
+        "\u{610}\u{611}\u{612}\u{613}\u{614}",
+        1,
+    ),
+    (
+        "tibetan",
+        "\u{f40}",
+        "\u{f71}\u{f72}\u{f74}\u{f7a}\u{f7b}\u{f7c}",
+        4,
+    ),
+    (
+        "hebrew",
+        "\u{5d1}",
+        "\u{5b0}\u{5b1}\u{5b2}\u{5b3}\u{5b4}\u{5b5}",
+        4,
+    ),
+    (
+        "devanagari",
+        "\u{915}",
+        "\u{941}\u{942}\u{943}\u{944}\u{945}\u{946}",
+        4,
+    ),
+    (
+        "myanmar",
+        "\u{1000}",
+        "\u{102d}\u{102e}\u{102f}\u{1030}\u{1032}\u{1036}",
+        4,
+    ),
+    (
+        "khmer",
+        "\u{1780}",
+        "\u{17b7}\u{17b8}\u{17b9}\u{17ba}\u{17bb}\u{17bc}",
+        4,
+    ),
+    (
+        "thaana",
+        "\u{78c}",
+        "\u{7a6}\u{7a7}\u{7a8}\u{7a9}\u{7aa}",
+        2,
+    ),
+    (
+        "syriac",
+        "\u{710}",
+        "\u{730}\u{731}\u{732}\u{733}\u{734}",
+        2,
+    ),
+    ("nko", "\u{7ca}", "\u{7eb}\u{7ec}\u{7ed}\u{7ee}\u{7ef}", 2),
+    (
+        "kawi",
+        "\u{11f12}",
+        "\u{11f36}\u{11f37}\u{11f38}\u{11f39}\u{11f3a}",
+        2,
+    ),
+    (
+        "old permic",
+        "\u{10350}",
+        "\u{10376}\u{10377}\u{10378}\u{10379}\u{1037a}",
+        2,
+    ),
+    (
+        "hanifi rohingya",
+        "\u{10d00}",
+        "\u{10d24}\u{10d25}\u{10d26}\u{10d27}",
+        2,
+    ),
+];
+
+#[test]
+fn every_class_of_marks_is_capped_per_letter() {
+    for (name, base, marks, limit) in STACKS {
+        let marks: Vec<char> = marks.chars().collect();
+        let same: String = (0..10)
+            .map(|_| format!("{base}{} ", marks[0].to_string().repeat(4)))
+            .collect();
+        let different: String = (0..10)
+            .map(|_| format!("{base}{} ", marks[..4].iter().collect::<String>()))
+            .collect();
+        let many: String = (0..10)
+            .map(|_| format!("{base}{} ", marks.iter().collect::<String>()))
+            .collect();
+        let kept = |text: &str| {
+            fragment(&format!("<p>{text}</p>"))
+                .html
+                .chars()
+                .filter(|c| marks.contains(c))
+                .count()
+        };
+        assert_eq!(kept(&same), 10, "{name}: the same mark four times");
+        assert_eq!(kept(&different), 10 * limit.min(4), "{name}: four marks");
+        assert_eq!(kept(&many), 10 * limit, "{name}: all marks");
+    }
+}
+
+#[test]
+fn a_sukun_and_a_waqf_sign_both_stay_on_one_letter() {
+    let html = "<p>\u{645}\u{6e1}\u{6d6}\u{645}\u{6e1}\u{6d6}\u{6d7}\u{6e2}</p>";
+    assert_eq!(
+        fragment(html).html,
+        "<p>\u{645}\u{6e1}\u{6d6}\u{645}\u{6e1}\u{6d6}</p>"
+    );
 }

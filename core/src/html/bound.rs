@@ -15,6 +15,7 @@ use html5ever::tendril::{StrTendril, TendrilSink};
 use html5ever::{local_name, ns, Attribute, LocalName, QualName};
 use icu_normalizer::DecomposingNormalizer;
 use unicode_general_category::{get_general_category, GeneralCategory};
+use unicode_script::{Script, UnicodeScript};
 
 /// Nesting in the tree that is written out; deeper elements lose their tags and keep their content.
 pub(super) const MAX_DEPTH: usize = 256;
@@ -43,13 +44,11 @@ const MAX_ERRORS: usize = 20_000;
 /// The input goes to the parser in pieces this long, and stops after the piece in which a limit
 /// was passed, which keeps what a single piece can still build small.
 const CHUNK: usize = 64;
-/// Combining marks one base letter keeps in a fragment, and how many of them may be the generic
-/// marks that stack on any letter or reach far into the next line (see `generic_mark`); the rest
-/// belong to a script (Hebrew points, Tibetan subjoined letters, Indic vowel signs).
+/// Nonspacing marks one base letter keeps in a fragment, and the parts of them that the generic
+/// and the other-script classes may take (see `Class`). Spacing marks have their own count.
 const MAX_MARKS: u32 = 4;
 const MAX_GENERIC_MARKS: u32 = 2;
-/// Arabic annotation marks reach far above or below the line, and real text puts one on a letter.
-const MAX_ARABIC_MARKS: u32 = 1;
+const MAX_OTHER_MARKS: u32 = 2;
 /// An attribute value that holds `&`, a quote, `<`, `>` or a character from U+0080 to U+00BF
 /// costs the sanitizer's writer time with the square of its length, and a rebuilt formatting
 /// element repeats it, so such a value is cut here: links and srcset by dropping them, since a cut
@@ -137,51 +136,148 @@ fn invisible(c: char) -> bool {
         || get_general_category(c) == GeneralCategory::Format
 }
 
-/// Marks that stack above or below a letter and reach into the line next to it: the diacriticals
-/// that go on any letter, the Cyrillic titlo and its kin, Arabic harakat and Thai vowels and tones.
-fn generic_mark(c: char) -> bool {
-    matches!(
-        c,
+/// Where a nonspacing mark counts. Generic marks stack on any letter or reach far into the next
+/// line; deep marks belong to scripts whose real text puts up to four on a letter; the Arabic
+/// waqf signs and other annotation marks reach far above the line, one of each per letter; the
+/// marks of every other script are limited to two.
+enum Class {
+    Generic,
+    Deep,
+    Waqf,
+    Annotation,
+    Other,
+}
+
+fn class(c: char) -> Class {
+    match c {
         '\u{300}'..='\u{36f}'
-            | '\u{483}'..='\u{489}'
-            | '\u{64b}'..='\u{652}'
-            | '\u{656}'..='\u{65f}'
-            | '\u{e31}'
-            | '\u{e34}'..='\u{e3a}'
-            | '\u{e47}'..='\u{e4e}'
-            | '\u{1ab0}'..='\u{1aff}'
-            | '\u{1dc0}'..='\u{1dff}'
-            | '\u{20d0}'..='\u{20ff}'
-            | '\u{fe20}'..='\u{fe2f}'
-    )
-}
-
-/// The Arabic annotation marks (Quranic signs, extended harakat) that stack tall.
-fn arabic_mark(c: char) -> bool {
-    matches!(
-        c,
+        | '\u{483}'..='\u{489}'
+        | '\u{64b}'..='\u{652}'
+        | '\u{656}'..='\u{65f}'
+        | '\u{e31}'
+        | '\u{e34}'..='\u{e37}'
+        | '\u{e47}'..='\u{e4e}'
+        | '\u{eb1}'
+        | '\u{eb4}'..='\u{eb7}'
+        | '\u{ebb}'
+        | '\u{ec8}'..='\u{ece}'
+        | '\u{1ab0}'..='\u{1aff}'
+        | '\u{1dc0}'..='\u{1dff}'
+        | '\u{20d0}'..='\u{20ff}'
+        | '\u{fe20}'..='\u{fe2f}' => Class::Generic,
+        '\u{6d6}'..='\u{6dc}' => Class::Waqf,
         '\u{610}'..='\u{61a}'
-            | '\u{6d6}'..='\u{6dc}'
-            | '\u{6df}'..='\u{6e4}'
-            | '\u{6e7}'..='\u{6e8}'
-            | '\u{6ea}'..='\u{6ed}'
-            | '\u{8d3}'..='\u{8ff}'
-    )
+        | '\u{6df}'..='\u{6ed}'
+        | '\u{897}'..='\u{89f}'
+        | '\u{8ca}'..='\u{8ff}' => Class::Annotation,
+        '\u{653}'..='\u{655}' | '\u{670}' | '\u{951}'..='\u{954}' | '\u{1cd0}'..='\u{1cff}' => {
+            Class::Deep
+        }
+        _ => match c.script() {
+            Script::Tibetan
+            | Script::Hebrew
+            | Script::Devanagari
+            | Script::Bengali
+            | Script::Gurmukhi
+            | Script::Gujarati
+            | Script::Oriya
+            | Script::Tamil
+            | Script::Telugu
+            | Script::Kannada
+            | Script::Malayalam
+            | Script::Sinhala
+            | Script::Grantha
+            | Script::Tirhuta
+            | Script::Chakma
+            | Script::Sharada
+            | Script::Brahmi
+            | Script::Kaithi
+            | Script::Khojki
+            | Script::Khudawadi
+            | Script::Modi
+            | Script::Newa
+            | Script::Siddham
+            | Script::Takri
+            | Script::Dogra
+            | Script::Nandinagari
+            | Script::Soyombo
+            | Script::Zanabazar_Square
+            | Script::Bhaiksuki
+            | Script::Masaram_Gondi
+            | Script::Gunjala_Gondi
+            | Script::Dives_Akuru
+            | Script::Saurashtra
+            | Script::Syloti_Nagri
+            | Script::Meetei_Mayek
+            | Script::Limbu
+            | Script::Lepcha
+            | Script::Myanmar
+            | Script::Khmer
+            | Script::Tai_Tham
+            | Script::Lao
+            | Script::Thai
+            | Script::Javanese
+            | Script::Balinese
+            | Script::Sundanese
+            | Script::Batak
+            | Script::Cham
+            | Script::Buginese
+            | Script::Tai_Viet
+            | Script::Rejang => Class::Deep,
+            _ => Class::Other,
+        },
+    }
 }
 
-/// The marks a base letter has so far, all of them and the generic ones.
+/// The marks a base letter has so far.
 #[derive(Clone, Copy, Default)]
 struct Run {
+    /// The nonspacing marks kept, to drop a repeat.
+    seen: [Option<char>; 6],
     total: u32,
     generic: u32,
-    arabic: u32,
+    other: u32,
+    waqf: u32,
+    annotation: u32,
     spacing: u32,
 }
 
-/// The text with each base letter's marks cut to `MAX_MARKS` in all and `MAX_GENERIC_MARKS` of
-/// written out in parts, so a precomposed letter counts its own diacritics. `run` carries on into
-/// the next text.
-/// its own diacritics. `run` carries on into the next text.
+impl Run {
+    /// Counts a nonspacing mark and says whether the letter is still within every cap.
+    fn add(&mut self, d: char) -> bool {
+        if self.seen.contains(&Some(d)) {
+            return false;
+        }
+        if let Some(slot) = self.seen.iter_mut().find(|s| s.is_none()) {
+            *slot = Some(d);
+        }
+        self.total += 1;
+        let within = match class(d) {
+            Class::Generic => {
+                self.generic += 1;
+                self.generic <= MAX_GENERIC_MARKS
+            }
+            Class::Other => {
+                self.other += 1;
+                self.other <= MAX_OTHER_MARKS
+            }
+            Class::Waqf => {
+                self.waqf += 1;
+                self.waqf <= 1
+            }
+            Class::Annotation => {
+                self.annotation += 1;
+                self.annotation <= 1
+            }
+            Class::Deep => true,
+        };
+        within && self.total <= MAX_MARKS
+    }
+}
+
+/// The text without the marks a base letter has too many of (a repeated nonspacing mark, one past
+/// its class's cap or the four in all, a spacing mark past four), counting a letter written out in
+/// parts by its decomposition and carrying `run` on into the next text.
 fn cap_marks(run: &mut Run, text: &str) -> String {
     let nfd = DecomposingNormalizer::new_nfd();
     let mut out = String::with_capacity(text.len());
@@ -196,31 +292,19 @@ fn cap_marks(run: &mut Run, text: &str) -> String {
             *run = Run::default();
             out.push(c);
         } else {
-            let (mut base, mut marks) = (false, Run::default());
+            let (mut base, mut marks, mut fits) = (false, *run, true);
             for d in nfd.normalize(c.encode_utf8(&mut buf)).chars() {
                 if is_mark(d) {
-                    marks.total += 1;
-                    marks.generic += u32::from(generic_mark(d));
-                    marks.arabic += u32::from(arabic_mark(d));
+                    fits &= marks.add(d);
                 } else if spacing_mark(d) {
                     marks.spacing += 1;
+                    fits &= marks.spacing <= MAX_MARKS;
                 } else {
-                    base = true;
-                    marks = Run::default();
+                    (base, marks, fits) = (true, Run::default(), true);
                 }
             }
-            if base {
+            if base || fits {
                 *run = marks;
-                out.push(c);
-            } else if run.total + marks.total <= MAX_MARKS
-                && run.generic + marks.generic <= MAX_GENERIC_MARKS
-                && run.arabic + marks.arabic <= MAX_ARABIC_MARKS
-                && run.spacing + marks.spacing <= MAX_MARKS
-            {
-                run.total += marks.total;
-                run.generic += marks.generic;
-                run.arabic += marks.arabic;
-                run.spacing += marks.spacing;
                 out.push(c);
             }
         }
