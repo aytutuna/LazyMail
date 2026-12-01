@@ -36,6 +36,10 @@ fn bare_id(message_id: &str) -> Result<&str> {
     }
 }
 
+fn not_a_draft() -> crate::error::CoreError {
+    invalid("this draft was saved by another program and can't be removed here")
+}
+
 /// The value of a header in a block of headers, with its folded lines joined.
 fn header_value(headers: &str, name: &str) -> String {
     let mut found: Option<String> = None;
@@ -99,16 +103,18 @@ impl Shared {
                 self.graph_call(&acc, acc.graph.create_draft(&built.raw))
                     .await?;
                 if let Some(old) = replaces {
-                    removed = self
-                        .graph_call(&acc, acc.graph.delete_draft(old))
-                        .await
-                        .is_ok();
+                    removed = matches!(
+                        self.graph_call(&acc, acc.graph.delete_draft(old)).await,
+                        Ok(true)
+                    );
                 }
             }
             MailAccess::None => self.keep_draft(&acc, &built.raw, &message_id, &draft)?,
         }
         if let Some(old) = replaces.filter(|_| removed) {
-            self.forget_draft(&acc, old)?;
+            // The new copy is on the server; a failure here only leaves the old row for the next
+            // sync to tidy, and must not lose the new id.
+            let _ = self.forget_draft(&acc, old);
         }
         Ok(SavedDraft {
             draft_id,
@@ -143,7 +149,7 @@ impl Shared {
     }
 
     /// Removes the draft with this Message-ID from the server and the list. One that is gone
-    /// already is fine. On IMAP a message that is no longer marked as a draft stays and the call
+    /// already is fine. A message that is no longer marked as a draft stays and the call
     /// fails, so the caller can say why the row is still there.
     pub(crate) async fn draft_remove(&self, account_id: &str, message_id: &str) -> Result<()> {
         let acc = self.account(account_id)?;
@@ -154,13 +160,16 @@ impl Shared {
                 let mut conn = imap.connect().await?;
                 let done = conn.remove_draft(id).await;
                 conn.logout().await;
-                if !done? {
-                    return Err(invalid(
-                        "this draft was saved by another program and can't be removed here",
-                    ));
+                let done = done?;
+                if done.kept && !done.removed {
+                    return Err(not_a_draft());
                 }
             }
-            MailAccess::Graph => self.graph_call(&acc, acc.graph.delete_draft(id)).await?,
+            MailAccess::Graph => {
+                if !self.graph_call(&acc, acc.graph.delete_draft(id)).await? {
+                    return Err(not_a_draft());
+                }
+            }
             MailAccess::None => {}
         }
         self.forget_draft(&acc, id)
@@ -394,5 +403,184 @@ mod tests {
         let h = "Subject: a\r\nBcc: <a@x.test>,\r\n <b@x.test>\r\nTo: c@x.test";
         assert_eq!(header_value(h, "bcc"), "<a@x.test>, <b@x.test>");
         assert_eq!(header_value(h, "cc"), "");
+    }
+
+    /// A Graph account whose calls go to a local mock server.
+    fn graph_account() -> (
+        crate::Core,
+        std::sync::Arc<AccountRt>,
+        tempfile::TempDir,
+        tokio::runtime::Runtime,
+        wiremock::MockServer,
+    ) {
+        use lazymail_accounts::{Account, MailAccess, Provider};
+        use lazymail_graph::Graph;
+        use lazymail_sync::system_clock;
+
+        use crate::callbacks::{TokenFailure, TokenProvider, TokenResource};
+        use crate::{Core, DevKey};
+
+        struct Fixed;
+
+        impl TokenProvider for Fixed {
+            fn access_token(
+                &self,
+                _: String,
+                _: String,
+                _: TokenResource,
+            ) -> Result<String, TokenFailure> {
+                Ok("tok".into())
+            }
+        }
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let server = rt.block_on(wiremock::MockServer::start());
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("data")).unwrap();
+        let core = Core::with_clock(
+            &dir.path().join("data"),
+            "test",
+            Box::new(DevKey::open(dir.path().join("dev.key")).unwrap()),
+            Box::new(Fixed),
+            system_clock(),
+        )
+        .unwrap();
+        let account_dir = core.shared.dir.join("accounts").join("g1");
+        std::fs::create_dir_all(&account_dir).unwrap();
+        let mut account = Account::new("g1", Provider::Microsoft365, "me@example.com", "Me");
+        account.mail = MailAccess::Graph;
+        let acc = core
+            .shared
+            .make_account(&account_dir, account, None, None)
+            .unwrap();
+        let mut acc = std::sync::Arc::try_unwrap(acc).ok().unwrap();
+        acc.graph = std::sync::Arc::new(Graph::with_base_url(
+            "g1",
+            core.shared.tokens.clone(),
+            &server.uri(),
+        ));
+        let acc = std::sync::Arc::new(acc);
+        core.shared.accounts.lock().unwrap().push(acc.clone());
+        (core, acc, dir, rt, server)
+    }
+
+    fn message() -> crate::types::OutgoingMessage {
+        crate::types::OutgoingMessage {
+            from: None,
+            to: Vec::new(),
+            cc: Vec::new(),
+            bcc: Vec::new(),
+            subject: "Plan".into(),
+            text: Some("hi".into()),
+            html: None,
+            attachments: Vec::new(),
+            in_reply_to: None,
+            references: Vec::new(),
+        }
+    }
+
+    async fn old_copy(server: &wiremock::MockServer, is_draft: bool) {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, ResponseTemplate};
+
+        Mock::given(method("GET"))
+            .and(path("/me/mailFolders/drafts/messages"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_raw(
+                    serde_json::json!({ "value": [{
+                        "id": "d1",
+                        "lastModifiedDateTime": "2026-11-29T10:00:00Z",
+                        "parentFolderId": "drafts-id",
+                        "isDraft": is_draft
+                    }]})
+                    .to_string(),
+                    "application/json",
+                ),
+            )
+            .mount(server)
+            .await;
+    }
+
+    #[test]
+    fn removing_a_graph_message_that_is_no_longer_a_draft_is_refused() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, ResponseTemplate};
+
+        let (core, _acc, _dir, rt, server) = graph_account();
+        rt.block_on(async {
+            old_copy(&server, false).await;
+            Mock::given(method("POST"))
+                .and(path("/me/messages/d1/permanentDelete"))
+                .respond_with(ResponseTemplate::new(204))
+                .expect(0)
+                .mount(&server)
+                .await;
+            let err = core
+                .shared
+                .draft_remove("g1", "draft.1.a@example.com")
+                .await
+                .unwrap_err();
+            assert!(err.to_string().contains("another program"), "{err}");
+        });
+    }
+
+    #[test]
+    fn a_graph_save_is_kept_when_the_earlier_copy_cannot_be_deleted() {
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, ResponseTemplate};
+
+        let (core, _acc, _dir, rt, server) = graph_account();
+        rt.block_on(async {
+            Mock::given(method("POST"))
+                .and(path("/me/messages"))
+                .respond_with(
+                    ResponseTemplate::new(201).set_body_raw(
+                        serde_json::json!({
+                            "id": "n1",
+                            "lastModifiedDateTime": "2026-11-29T11:00:00Z",
+                            "parentFolderId": "drafts-id"
+                        })
+                        .to_string(),
+                        "application/json",
+                    ),
+                )
+                .mount(&server)
+                .await;
+            old_copy(&server, true).await;
+            Mock::given(method("POST"))
+                .and(path("/me/messages/d1/permanentDelete"))
+                .respond_with(ResponseTemplate::new(400))
+                .mount(&server)
+                .await;
+            let saved = core
+                .shared
+                .draft_save("g1", None, Some("draft.1.a@example.com".into()), message())
+                .await
+                .unwrap();
+            assert!(saved.message_id.starts_with("draft."));
+
+            // The same when the earlier copy is no longer a draft: kept, and the save still counts.
+            server.reset().await;
+            Mock::given(method("POST"))
+                .and(path("/me/messages"))
+                .respond_with(
+                    ResponseTemplate::new(201).set_body_raw(
+                        serde_json::json!({
+                            "id": "n2",
+                            "lastModifiedDateTime": "2026-11-29T11:00:00Z",
+                            "parentFolderId": "drafts-id"
+                        })
+                        .to_string(),
+                        "application/json",
+                    ),
+                )
+                .mount(&server)
+                .await;
+            old_copy(&server, false).await;
+            core.shared
+                .draft_save("g1", None, Some("draft.1.a@example.com".into()), message())
+                .await
+                .unwrap();
+        });
     }
 }

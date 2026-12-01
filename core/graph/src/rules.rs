@@ -147,11 +147,13 @@ impl<T: TokenSource> Graph<T> {
     }
 
     /// Deletes the draft in Drafts with this Message-ID for good. One that is not there is
-    /// already gone, and a message that is no longer a draft is the person's and stays.
-    pub async fn delete_draft(&self, message_id: &str) -> Result<()> {
+    /// already gone. A message that is no longer a draft is the person's and stays, and the
+    /// answer is false then.
+    pub async fn delete_draft(&self, message_id: &str) -> Result<bool> {
         match self.drafts_with_id(message_id).await?.into_iter().next() {
-            Some((d, true)) => self.permanent_delete(&d.id).await,
-            _ => Ok(()),
+            Some((d, true)) => self.permanent_delete(&d.id).await.map(|()| true),
+            Some((_, false)) => Ok(false),
+            None => Ok(true),
         }
     }
 

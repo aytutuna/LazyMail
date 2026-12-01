@@ -308,8 +308,8 @@ async fn an_earlier_draft_is_deleted_for_good_and_a_missing_one_is_let_be() {
         .expect(1)
         .mount(&e.server)
         .await;
-    e.graph.delete_draft("draft.1.a@x.test").await.unwrap();
-    e.graph.delete_draft("draft.2.a@x.test").await.unwrap();
+    assert!(e.graph.delete_draft("draft.1.a@x.test").await.unwrap());
+    assert!(e.graph.delete_draft("draft.2.a@x.test").await.unwrap());
 }
 
 #[tokio::test]
@@ -331,5 +331,5 @@ async fn a_message_that_is_no_longer_a_draft_is_not_deleted() {
         .expect(0)
         .mount(&e.server)
         .await;
-    e.graph.delete_draft("draft.1.a@x.test").await.unwrap();
+    assert!(!e.graph.delete_draft("draft.1.a@x.test").await.unwrap());
 }
