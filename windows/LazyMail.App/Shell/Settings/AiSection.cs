@@ -147,6 +147,7 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
         dialog = new ContentDialog
         {
             XamlRoot = Root,
+            RequestedTheme = Appearance.ThemeOf(Root),
             Title = Strings.Get("AiFindLocal"),
             Content = new ScrollViewer { Content = panel, MaxHeight = 420 },
             CloseButtonText = Strings.Get("Cancel"),
