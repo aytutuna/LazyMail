@@ -354,6 +354,18 @@ impl Store {
         Ok(Some(m))
     }
 
+    /// A message's Message-ID and flags, without reading its bodies.
+    pub fn message_ref(&self, id: i64) -> Result<Option<(Option<String>, Flags)>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT message_id, flags FROM messages WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, Flags::from_bits(r.get(1)?))),
+            )
+            .optional()?)
+    }
+
     pub fn find_by_uid(&self, folder_id: i64, uid: u32) -> Result<Option<i64>> {
         Ok(self
             .conn

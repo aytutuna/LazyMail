@@ -9,8 +9,12 @@ const LIST: &str = "C: <tag> LIST \"\" \"*\"\n\
     S: <tag> OK Success\n";
 
 fn id_lines(uid: u32, id: &str) -> String {
+    id_lines_with(uid, id, "\\Draft")
+}
+
+fn id_lines_with(uid: u32, id: &str, flags: &str) -> String {
     let (n, lit) = literal(&format!("Message-ID: {id}\n\n"));
-    format!("S: * {uid} FETCH (UID {uid} BODY[HEADER.FIELDS (MESSAGE-ID)] {{{n}}}\n{lit}\nS: )\n")
+    format!("S: * {uid} FETCH (UID {uid} FLAGS ({flags}) BODY[HEADER.FIELDS (MESSAGE-ID)] {{{n}}}\n{lit}\nS: )\n")
 }
 
 // Gmail keeps a draft under its Drafts label, so the draft goes into that folder with the
@@ -29,10 +33,10 @@ async fn gmail_saves_a_draft_and_replaces_the_earlier_copy() {
          C: hi\n\
          S: <tag> OK [APPENDUID 5 77] Success\n\
          {drafts}\
-         C: <tag> UID SEARCH DRAFT HEADER Message-ID \"old@x.test\"\n\
+         C: <tag> UID SEARCH HEADER Message-ID \"old@x.test\"\n\
          S: * SEARCH 7\n\
          S: <tag> OK Success\n\
-         C: <tag> UID FETCH 7 (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
+         C: <tag> UID FETCH 7 (UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
          {old}\
          S: <tag> OK Success\n\
          {LIST}\
@@ -66,7 +70,7 @@ async fn gmail_saves_a_draft_and_replaces_the_earlier_copy() {
 async fn a_draft_that_was_sent_since_is_not_removed() {
     let script = format!(
         "{login}{LIST}{drafts}\
-         C: <tag> UID SEARCH DRAFT HEADER Message-ID \"old@x.test\"\n\
+         C: <tag> UID SEARCH HEADER Message-ID \"old@x.test\"\n\
          S: * SEARCH\n\
          S: <tag> OK Success\n",
         login = login(GMAIL_CAPS),
@@ -84,10 +88,10 @@ async fn a_draft_that_was_sent_since_is_not_removed() {
 async fn a_draft_whose_id_only_contains_the_requested_one_is_left_alone() {
     let script = format!(
         "{login}{LIST}{drafts}\
-         C: <tag> UID SEARCH DRAFT HEADER Message-ID \"1@x.test\"\n\
+         C: <tag> UID SEARCH HEADER Message-ID \"1@x.test\"\n\
          S: * SEARCH 7 8\n\
          S: <tag> OK Success\n\
-         C: <tag> UID FETCH 7:8 (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
+         C: <tag> UID FETCH 7:8 (UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
          {longer}{exact}\
          S: <tag> OK Success\n\
          {LIST}\
@@ -128,6 +132,84 @@ async fn an_empty_message_id_removes_and_replaces_nothing() {
             "{id:?}"
         );
     }
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+// A message with that id that is not marked as a draft stays, and the answer says so, so the
+// caller can tell the person why the row is still there.
+#[tokio::test]
+async fn a_message_that_is_not_marked_as_a_draft_stays_and_the_answer_says_so() {
+    let script = format!(
+        "{login}{LIST}{drafts}\
+         C: <tag> UID SEARCH HEADER Message-ID \"old@x.test\"\n\
+         S: * SEARCH 7\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID FETCH 7 (UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
+         {old}\
+         S: <tag> OK Success\n",
+        login = login(GMAIL_CAPS),
+        drafts = select("[Gmail]/Drafts", 5, 1, 78, 10),
+        old = id_lines_with(7, "<old@x.test>", "\\Seen"),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    assert!(!conn.remove_draft("old@x.test").await.unwrap());
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+// The new draft is saved even when taking the earlier copy away fails, and the answer says the
+// earlier copy is still there.
+#[tokio::test]
+async fn a_draft_is_saved_even_when_the_earlier_copy_cannot_be_removed() {
+    let raw = "Subject: plan\r\nMessage-ID: <new@x.test>\r\n\r\nhi";
+    let script = format!(
+        "{login}{LIST}\
+         C: <tag> APPEND \"[Gmail]/Drafts\" (\\Seen \\Draft) {{{len}}}\n\
+         S: + Ready\n\
+         C: Subject: plan\n\
+         C: Message-ID: <new@x.test>\n\
+         C:\n\
+         C: hi\n\
+         S: <tag> OK [APPENDUID 5 77] Success\n\
+         {drafts}\
+         C: <tag> UID SEARCH HEADER Message-ID \"old@x.test\"\n\
+         S: <tag> NO try later\n",
+        login = login(GMAIL_CAPS),
+        len = raw.len(),
+        drafts = select("[Gmail]/Drafts", 5, 2, 78, 10),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let removed = conn
+        .save_draft(raw.as_bytes(), Some("<old@x.test>"))
+        .await
+        .unwrap();
+    assert!(!removed);
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+// Saving and removing look in the same Drafts folder as the list: the first by lower-cased name.
+#[tokio::test]
+async fn two_drafts_folders_are_told_apart_the_way_the_list_does() {
+    let list = "C: <tag> LIST \"\" \"*\"\n\
+        S: * LIST (\\HasNoChildren) \"/\" \"INBOX\"\n\
+        S: * LIST (\\HasNoChildren \\Drafts) \"/\" \"Zeta\"\n\
+        S: * LIST (\\HasNoChildren \\Drafts) \"/\" \"alpha\"\n\
+        S: <tag> OK Success\n";
+    let script = format!(
+        "{login}{list}{drafts}\
+         C: <tag> UID SEARCH HEADER Message-ID \"old@x.test\"\n\
+         S: * SEARCH\n\
+         S: <tag> OK Success\n",
+        login = login(GMAIL_CAPS),
+        drafts = select("alpha", 5, 1, 78, 10),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    assert!(conn.remove_draft("old@x.test").await.unwrap());
     drop(conn);
     replay.finish().unwrap();
 }

@@ -313,8 +313,11 @@ fn removing_a_draft_needs_its_whole_id_and_a_message_that_is_not_marked_stays() 
 
     core.draft_remove(id.clone(), saved.message_id).unwrap();
     assert_eq!(s.drafts_on_server(), 2);
-    core.draft_remove(id.clone(), "plain@x.test".into())
-        .unwrap();
+    // Another program's message is not removed, and the caller is told.
+    let err = core
+        .draft_remove(id.clone(), "plain@x.test".into())
+        .unwrap_err();
+    assert!(err.to_string().contains("another program"), "{err}");
     assert_eq!(s.drafts_on_server(), 2);
     assert_eq!(core.drafts(id).unwrap().len(), 2);
 }

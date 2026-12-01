@@ -83,6 +83,9 @@ impl Shared {
         draft.message_id = Some(message_id.clone());
         let built = build_unfinished(&draft)?;
         let replaces = replaces.as_deref().map(bare_id).transpose()?;
+        // Whether the replaced copy is gone. When it is not, the save still counts and the old copy
+        // shows as an older version.
+        let mut removed = true;
 
         match acc.mode() {
             MailAccess::Imap => {
@@ -90,19 +93,22 @@ impl Shared {
                 let mut conn = imap.connect().await?;
                 let done = conn.save_draft(&built.raw, replaces).await;
                 conn.logout().await;
-                done?;
+                removed = done?;
             }
             MailAccess::Graph => {
                 self.graph_call(&acc, acc.graph.create_draft(&built.raw))
                     .await?;
                 if let Some(old) = replaces {
-                    self.graph_call(&acc, acc.graph.delete_draft(old)).await?;
+                    removed = self
+                        .graph_call(&acc, acc.graph.delete_draft(old))
+                        .await
+                        .is_ok();
                 }
             }
             MailAccess::None => self.keep_draft(&acc, &built.raw, &message_id, &draft)?,
         }
-        if let Some(old) = replaces {
-            self.forget_draft(&acc, old, matches!(acc.mode(), MailAccess::Imap))?;
+        if let Some(old) = replaces.filter(|_| removed) {
+            self.forget_draft(&acc, old)?;
         }
         Ok(SavedDraft {
             draft_id,
@@ -137,7 +143,8 @@ impl Shared {
     }
 
     /// Removes the draft with this Message-ID from the server and the list. One that is gone
-    /// already, or that has been sent or filed since, is left as it is.
+    /// already is fine. On IMAP a message that is no longer marked as a draft stays and the call
+    /// fails, so the caller can say why the row is still there.
     pub(crate) async fn draft_remove(&self, account_id: &str, message_id: &str) -> Result<()> {
         let acc = self.account(account_id)?;
         let id = bare_id(message_id)?;
@@ -147,43 +154,58 @@ impl Shared {
                 let mut conn = imap.connect().await?;
                 let done = conn.remove_draft(id).await;
                 conn.logout().await;
-                done?;
+                if !done? {
+                    return Err(invalid(
+                        "this draft was saved by another program and can't be removed here",
+                    ));
+                }
             }
             MailAccess::Graph => self.graph_call(&acc, acc.graph.delete_draft(id)).await?,
             MailAccess::None => {}
         }
-        self.forget_draft(&acc, id, matches!(acc.mode(), MailAccess::Imap))
+        self.forget_draft(&acc, id)
     }
 
-    /// The messages in the account's Drafts, newest first.
-    fn draft_rows(&self, acc: &AccountRt) -> Result<Vec<Message>> {
+    /// The ids of the messages in the account's Drafts, newest first.
+    fn draft_ids(&self, acc: &AccountRt) -> Result<Vec<i64>> {
         let Some(view) = role_view(acc, "drafts")? else {
             return Ok(Vec::new());
         };
         let store = acc.store.lock().unwrap();
         let scope = view.scope(&store, is_gmail(acc))?;
-        let mut rows = Vec::new();
+        let mut ids = Vec::new();
         loop {
-            let page = store.scope_page(&scope, rows.len(), 200)?;
+            let page = store.scope_page(&scope, ids.len(), 200)?;
             let n = page.len();
-            for hit in page {
-                if let Some(m) = store.message(hit.message_id)? {
-                    rows.push(m);
-                }
-            }
+            ids.extend(page.into_iter().map(|h| h.message_id));
             if n < 200 {
-                return Ok(rows);
+                return Ok(ids);
             }
         }
     }
 
+    /// The messages in the account's Drafts, newest first.
+    fn draft_rows(&self, acc: &AccountRt) -> Result<Vec<Message>> {
+        let ids = self.draft_ids(acc)?;
+        let store = acc.store.lock().unwrap();
+        let mut rows = Vec::new();
+        for id in ids {
+            rows.extend(store.message(id)?);
+        }
+        Ok(rows)
+    }
+
     /// Takes the draft's row out of the list now, so the list does not wait for the sync that
-    /// would find it gone. On IMAP only a row still marked as a draft goes, since the server keeps
-    /// any other message.
-    fn forget_draft(&self, acc: &AccountRt, message_id: &str, draft_flag_only: bool) -> Result<()> {
-        for m in self.draft_rows(acc)? {
-            if m.message_id.as_deref() == Some(message_id) && (m.flags.draft || !draft_flag_only) {
-                acc.store.lock().unwrap().delete_message(m.id)?;
+    /// would find it gone. Only a row still marked as a draft goes, since the server keeps any
+    /// other message.
+    fn forget_draft(&self, acc: &AccountRt, message_id: &str) -> Result<()> {
+        let ids = self.draft_ids(acc)?;
+        let store = acc.store.lock().unwrap();
+        for id in ids {
+            if let Some((Some(m), flags)) = store.message_ref(id)? {
+                if m == message_id && flags.draft {
+                    store.delete_message(id)?;
+                }
             }
         }
         Ok(())
@@ -336,6 +358,35 @@ mod tests {
         assert!(!drafts[0].older_version && drafts[1].older_version);
         assert_eq!(drafts[0].summary.date, 200);
         assert_eq!(drafts[0].bcc, "<c@example.com>");
+
+        // More than one page of drafts: all are listed, and the one named goes.
+        {
+            let store = acc.store.lock().unwrap();
+            let all = store
+                .upsert_folder("[Gmail]/All Mail", Some("all"))
+                .unwrap();
+            for n in 0..450 {
+                store
+                    .insert_message(&NewMessage {
+                        folder_id: all.id,
+                        gm_msgid: Some(1000 + n),
+                        message_id: Some(format!("many.{n}@example.com")),
+                        date: 1000 + n,
+                        labels: vec![r"\Draft".into()],
+                        flags: Flags {
+                            draft: true,
+                            ..Flags::default()
+                        },
+                        ..NewMessage::default()
+                    })
+                    .unwrap();
+            }
+        }
+        assert_eq!(core.drafts("a1".into()).unwrap().len(), 452);
+        core.shared
+            .forget_draft(&acc, "many.3@example.com")
+            .unwrap();
+        assert_eq!(core.drafts("a1".into()).unwrap().len(), 451);
     }
 
     #[test]
