@@ -8,3 +8,17 @@ edition = "2021"
 rust-version = "1.100"
 license-file = "LICENSE"
 publish = false
+
+# The html tests feed the parser and the sanitizer megabytes; unoptimized they take minutes.
+[profile.dev.package.html5ever]
+opt-level = 3
+[profile.dev.package.markup5ever]
+opt-level = 3
+[profile.dev.package.markup5ever_rcdom]
+opt-level = 3
+[profile.dev.package.ammonia]
+opt-level = 3
+[profile.dev.package.tendril]
+opt-level = 3
+[profile.dev.package.memchr]
+opt-level = 3
