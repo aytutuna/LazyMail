@@ -28,8 +28,12 @@ fn draft_id_of(message_id: &str) -> Option<String> {
     is_draft_id(id).then(|| id.to_string())
 }
 
-fn bare(message_id: &str) -> &str {
-    message_id.trim().trim_matches(['<', '>'])
+/// The id without its brackets. An empty one is refused: on a server it would match every message.
+fn bare_id(message_id: &str) -> Result<&str> {
+    match message_id.trim().trim_matches(['<', '>']).trim() {
+        "" => Err(invalid("not a Message-ID")),
+        id => Ok(id),
+    }
 }
 
 /// The value of a header in a block of headers, with its folded lines joined.
@@ -78,7 +82,7 @@ impl Shared {
         let message_id = format!("{ID_PREFIX}{draft_id}.{}@{domain}", random_hex(8)?);
         draft.message_id = Some(message_id.clone());
         let built = build_unfinished(&draft)?;
-        let replaces = replaces.as_deref().map(bare);
+        let replaces = replaces.as_deref().map(bare_id).transpose()?;
 
         match acc.mode() {
             MailAccess::Imap => {
@@ -98,7 +102,7 @@ impl Shared {
             MailAccess::None => self.keep_draft(&acc, &built.raw, &message_id, &draft)?,
         }
         if let Some(old) = replaces {
-            self.forget_draft(&acc, old)?;
+            self.forget_draft(&acc, old, matches!(acc.mode(), MailAccess::Imap))?;
         }
         Ok(SavedDraft {
             draft_id,
@@ -136,7 +140,7 @@ impl Shared {
     /// already, or that has been sent or filed since, is left as it is.
     pub(crate) async fn draft_remove(&self, account_id: &str, message_id: &str) -> Result<()> {
         let acc = self.account(account_id)?;
-        let id = bare(message_id);
+        let id = bare_id(message_id)?;
         match acc.mode() {
             MailAccess::Imap => {
                 let imap = acc.imap().ok_or_else(|| invalid("no mail server"))?;
@@ -148,7 +152,7 @@ impl Shared {
             MailAccess::Graph => self.graph_call(&acc, acc.graph.delete_draft(id)).await?,
             MailAccess::None => {}
         }
-        self.forget_draft(&acc, id)
+        self.forget_draft(&acc, id, matches!(acc.mode(), MailAccess::Imap))
     }
 
     /// The messages in the account's Drafts, newest first.
@@ -174,10 +178,11 @@ impl Shared {
     }
 
     /// Takes the draft's row out of the list now, so the list does not wait for the sync that
-    /// would find it gone.
-    fn forget_draft(&self, acc: &AccountRt, message_id: &str) -> Result<()> {
+    /// would find it gone. On IMAP only a row still marked as a draft goes, since the server keeps
+    /// any other message.
+    fn forget_draft(&self, acc: &AccountRt, message_id: &str, draft_flag_only: bool) -> Result<()> {
         for m in self.draft_rows(acc)? {
-            if m.message_id.as_deref() == Some(message_id) {
+            if m.message_id.as_deref() == Some(message_id) && (m.flags.draft || !draft_flag_only) {
                 acc.store.lock().unwrap().delete_message(m.id)?;
             }
         }

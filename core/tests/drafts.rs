@@ -274,3 +274,47 @@ fn a_draft_saved_on_two_devices_keeps_both_versions() {
     a.sync_now(a_id.clone()).unwrap();
     assert_eq!(a.drafts(a_id).unwrap().len(), 1);
 }
+
+#[test]
+#[ignore]
+fn removing_a_draft_needs_its_whole_id_and_a_message_that_is_not_marked_stays() {
+    let s = server();
+    let (_dir, core, id) = device(&s, &Time::now(), "laptop");
+    let saved = core
+        .draft_save(
+            id.clone(),
+            None,
+            None,
+            message(&["bob@example.test"], &[], "Plan", "one"),
+        )
+        .unwrap();
+    // Another program's copy, without the \Draft flag, and one whose id holds the first one's.
+    let plain = "Message-ID: <plain@x.test>\r\nSubject: plain\r\n\r\nhi";
+    let longer = format!(
+        "Message-ID: <x{}>\r\nSubject: longer\r\n\r\nhi",
+        saved.message_id
+    );
+    for (raw, flags) in [(plain, ""), (longer.as_str(), r"(\Draft) ")] {
+        let append = format!("APPEND Drafts {flags}{{{}+}}\r\n{raw}", raw.len());
+        s.raw(&[append.as_str()]);
+    }
+    core.sync_now(id.clone()).unwrap();
+    assert_eq!(s.drafts_on_server(), 3);
+    assert_eq!(core.drafts(id.clone()).unwrap().len(), 3);
+
+    for empty in ["", "<>", "  "] {
+        assert!(core.draft_remove(id.clone(), empty.into()).is_err());
+        let two = message(&[], &[], "Plan", "two");
+        assert!(core
+            .draft_save(id.clone(), None, Some(empty.into()), two)
+            .is_err());
+    }
+    assert_eq!(s.drafts_on_server(), 3);
+
+    core.draft_remove(id.clone(), saved.message_id).unwrap();
+    assert_eq!(s.drafts_on_server(), 2);
+    core.draft_remove(id.clone(), "plain@x.test".into())
+        .unwrap();
+    assert_eq!(s.drafts_on_server(), 2);
+    assert_eq!(core.drafts(id).unwrap().len(), 2);
+}
