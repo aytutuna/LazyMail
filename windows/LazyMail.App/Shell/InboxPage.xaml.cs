@@ -10,6 +10,8 @@ public sealed partial class InboxPage : Page
     public InboxPage()
     {
         InitializeComponent();
+        // Shown only in the screenshot runs, to see that WinUI's own accent controls follow the accent.
+        if (Environment.GetEnvironmentVariable("ALAZY_THEME") is not null) AccentSample.Visibility = Visibility.Visible;
         MailHost.Children.Add(mail);
         mail.LinkRequested += OnLink;
     }
