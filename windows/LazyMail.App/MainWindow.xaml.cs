@@ -2,6 +2,7 @@ using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using uniffi.lazymail_core;
 using Windows.Graphics;
@@ -36,7 +37,7 @@ public sealed partial class MainWindow : Window
             SaveLayout();
             settingsWindow?.Close();
         };
-        Rail.SelectedIndex = 0;
+        Select(Rail.Children[0]);
     }
 
     KeyboardAccelerator OpenSettingsAccelerator()
@@ -62,15 +63,12 @@ public sealed partial class MainWindow : Window
         Activate();
     }
 
-    void OnNavigate(object sender, SelectionChangedEventArgs e)
+    void OnNavigate(object sender, RoutedEventArgs e) => Select((ToggleButton)sender);
+
+    void Select(UIElement entry)
     {
-        // Ctrl+click clears a ListView selection; the rail always has a page open.
-        if (Rail.SelectedItem is null && e.RemovedItems.Count > 0)
-        {
-            Rail.SelectedItem = e.RemovedItems[0];
-            return;
-        }
-        var page = (Rail.SelectedItem as ListViewItem)?.Tag switch
+        foreach (ToggleButton button in Rail.Children) button.IsChecked = button == entry;
+        var page = (((ToggleButton)entry).Tag) switch
         {
             "Today" => typeof(TodayPage),
             "Inbox" => typeof(InboxPage),

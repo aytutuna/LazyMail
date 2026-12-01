@@ -113,29 +113,45 @@
         </Setter>
     </Style>
 
-    <!-- A rail entry: icon over a label, the selected one on the selection colour with the accent bar the list item draws. -->
-    <Style x:Key="AlazyRailItem" TargetType="ListViewItem">
+    <!-- A rail entry: icon over a label, the selected one on the selection colour with the accent bar at its edge. -->
+    <Style x:Key="AlazyRailItem" TargetType="ToggleButton">
         <Setter Property="Width" Value="58" />
         <Setter Property="Height" Value="54" />
-        <Setter Property="MinHeight" Value="0" />
         <Setter Property="Margin" Value="0,0,0,3" />
         <Setter Property="Padding" Value="0" />
         <Setter Property="CornerRadius" Value="8" />
-        <Setter Property="HorizontalContentAlignment" Value="Center" />
-        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Foreground" Value="{ThemeResource AlazyText}" />
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="ListViewItem">
-                    <ListViewItemPresenter
-                        Padding="{TemplateBinding Padding}"
-                        HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                        VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                        CornerRadius="{TemplateBinding CornerRadius}"
-                        SelectedBackground="{ThemeResource AlazySelected}"
-                        SelectedPointerOverBackground="{ThemeResource AlazySelected}"
-                        SelectedPressedBackground="{ThemeResource AlazySelected}"
-                        SelectionIndicatorBrush="{ThemeResource AlazyAccent}"
-                        SelectionIndicatorVisualEnabled="True" />
+                <ControlTemplate TargetType="ToggleButton">
+                    <Grid>
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CheckStates">
+                                <VisualState x:Name="Unchecked" />
+                                <VisualState x:Name="Checked">
+                                    <VisualState.Setters>
+                                        <Setter Target="Tile.Background" Value="{ThemeResource AlazySelected}" />
+                                        <Setter Target="Bar.Visibility" Value="Visible" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Border x:Name="Tile" CornerRadius="{TemplateBinding CornerRadius}" Background="Transparent">
+                            <ContentPresenter
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Content="{TemplateBinding Content}" />
+                        </Border>
+                        <Border
+                            x:Name="Bar"
+                            Visibility="Collapsed"
+                            Width="3"
+                            Height="16"
+                            CornerRadius="1.5"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            Background="{ThemeResource AlazyAccent}" />
+                    </Grid>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

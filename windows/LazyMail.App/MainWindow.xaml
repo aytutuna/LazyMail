@@ -46,32 +46,29 @@
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <ListView
+            <StackPanel
                 x:Name="Rail"
                 x:Uid="Rail"
-                HorizontalAlignment="Center"
-                SelectionMode="Single"
-                ItemContainerStyle="{StaticResource AlazyRailItem}"
-                SelectionChanged="OnNavigate">
-                <ListViewItem x:Uid="NavToday" Tag="Today">
+                HorizontalAlignment="Center">
+                <ToggleButton x:Uid="NavToday" Tag="Today" Style="{StaticResource AlazyRailItem}" Click="OnNavigate">
                     <StackPanel Spacing="3" HorizontalAlignment="Center">
                         <FontIcon Glyph="&#xE706;" FontSize="20" />
                         <TextBlock x:Uid="NavTodayLabel" FontSize="12" HorizontalAlignment="Center" />
                     </StackPanel>
-                </ListViewItem>
-                <ListViewItem x:Uid="NavInbox" Tag="Inbox">
+                </ToggleButton>
+                <ToggleButton x:Uid="NavInbox" Tag="Inbox" Style="{StaticResource AlazyRailItem}" Click="OnNavigate">
                     <StackPanel Spacing="3" HorizontalAlignment="Center">
                         <FontIcon Glyph="&#xE715;" FontSize="20" />
                         <TextBlock x:Uid="NavInboxLabel" FontSize="12" HorizontalAlignment="Center" />
                     </StackPanel>
-                </ListViewItem>
-                <ListViewItem x:Uid="NavOrganize" Tag="Organize">
+                </ToggleButton>
+                <ToggleButton x:Uid="NavOrganize" Tag="Organize" Style="{StaticResource AlazyRailItem}" Click="OnNavigate">
                     <StackPanel Spacing="3" HorizontalAlignment="Center">
                         <FontIcon Glyph="&#xE8CB;" FontSize="20" />
                         <TextBlock x:Uid="NavOrganizeLabel" FontSize="12" HorizontalAlignment="Center" />
                     </StackPanel>
-                </ListViewItem>
-            </ListView>
+                </ToggleButton>
+            </StackPanel>
             <Button
                 x:Name="SettingsButton"
                 x:Uid="SettingsButton"
