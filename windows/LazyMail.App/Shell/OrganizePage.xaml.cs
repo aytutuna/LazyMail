@@ -288,9 +288,10 @@ public sealed partial class OrganizePage : Page
 
     async void OnLook(object sender, RoutedEventArgs e) => await Run(async () =>
     {
-        if (!await ConfirmEngine(propose: false)) return;
+        var (go, through) = await ConfirmEngine(propose: false);
+        if (!go) return;
         var id = accountId;
-        var report = await host.Write(id, core => core.OrganizeLook(id));
+        var report = await host.Write(id, core => core.OrganizeLook(id, through));
         flow.PlanChanged();
         LookResult.Text = string.Format(
             Strings.Get(report.Stopped ? "LookStopped" : "LookDone"), report.Decided, report.Mixed, report.Protected, report.Unanswered);
@@ -309,31 +310,35 @@ public sealed partial class OrganizePage : Page
 
     // Before mail goes to a hosted or cloud engine the person sees who receives it and what it
     // can cost (section 14, promise 4). The estimate refuses an account that was never allowed,
-    // so the first notice asks for that and then shows the cost.
-    async Task<bool> ConfirmEngine(bool propose)
+    // so the first notice asks for that and then shows the cost. The answer carries the arrival
+    // number the shown estimate counted through: the request must not cover mail that synced in
+    // while the dialog was open. None when no estimate was shown.
+    async Task<(bool Go, long? Through)> ConfirmEngine(bool propose)
     {
         var id = accountId;
-        var address = accounts.First(a => a.Id == id).Address;
+        // The account may have been removed since the page opened.
+        accounts = await host.Read(core => core.Accounts());
+        if (accounts.FirstOrDefault(a => a.Id == id)?.Address is not { } address) return (false, null);
         await RefreshEngine();
         var kind = engine?.Class ?? AiEngineClass.Hosted;
         var seenKey = EngineNotice.SeenKey(kind, address);
-        if (EngineNotice.Needed(kind, seenKey is not null && settings.Get(seenKey, false)) == NoticeStep.Go) return true;
+        if (EngineNotice.Needed(kind, seenKey is not null && settings.Get(seenKey, false)) == NoticeStep.Go) return (true, null);
 
-        AiEstimate estimate;
+        OrganizeEstimate shown;
         var allowedHere = false;
         try
         {
-            estimate = await Estimate(id, propose);
+            shown = await Estimate(id, propose);
         }
         catch (CoreException e) when (EngineNotice.AccountNotAllowed(e))
         {
             var who = engine is null || kind == AiEngineClass.Hosted ? Strings.Get("RecipientHosted") : engine.Label;
             if (!await Confirm(Strings.Get("ConsentTitle"), string.Format(Strings.Get("ConsentBody"), address, who), Strings.Get("ConsentAllow")))
-                return false;
+                return (false, null);
             await SetAllowsCloud(id, true);
             try
             {
-                estimate = await Estimate(id, propose);
+                shown = await Estimate(id, propose);
             }
             catch
             {
@@ -343,8 +348,9 @@ public sealed partial class OrganizePage : Page
             // Cancelling the cost dialog takes the permission back.
             allowedHere = true;
         }
+        var estimate = shown.Estimate;
         // Nothing leaves the computer when no new mail needs the model.
-        if (propose && estimate.ItemsSent == 0) return true;
+        if (propose && estimate.ItemsSent == 0) return (true, shown.Through);
         var recipient = estimate.Class == AiEngineClass.Cloud && estimate.Recipient != ""
             ? estimate.Recipient
             : estimate.Class == AiEngineClass.Cloud ? estimate.Engine : Strings.Get("RecipientHostedModel");
@@ -354,10 +360,10 @@ public sealed partial class OrganizePage : Page
         if (!await Confirm(Strings.Get("CostTitle"), body, Strings.Get("CostStart")))
         {
             if (allowedHere) await SetAllowsCloud(id, false);
-            return false;
+            return (false, null);
         }
         if (seenKey is not null) settings.Set(seenKey, true);
-        return true;
+        return (true, shown.Through);
     }
 
     Task SetAllowsCloud(string id, bool allowed) => host.Write(id, core =>
@@ -366,7 +372,7 @@ public sealed partial class OrganizePage : Page
         return 0;
     });
 
-    Task<AiEstimate> Estimate(string id, bool propose) =>
+    Task<OrganizeEstimate> Estimate(string id, bool propose) =>
         host.Read(core => propose ? core.OrganizeEstimatePropose(id) : core.OrganizeEstimate(id));
 
     static string Count(string noun, long n) => n == 1 ? Strings.Get(noun + "One") : string.Format(Strings.Get(noun), n);
@@ -582,9 +588,10 @@ public sealed partial class OrganizePage : Page
 
     async void OnCheckNew(object sender, RoutedEventArgs e) => await Run(async () =>
     {
-        if (!await ConfirmEngine(propose: true)) return;
+        var (go, through) = await ConfirmEngine(propose: true);
+        if (!go) return;
         var id = accountId;
-        ShowProposals(await host.Write(id, core => core.OrganizePropose(id)));
+        ShowProposals(await host.Write(id, core => core.OrganizePropose(id, through)));
     });
 
     void ShowProposals(IReadOnlyList<OrganizeProposal> proposals)
