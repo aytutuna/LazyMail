@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use lazymail_store::{Folder, Store};
+use mail_parser::MessageParser;
 
 use crate::blobs::is_settings_id;
 use crate::conn::{quote, Connection, RemoteFolder};
@@ -122,9 +123,7 @@ impl Connection {
         };
         let selected = self.select(&name).await?;
         let gone = if self.is_gmail() {
-            let uids = self
-                .uid_search(r#"NOT HEADER Message-ID "@alazy.invalid""#)
-                .await?;
+            let uids = self.uids_but_settings().await?;
             if !uids.is_empty() {
                 if !self.caps.uidplus {
                     return Err(Error::Refused("the server cannot expunge only some".into()));
@@ -151,6 +150,33 @@ impl Connection {
             s.delete_message(*id)?;
         }
         Ok(gone)
+    }
+
+    /// UIDs of the selected folder that are not settings messages. The ids are read, not
+    /// searched for, since Gmail matches header searches on whole words only. A message whose
+    /// header could not be read is left alone.
+    async fn uids_but_settings(&mut self) -> Result<Vec<u32>> {
+        let all = self.uid_search("ALL").await?;
+        if all.is_empty() {
+            return Ok(all);
+        }
+        let reply = self
+            .exec("UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+            .await?;
+        let mut got = reply.fetched_for(&all);
+        Ok(all
+            .into_iter()
+            .filter(|uid| {
+                got.remove(uid)
+                    .and_then(|f| f.header)
+                    .and_then(|h| {
+                        MessageParser::default()
+                            .parse(&h)
+                            .map(|m| !m.message_id().is_some_and(is_settings_id))
+                    })
+                    .unwrap_or(false)
+            })
+            .collect())
     }
 
     /// Deletes a message for good. An expunge from Gmail's All Mail does not end a message, one

@@ -44,6 +44,17 @@ fn select_n(name: &str, validity: u32, exists: u32) -> String {
     )
 }
 
+/// The server's reply to a header fetch for one message.
+fn id_line(uid: u32, id: &str) -> String {
+    let n = format!("Message-ID: <{id}>\r\n\r\n").len();
+    format!(
+        "S: * {uid} FETCH (UID {uid} BODY[HEADER.FIELDS (MESSAGE-ID)] {{{n}}}\n\
+         S: Message-ID: <{id}>\n\
+         S: \n\
+         S: )\n"
+    )
+}
+
 fn store() -> (tempfile::TempDir, Arc<Mutex<Store>>) {
     let dir = tempfile::tempdir().unwrap();
     let s = Store::open(
@@ -478,8 +489,11 @@ fn emptying_gmail_spam_keeps_the_settings_messages() {
         (spam.id, own, plain)
     };
     let replay = r.play(&format!(
-        "{}{}{}C: <tag> UID SEARCH NOT HEADER Message-ID \"@alazy.invalid\"\n\
-         S: * SEARCH 41\n\
+        "{}{}{}C: <tag> UID SEARCH ALL\n\
+         S: * SEARCH 3 41\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
+         {}{}\
          S: <tag> OK Success\n\
          C: <tag> UID STORE 41 +FLAGS.SILENT (\\Deleted)\n\
          S: <tag> OK Success\n\
@@ -488,6 +502,8 @@ fn emptying_gmail_spam_keeps_the_settings_messages() {
         login(),
         select_n("[Gmail]/Spam", 9, 2),
         select_n("[Gmail]/Spam", 9, 2),
+        id_line(3, "ab12@alazy.invalid"),
+        id_line(41, "spam1@example.com"),
     ));
     assert_eq!(r.core.empty_folder("g1".into(), spam, true).unwrap(), 1);
     replay.finish().unwrap();
@@ -518,8 +534,11 @@ fn emptying_a_gmail_folder_asks_about_what_the_server_holds() {
     replay.finish().unwrap();
 
     let replay = r.play(&format!(
-        "{}{}{}C: <tag> UID SEARCH NOT HEADER Message-ID \"@alazy.invalid\"\n\
+        "{}{}{}C: <tag> UID SEARCH ALL\n\
          S: * SEARCH 41 42\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
+         {}{}\
          S: <tag> OK Success\n\
          C: <tag> UID STORE 41,42 +FLAGS.SILENT (\\Deleted)\n\
          S: <tag> OK Success\n\
@@ -528,6 +547,8 @@ fn emptying_a_gmail_folder_asks_about_what_the_server_holds() {
         login(),
         select_n("[Gmail]/Trash", 9, 2),
         select_n("[Gmail]/Trash", 9, 2),
+        id_line(41, "a@example.com"),
+        id_line(42, "b@example.com"),
     ));
     assert_eq!(r.core.empty_folder("g1".into(), trash, true).unwrap(), 2);
     replay.finish().unwrap();
@@ -1103,4 +1124,105 @@ fn a_gmail_label_may_start_with_the_name_of_another_without_being_inside_it() {
     // Not a '/' after "a", so not nesting on Gmail; the server is asked and the script is absent.
     let e = r.core.rename_folder("g1".into(), view, "a.b".into());
     assert!(!format!("{e:?}").contains("inside itself"), "{e:?}");
+}
+
+#[test]
+fn a_gmail_move_to_spam_remembers_the_labels_and_undo_gives_them_back() {
+    let mut r = rig();
+    let (id, all, _) = message(&r.acc.store, &["\\Inbox", "Receipts"]);
+    let spam = r
+        .acc
+        .store
+        .lock()
+        .unwrap()
+        .upsert_folder("[Gmail]/Spam", Some("junk"))
+        .unwrap()
+        .id;
+
+    let replay = r.play(&format!(
+        "{}{}C: <tag> UID MOVE 38 \"[Gmail]/Spam\"\n\
+         S: * OK [COPYUID 9 38 41] Moved\n\
+         S: <tag> OK Success\n{LOGOUT}",
+        login(),
+        select("[Gmail]/All Mail", 5),
+    ));
+    r.core.move_message("g1".into(), id, spam).unwrap();
+    replay.finish().unwrap();
+    let entries = r.entries();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        sorted(entries[0].labels.clone()),
+        vec!["Receipts".to_string(), "\\Inbox".to_string()]
+    );
+
+    let replay = r.play(&format!(
+        "{}{}C: <tag> UID MOVE 41 \"[Gmail]/All Mail\"\n\
+         S: * OK [COPYUID 5 41 50] Moved\n\
+         S: <tag> OK Success\n\
+         {}\
+         C: <tag> UID STORE 50 +X-GM-LABELS (\"Receipts\")\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID STORE 50 +X-GM-LABELS.SILENT (\\Inbox)\n\
+         S: <tag> OK Success\n{LOGOUT}",
+        login(),
+        select("[Gmail]/Spam", 9),
+        select("[Gmail]/All Mail", 5),
+    ));
+    assert_eq!(
+        r.core.undo_last("g1".into()).unwrap(),
+        Some(UndoResult::Restored)
+    );
+    replay.finish().unwrap();
+    let m = r.acc.store.lock().unwrap().message(id).unwrap().unwrap();
+    assert_eq!((m.folder_id, m.uid), (all, Some(50)));
+    let labels = r.labels(id);
+    assert!(labels.contains(&"\\Inbox".to_string()) && labels.contains(&"Receipts".to_string()));
+}
+
+#[test]
+fn labels_left_to_put_back_keep_the_old_expiry_and_end_when_the_message_is_gone() {
+    let mut r = rig();
+    let (id, _, _) = message(&r.acc.store, &["\\Inbox", "Receipts"]);
+    let replay = r.play(&format!(
+        "{}{}C: <tag> UID MOVE 38 \"[Gmail]/Trash\"\n\
+         S: * OK [COPYUID 9 38 41] Moved\n\
+         S: <tag> OK Success\n{LOGOUT}",
+        login(),
+        select("[Gmail]/All Mail", 5),
+    ));
+    r.core.trash_message("g1".into(), id).unwrap();
+    replay.finish().unwrap();
+    let now = r.core.shared.now();
+    let before = r.acc.store.lock().unwrap().undo_entries(now).unwrap();
+
+    let replay = r.play(&format!(
+        "{}{}C: <tag> UID MOVE 41 \"[Gmail]/All Mail\"\n\
+         S: * OK [COPYUID 5 41 50] Moved\n\
+         S: <tag> OK Success\n\
+         {}\
+         C: <tag> UID STORE 50 +X-GM-LABELS (\"Receipts\")\n\
+         S: <tag> NO try later\n",
+        login(),
+        select("[Gmail]/Trash", 9),
+        select("[Gmail]/All Mail", 5),
+    ));
+    assert!(r.core.undo_last("g1".into()).is_err());
+    drop(replay);
+    let after = r.acc.store.lock().unwrap().undo_entries(now).unwrap();
+    assert_eq!(after.len(), 1);
+    assert_eq!(
+        (after[0].created, after[0].expires),
+        (before[0].created, before[0].expires)
+    );
+
+    r.acc.store.lock().unwrap().delete_message(id).unwrap();
+    let replay = r.play(&format!("{}{LOGOUT}", login()));
+    assert_eq!(
+        r.core.undo_last("g1".into()).unwrap(),
+        Some(UndoResult::Skipped {
+            reason: "the message is gone".into()
+        })
+    );
+    replay.finish().unwrap();
+    assert!(r.entries().is_empty());
 }
