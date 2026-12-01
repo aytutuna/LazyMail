@@ -14,10 +14,14 @@ sealed class OrganizeFlow
     // The plan the labels were put on; mail that arrived later has none and is not moved.
     public long LabelledThrough { get; private set; }
 
-    public void LabelsDone(long through)
+    // How many messages the labelled plan moves; the Move dialog counts these, not newer mail.
+    public uint LabelledToMove { get; private set; }
+
+    public void LabelsDone(long through, uint toMove)
     {
         LabelsApplied = true;
         LabelledThrough = through;
+        LabelledToMove = toMove;
     }
 
     public void PlanChanged() => LabelsApplied = false;

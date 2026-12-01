@@ -67,7 +67,7 @@ public class OrganizeTests
         Assert.Equal(6u, OrganizeFlow.ToMove(plan));
         Assert.True(flow.CanLabel(plan));
         Assert.False(flow.CanMove(plan));
-        flow.LabelsDone(7);
+        flow.LabelsDone(7, 1);
         Assert.True(flow.CanMove(plan));
         flow.PlanChanged();
         Assert.False(flow.CanMove(plan));
@@ -78,13 +78,14 @@ public class OrganizeTests
     public void Moves_go_only_through_the_plan_the_labels_were_put_on()
     {
         var flow = new OrganizeFlow();
-        flow.LabelsDone(7);
+        flow.LabelsDone(7, 1);
         // Mail arrives after Label: the refreshed plan is newer, the move still stops at 7.
         var newer = new OrganizePlan([Folder("Bills", 12, 4)], 0, 0, 0, 9);
         Assert.True(flow.CanMove(newer));
         Assert.Equal(7, flow.LabelledThrough);
+        Assert.Equal(1u, flow.LabelledToMove);
         flow.PlanChanged();
-        flow.LabelsDone(9);
+        flow.LabelsDone(9, 1);
         Assert.Equal(9, flow.LabelledThrough);
     }
 

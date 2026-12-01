@@ -189,12 +189,14 @@ public sealed partial class OrganizePage : Page
         SampleLabel.SelectedItem = chosen is not null && Categories.Contains(chosen) ? chosen : Categories.FirstOrDefault();
 
         var left = RefreshUnfinished();
-        MoveSummary.Text = string.Format(Strings.Get("MoveSummary"), FlowToMove());
+        MoveSummary.Text = string.Format(Strings.Get("MoveSummary"), MoveCount());
         await left;
         UpdateEnabled();
     }
 
     uint FlowToMove() => plan is null ? 0 : OrganizeFlow.ToMove(plan);
+
+    uint MoveCount() => flow.LabelsApplied ? flow.LabelledToMove : FlowToMove();
 
     // A run that stopped or lost its connection waits for Continue.
     async Task RefreshUnfinished()
@@ -227,7 +229,7 @@ public sealed partial class OrganizePage : Page
             var who = s.Name == "" ? address : $"{s.Name} <{address}>";
             ProtectedRows.Children.Add(Row(
                 Text(string.Format(Strings.Get("ProtectedRow"), who, Strings.Get("Reason" + s.Reason), Count("Messages", s.Count))),
-                Small(Strings.Get("Unprotect"), string.Format(Strings.Get("UnprotectName"), address), () => Unprotect(entry))));
+                Small(entry == address.Trim().ToLowerInvariant() ? Strings.Get("Unprotect") : string.Format(Strings.Get("UnprotectName"), entry), string.Format(Strings.Get("UnprotectName"), entry), () => Unprotect(entry))));
         }
         if (senders.Length > ShownSenders)
             ProtectedRows.Children.Add(Text(string.Format(Strings.Get("AndMore"), senders.Length - ShownSenders)));
@@ -312,6 +314,7 @@ public sealed partial class OrganizePage : Page
     {
         var id = accountId;
         var address = accounts.First(a => a.Id == id).Address;
+        await RefreshEngine();
         var kind = engine?.Class ?? AiEngineClass.Hosted;
         var seenKey = EngineNotice.SeenKey(kind, address);
         if (EngineNotice.Needed(kind, seenKey is not null && settings.Get(seenKey, false)) == NoticeStep.Go) return true;
@@ -344,7 +347,7 @@ public sealed partial class OrganizePage : Page
         if (propose && estimate.ItemsSent == 0) return true;
         var recipient = estimate.Class == AiEngineClass.Cloud && estimate.Recipient != ""
             ? estimate.Recipient
-            : estimate.Class == AiEngineClass.Cloud ? estimate.Engine : string.Format(Strings.Get("RecipientHostedModel"), estimate.Model);
+            : estimate.Class == AiEngineClass.Cloud ? estimate.Engine : Strings.Get("RecipientHostedModel");
         var cost = EngineNotice.Cost(estimate.MaxCostUsd);
         var body = string.Format(Strings.Get("CostBody"), recipient, Count("Emails", estimate.ItemsSent), address,
             cost is null ? Strings.Get("CostUnknown") : string.Format(Strings.Get("CostUpTo"), cost));
@@ -451,9 +454,10 @@ public sealed partial class OrganizePage : Page
     {
         var id = accountId;
         var through = plan?.Through ?? 0;
+        var toMove = FlowToMove();
         var report = await host.Write(id, core => core.OrganizeApplyLabels(id));
         LabelResult.Text = string.Format(Strings.Get(report.Local ? "LabelsDoneLocal" : "LabelsDone"), report.Labelled, report.Already, report.Skipped);
-        if (!report.Stopped) flow.LabelsDone(through);
+        if (!report.Stopped) flow.LabelsDone(through, toMove);
         await RefreshPlan();
     }, canStop: true);
 
@@ -500,7 +504,7 @@ public sealed partial class OrganizePage : Page
         if (plan is null) return;
         var seen = plan;
         var folders = seen.Folders.Count(f => f.Moves && f.Messages > f.InPlace);
-        if (!await Confirm(Strings.Get("MoveTitle"), string.Format(Strings.Get("MoveBody"), OrganizeFlow.ToMove(seen), folders), Strings.Get("MoveButtonShort")))
+        if (!await Confirm(Strings.Get("MoveTitle"), string.Format(Strings.Get("MoveBody"), MoveCount(), folders), Strings.Get("MoveButtonShort")))
             return;
         await Run(async () =>
         {
