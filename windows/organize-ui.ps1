@@ -92,6 +92,22 @@ function Open-Organize($run) {
     $window
 }
 
+function Check-Boxes($window) {
+    $all = $window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::CheckBox))
+    @(foreach ($box in $all) { $box })
+}
+
+function Is-On($box) {
+    $box.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Current.ToggleState -eq 'On'
+}
+
+# The fixture tools window counts the Inbox of the demo account straight from the core.
+function Count-Inbox($fixture) {
+    Invoke-It (Wait-Until { By-Id $fixture 'FixtureCountInbox' } 'the count button' 30)
+    $text = Wait-Until { $t = Text-Of $fixture 'FixtureInboxCount'; if ($t -match '^Inbox: (\d+)$') { [int]$Matches[1] } } 'the Inbox count' 30
+    $text
+}
+
 function Dialog-Text($window, [string] $pattern) {
     Wait-Until { Text-Like $window $pattern } "a dialog saying '$pattern'" 30
 }
@@ -139,15 +155,34 @@ try {
     $after = Wait-Until { $t = Text-Of $window 'OrganizeMoveSummary'; if ($t -match '^(\d+) messages would move') { [int]$Matches[1] } } 'the move summary after the undo'
     if ($after -ne $before) { throw "after the undo $after messages would move, not $before" }
 
-    # New mail gets a proposal and nothing moves until it is confirmed.
+    # New mail gets proposals and nothing moves until they are confirmed.
     $fixture = Wait-Until { Window-Named $run.Process 'Fixture tools' } 'the fixture tools window' 30
-    Invoke-It (Wait-Until { By-Id $fixture 'FixtureSeedMore' } 'the seed button' 30)
+    $seed = Wait-Until { By-Id $fixture 'FixtureSeedMore' } 'the seed button' 30
+    $inbox0 = Count-Inbox $fixture
+    Invoke-It $seed
     # The core allows one pass every 30 seconds, so the pass for this mail may wait for its retry.
-    Wait-Until { $window.FindFirst($Descendants, (Condition $AE::ControlTypeProperty $ControlType::CheckBox)) } 'a proposal for the new mail' 150 | Out-Null
-    if ((Text-Of $window 'OrganizeMoveSummary') -match '^0 messages') { throw 'mail moved before it was confirmed' }
+    $boxes = Wait-Until { $b = Check-Boxes $window; if ($b.Count -ge 2) { , $b } } 'proposals for the new mail' 150
+    $inbox1 = Count-Inbox $fixture
+    # Some of the generated mail lands in other folders, so only the direction is certain.
+    if ($inbox1 -le $inbox0) { throw "the new mail is not in the Inbox: it went from $inbox0 to $inbox1" }
+    Write-Host "proposals: $($boxes.Count), the Inbox went from $inbox0 to $inbox1 and nothing moved"
+
+    # A pass for more mail rebuilds the list and keeps what was unticked.
+    $boxes[0].GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+    Invoke-It $seed
+    $boxes = Wait-Until { $b = Check-Boxes $window; if ($b.Count -gt $boxes.Count) { , $b } } 'the list to grow with the next mail' 150
+    $off = @($boxes | Where-Object { -not (Is-On $_) }).Count
+    if ($off -ne 1) { throw "$off proposals are unticked after the pass, not the 1 the person unticked" }
+    $inbox2 = Count-Inbox $fixture
+    if ($inbox2 -le $inbox1) { throw "mail moved before it was confirmed: the Inbox went from $inbox1 to $inbox2 after more mail arrived" }
+
     Press-Id $window 'OrganizeConfirmProposals'
-    Wait-Until { (Text-Of $window 'OrganizeMoveResult') -match '^Moved [1-9]' } 'the confirmed moves' | Out-Null
+    $moved = Wait-Until { $t = Text-Of $window 'OrganizeMoveResult'; if ($t -match '^Moved (\d+)') { [int]$Matches[1] } } 'the confirmed moves'
     Write-Host "confirmed: $(Text-Of $window 'OrganizeMoveResult')"
+    if ((Text-Of $window 'OrganizeMoveResult') -notmatch 'Left alone 0 ') { throw 'proposed mail was already gone when it was confirmed' }
+    if ($moved -ne $boxes.Count - 1) { throw "$moved messages moved, not the $($boxes.Count - 1) that were ticked" }
+    $inbox3 = Count-Inbox $fixture
+    if ($inbox3 -ne $inbox2 - $moved) { throw "the Inbox went from $inbox2 to $inbox3 after $moved moves" }
 } finally {
     Stop-Fixture $run
 }
@@ -183,6 +218,21 @@ try {
     Press $window 'Start'
     Wait-Until { (Text-Of $window 'OrganizeLookResult') -match 'senders sorted' } 'the look to finish' | Out-Null
     Write-Host "look: $(Text-Of $window 'OrganizeLookResult')"
+
+    # Checking new mail shows the cost too before anything is sent.
+    $fixture = Wait-Until { Window-Named $run.Process 'Fixture tools' } 'the fixture tools window' 30
+    Invoke-It (Wait-Until { By-Id $fixture 'FixtureSeedMore' } 'the seed button' 30)
+    Press-Id $window 'OrganizeCheckNew'
+    $cost = Dialog-Text $window 'would receive the sender, subject and the start of up to \d+ emails'
+    Write-Host "propose notice: $($cost.Current.Name)"
+    if ($cost.Current.Name -notmatch 'Fixture cloud' -or $cost.Current.Name -notmatch '\$') { throw 'the notice for new mail names no recipient or price' }
+    Press $window 'Cancel'
+    Start-Sleep -Seconds 2
+    if ((Check-Boxes $window).Count -gt 0) { throw 'proposals were made after the cost was refused' }
+    Press-Id $window 'OrganizeCheckNew'
+    Dialog-Text $window 'would receive the sender, subject and the start of up to \d+ emails' | Out-Null
+    Press $window 'Start'
+    Wait-Until { if ((Check-Boxes $window).Count -gt 0) { $true } } 'proposals for the new mail' | Out-Null
 } finally {
     Stop-Fixture $run
 }

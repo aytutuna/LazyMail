@@ -53,7 +53,7 @@ public partial class App : Application
         window.Closed += (_, _) => host.Dispose();
         window.Activate();
 #if FIXTURE
-        Fixture.ShowTools(host, Automation, demo);
+        Fixture.ShowTools(host, demo);
 #endif
     }
 

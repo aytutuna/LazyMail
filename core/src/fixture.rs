@@ -15,7 +15,7 @@ use crate::ai::{AiEngineClass, AiEngineInfo, AiEngineStatus};
 use crate::error::{invalid, CoreError, Result};
 use crate::facade::Core;
 use crate::shared::{AccountRt, Shared};
-use crate::types::OutboxReport;
+use crate::types::{CoreEvent, OutboxReport, SyncSummary};
 
 /// Engine ids a test picks with `ai_set_task_engine`. They answer in this process.
 pub(crate) const LOCAL_ENGINE: &str = "fixture-local";
@@ -221,6 +221,16 @@ impl Shared {
             self.set_sync_account(Some(acc.id.clone()))?;
             self.setup_settings().await;
         }
+        // What a sync of the Inbox reports, so a shell reacts to the new mail as it would to real mail.
+        self.events.emit(CoreEvent::FolderSynced {
+            account_id: acc.id.clone(),
+            folder: "INBOX".into(),
+            summary: SyncSummary {
+                added: count,
+                removed: 0,
+                changed: 0,
+            },
+        });
         Ok(count)
     }
 

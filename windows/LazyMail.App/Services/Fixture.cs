@@ -35,16 +35,27 @@ static class Fixture
         return id;
     }
 
-    public static void ShowTools(CoreHost host, AutomationRunner runner, string accountId)
+    public static void ShowTools(CoreHost host, string accountId)
     {
+        // Seeding reports a synced Inbox through the core, as a real sync does.
         var seed = new Button { Content = "Seed more mail" };
         AutomationProperties.SetAutomationId(seed, "FixtureSeedMore");
-        seed.Click += async (_, _) =>
+        seed.Click += async (_, _) => await host.Read(core => core.SeedDemoMailbox(accountId, 8));
+        var inbox = new TextBlock { Text = "Inbox: ?" };
+        AutomationProperties.SetAutomationId(inbox, "FixtureInboxCount");
+        var count = new Button { Content = "Count the Inbox" };
+        AutomationProperties.SetAutomationId(count, "FixtureCountInbox");
+        count.Click += async (_, _) =>
         {
-            await host.Read(core => core.SeedDemoMailbox(accountId, 8));
-            await runner.Scheduler.MailArrived(accountId);
+            inbox.Text = "Inbox: ?";
+            var n = await host.Read(core =>
+            {
+                var folder = core.Folders(accountId).First(f => f.Role == "inbox");
+                return core.Messages(accountId, folder.Id, 0, 5000).Length;
+            });
+            inbox.Text = $"Inbox: {n}";
         };
-        new Window { Title = "Fixture tools", Content = new StackPanel { Children = { seed } } }.Activate();
+        new Window { Title = "Fixture tools", Content = new StackPanel { Children = { seed, count, inbox } } }.Activate();
     }
 }
 #endif
