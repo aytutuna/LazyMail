@@ -1,5 +1,6 @@
-# Saves a picture of each page of the main window in the light and the dark theme, for a look at the
-# theme in the CI run's artifacts. Settings and its sections are added when they exist on main.
+# Saves a picture of each page of the main window in the light and the dark theme, with the default
+# accent and with plum, for a look at the theme in the CI run's artifacts. Settings and its sections
+# are added when they exist on main.
 # Run with Windows PowerShell 5.1.
 #   powershell windows/screenshots.ps1 -Exe <path to LazyMail.exe> -Out <folder>
 param(
@@ -21,9 +22,15 @@ function Find-Item($window, [string] $name) {
     $window.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.AndCondition($named, $entry)))
 }
 
-foreach ($theme in 'light', 'dark') {
+foreach ($run in @('light', ''), @('dark', ''), @('light', 'plum'), @('dark', 'plum')) {
+    $theme, $accent = $run
+    $suffix = if ($accent) { "-$accent" } else { '' }
     $local = Join-Path ([IO.Path]::GetTempPath()) ("alazy-shots-" + [guid]::NewGuid())
     New-Item -ItemType Directory $local | Out-Null
+    if ($accent) {
+        New-Item -ItemType Directory (Join-Path $local 'Alazy') | Out-Null
+        Set-Content (Join-Path $local 'Alazy\device.json') "{`"accent`":`"$accent`"}" -Encoding ASCII
+    }
     $env:LOCALAPPDATA = $local
     $env:ALAZY_THEME = $theme
     $process = Start-Process $Exe -PassThru
@@ -45,7 +52,7 @@ foreach ($theme in 'light', 'dark') {
             $bitmap = New-Object System.Drawing.Bitmap([int]$r.Width, [int]$r.Height)
             $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
             $graphics.CopyFromScreen([int]$r.X, [int]$r.Y, 0, 0, $bitmap.Size)
-            $bitmap.Save((Join-Path $Out "$page-$theme.png"))
+            $bitmap.Save((Join-Path $Out "$page-$theme$suffix.png"))
             $graphics.Dispose()
             $bitmap.Dispose()
         }
