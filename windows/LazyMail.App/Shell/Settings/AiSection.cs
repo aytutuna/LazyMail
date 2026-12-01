@@ -192,12 +192,24 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
     async Task<UIElement> Models()
     {
         var panel = new StackPanel { Spacing = 8 };
-        var hardware = await Host.Read(c => c.AiHardware());
+        AiHardware hardware;
+        AiModelInfo[] models;
+        try
+        {
+            hardware = await Host.Read(c => c.AiHardware());
+            models = await Host.Read(c => c.AiModels());
+        }
+        catch (CoreException.Unsupported)
+        {
+            // No built-in engine on this build; the rest of the page still works.
+            panel.Children.Add(Note(Strings.Get("AiModelsUnsupported")));
+            return panel;
+        }
         var memory = hardware.GpuTotalBytes is { } gpu
             ? string.Format(Strings.Get("AiHardwareGpu"), Size(gpu), Size(hardware.RamTotalBytes))
             : string.Format(Strings.Get("AiHardwareRam"), Size(hardware.RamTotalBytes));
         panel.Children.Add(Note(memory));
-        foreach (var model in await Host.Read(c => c.AiModels())) panel.Children.Add(ModelCard(model));
+        foreach (var model in models) panel.Children.Add(ModelCard(model));
 
         var link = new TextBox { Header = Strings.Get("AiModelLink"), MinWidth = 380 };
         AutomationProperties.SetName(link, Strings.Get("AiModelLink"));
