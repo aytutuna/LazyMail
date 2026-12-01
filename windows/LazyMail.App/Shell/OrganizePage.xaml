@@ -2,7 +2,5 @@
     x:Class="LazyMail.OrganizePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <Border Style="{StaticResource AlazyCard}" Padding="{StaticResource AlazyPagePadding}">
-        <TextBlock x:Uid="OrganizeTitle" VerticalAlignment="Top" Style="{StaticResource AlazyTitle}" />
-    </Border>
+    <TextBlock x:Uid="OrganizeTitle" Margin="24" Style="{StaticResource TitleTextBlockStyle}" />
 </Page>
