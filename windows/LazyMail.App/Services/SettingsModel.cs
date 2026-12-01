@@ -13,7 +13,8 @@ static class SyncedKeys
     public const string NotifyRules = "notify.rules";
     const string NotifyAccountPrefix = "notify.account.";
 
-    public static string NotifyAccount(string accountId) => NotifyAccountPrefix + accountId;
+    // By address: the core's account ids are made up per device, so another PC would not find the setting.
+    public static string NotifyAccount(string address) => NotifyAccountPrefix + address.ToLowerInvariant();
 
     public static bool IsSynced(string key) =>
         key is Conversations or MarkRead or WriteFormat or PastePlain or NotifyRules

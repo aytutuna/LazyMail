@@ -22,7 +22,7 @@ public class SettingsModelTests
         string[] shared =
         [
             SyncedKeys.Conversations, SyncedKeys.MarkRead, SyncedKeys.WriteFormat, SyncedKeys.PastePlain,
-            SyncedKeys.NotifyRules, SyncedKeys.NotifyAccount("a1"),
+            SyncedKeys.NotifyRules, SyncedKeys.NotifyAccount("a@x.com"),
         ];
         var local = LocalKeyNames().ToHashSet();
         foreach (var key in shared)
@@ -31,6 +31,14 @@ public class SettingsModelTests
             Assert.DoesNotContain(key, local);
         }
         Assert.Equal(shared.Length, shared.Distinct().Count());
+    }
+
+    [Fact]
+    public void TheNotifySettingIsKeyedByTheAddressNotTheDevicesAccountId()
+    {
+        Assert.Equal("notify.account.work@x.com", SyncedKeys.NotifyAccount("Work@X.com"));
+        Assert.Equal(SyncedKeys.NotifyAccount("work@x.com"), SyncedKeys.NotifyAccount("WORK@x.com"));
+        Assert.True(SyncedKeys.IsSynced(SyncedKeys.NotifyAccount("work@x.com")));
     }
 
     [Fact]
@@ -103,6 +111,16 @@ public class SettingsModelTests
         Assert.True(view.ListsDevices && view.CanChangeDevices);
         Assert.False(view.CanSetUp || view.CanJoin || view.CanRecover || view.CanStartNewKey);
     }
+
+    [Fact]
+    public void EveryStateMessageHasItsText()
+    {
+        var resw = Path.Combine(Path.GetDirectoryName(SourceFile())!, "..", "LazyMail.App", "Strings", "en-US", "Resources.resw");
+        var names = System.Xml.Linq.XDocument.Load(resw).Descendants("data").Select(d => (string)d.Attribute("name")!).ToHashSet();
+        foreach (var state in Enum.GetValues<SettingsState>()) Assert.Contains(DevicesView.For(state).Message, names);
+    }
+
+    static string SourceFile([System.Runtime.CompilerServices.CallerFilePath] string path = "") => path;
 
     [Fact]
     public void EveryStateHasItsOwnMessage()

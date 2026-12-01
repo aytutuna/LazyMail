@@ -45,7 +45,7 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
         List<Choice> options = [.. engines.Select(e => new Choice(e.Id, e.Label))];
         foreach (var task in Tasks)
         {
-            var picker = Pick("AiTask" + task, options, chosen.GetValueOrDefault(task, "hosted"), value => Host.Read(c => c.AiSetTaskEngine(task, value)));
+            var picker = Pick("AiTask" + task, options, chosen.GetValueOrDefault(task, "hosted"), value => SaveAi(c => c.AiSetTaskEngine(task, value)));
             into.Children.Add(picker);
         }
 
@@ -116,7 +116,7 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
     async Task RemoveEngine(AiEngineInfo engine)
     {
         if (!await Ask("AiRemove", string.Format(Strings.Get("AiRemoveAsk"), engine.Label), "AiRemove")) return;
-        await Host.Read(c => c.AiRemoveEngine(engine.Id));
+        await SaveAi(c => c.AiRemoveEngine(engine.Id));
         await Rebuild();
     }
 
@@ -154,7 +154,7 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
         await dialog.ShowAsync();
         if (picked is null) return;
         var spec = new AiEngineSpec(AiProvider.OpenAiCompatible, picked.Name, picked.Models.FirstOrDefault() ?? "", picked.Base, null, false);
-        await Host.Read(c => c.AiAddEngine(spec));
+        await SaveAi(c => c.AiAddEngine(spec));
         await Rebuild();
     }
 
@@ -185,7 +185,7 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
         var spec = new AiEngineSpec(kind, label.Text.Trim(), model.Text.Trim(),
             address.Text.Trim().Length > 0 ? address.Text.Trim() : null,
             key.Password.Length > 0 ? key.Password : null, plain.IsChecked == true);
-        await Host.Read(c => c.AiAddEngine(spec));
+        await SaveAi(c => c.AiAddEngine(spec));
         await Rebuild();
     }
 

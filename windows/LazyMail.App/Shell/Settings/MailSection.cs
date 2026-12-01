@@ -11,7 +11,7 @@ sealed class MailSection(SettingsContext ctx) : SettingsSection(ctx, "SettingsMa
         var values = await SyncedValues();
         var synced = values is not null;
         string? Get(string key) => values?.GetValueOrDefault(key);
-        Task Put(string key, string value) => Host.Read(c => c.SetSetting(key, value));
+        Task Put(string key, string value) => Save(c => c.SetSetting(key, value));
 
         into.Children.Add(Heading("MailReading"));
         into.Children.Add(Toggle("MailReadingBelow", local.Get(LocalKeys.ReadingPaneBelow, false), on =>

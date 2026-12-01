@@ -19,14 +19,14 @@ abstract class AiPanels(SettingsContext ctx, string titleKey) : SettingsSection(
         foreach (var account in await Host.Read(c => c.Accounts()))
         {
             var allowed = await Host.Read(c => c.AiAccountAllowsCloud(account.Id)) ?? false;
-            var toggle = Toggle("CloudRulesAccount", allowed, on => Host.Read(c => c.AiSetAccountAllowsCloud(account.Id, on)));
+            var toggle = Toggle("CloudRulesAccount", allowed, on => SaveAi(c => c.AiSetAccountAllowsCloud(account.Id, on)));
             var name = string.Format(Strings.Get("CloudRulesAccountNamed"), account.Address);
             toggle.Header = name;
             AutomationProperties.SetName(toggle, name);
             panel.Children.Add(toggle);
         }
         var local = await Host.Read(c => c.AiLocalItemsToCloud()) ?? false;
-        panel.Children.Add(Toggle("CloudRulesLocalItems", local, on => Host.Read(c => c.AiSetLocalItemsToCloud(on))));
+        panel.Children.Add(Toggle("CloudRulesLocalItems", local, on => SaveAi(c => c.AiSetLocalItemsToCloud(on))));
         return panel;
     }
 
@@ -60,7 +60,7 @@ abstract class AiPanels(SettingsContext ctx, string titleKey) : SettingsSection(
     async Task ClearLog()
     {
         if (!await Ask("AiLogClear", Strings.Get("AiLogClearAsk"), "AiLogClear")) return;
-        await Host.Read(c => c.AiClearLog());
+        await SaveAi(c => c.AiClearLog());
         await Rebuild();
     }
 }
