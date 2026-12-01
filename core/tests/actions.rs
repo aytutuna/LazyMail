@@ -21,7 +21,13 @@ use tempfile::TempDir;
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 /// Folders the tests make, deleted with the rest.
-const MADE: [&str; 2] = ["ZProjects", "ZWork"];
+const MADE: [&str; 5] = [
+    "ZNest/Renamed",
+    "ZWork/Renamed",
+    "ZNest",
+    "ZProjects",
+    "ZWork",
+];
 
 struct Servers {
     imap: (String, u16),
@@ -218,6 +224,34 @@ fn invalid(e: Result<impl std::fmt::Debug, CoreError>) -> String {
         Err(CoreError::Invalid { detail }) => detail,
         other => panic!("expected a refusal, got {other:?}"),
     }
+}
+
+#[test]
+#[ignore]
+fn a_nested_folder_is_made_and_renamed_by_its_full_path() {
+    let s = servers();
+    let dir = TempDir::new().unwrap();
+    let (core, id) = signed_in(&s, &dir);
+
+    core.create_folder(id.clone(), "ZNest".into()).unwrap();
+    let inner = core
+        .create_folder(id.clone(), "ZNest/Inner".into())
+        .unwrap();
+    assert_eq!(inner.name, "ZNest/Inner");
+    core.rename_folder(id.clone(), inner.view.clone(), "ZNest/Renamed".into())
+        .unwrap();
+    assert!(s.lists("ZNest/Renamed") && !s.lists("ZNest/Inner"));
+    let MailView::Folder { id: inner_id } = inner.view else {
+        panic!("{inner:?}")
+    };
+    assert_eq!(folder_id(&core, &id, "ZNest/Renamed"), inner_id);
+
+    // The folder inside follows its parent.
+    let parent = folder_id(&core, &id, "ZNest");
+    core.rename_folder(id.clone(), MailView::Folder { id: parent }, "ZWork".into())
+        .unwrap();
+    assert!(s.lists("ZWork/Renamed") && !s.lists("ZNest"));
+    assert_eq!(folder_id(&core, &id, "ZWork/Renamed"), inner_id);
 }
 
 #[test]

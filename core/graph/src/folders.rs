@@ -18,34 +18,39 @@ impl<T: TokenSource> Graph<T> {
         Ok(())
     }
 
+    /// Renames the folder to `name`, the full path as stored (`Clients/Acme`); only the last
+    /// part is sent, since the parent cannot change here.
     pub async fn rename_folder(&self, store: &Store, folder_id: i64, name: &str) -> Result<()> {
         let remote = remote_id(store, folder_id)?;
         let url = self.url(&["me", "mailFolders", &remote], &[]);
-        let body = json!({ "displayName": name });
+        let leaf = name.rsplit_once('/').map_or(name, |(_, leaf)| leaf);
+        let body = json!({ "displayName": leaf });
         self.send(|c| c.patch(url.clone()).json(&body)).await?;
-        // Stored names carry the path under a parent, as folder sync writes them.
-        let old = store.folder(folder_id)?.ok_or(Error::NotFound)?.name;
-        let stored = match old.rsplit_once('/') {
-            Some((parent, _)) => format!("{parent}/{name}"),
-            None => name.to_string(),
-        };
-        store.rename_folder(folder_id, &stored, Some("/"))?;
+        store.rename_folder(folder_id, name, Some("/"))?;
         Ok(())
     }
 
     /// How many messages the server holds in the folder.
     pub async fn folder_total(&self, store: &Store, folder_id: i64) -> Result<u32> {
+        Ok(self.folder_counts(store, folder_id).await?.0)
+    }
+
+    /// How many messages the folder holds and how many folders are inside it.
+    pub async fn folder_counts(&self, store: &Store, folder_id: i64) -> Result<(u32, u32)> {
         #[derive(Deserialize)]
-        struct Total {
+        struct Counts {
             #[serde(rename = "totalItemCount")]
             total: u32,
+            #[serde(rename = "childFolderCount", default)]
+            children: u32,
         }
         let remote = remote_id(store, folder_id)?;
         let url = self.url(
             &["me", "mailFolders", &remote],
-            &[("$select", "totalItemCount")],
+            &[("$select", "totalItemCount,childFolderCount")],
         );
-        Ok(self.get_json::<Total>(url).await?.total)
+        let c = self.get_json::<Counts>(url).await?;
+        Ok((c.total, c.children))
     }
 
     /// Deletes the folder with what is in it, in the server's own way: Outlook keeps it in
@@ -54,6 +59,14 @@ impl<T: TokenSource> Graph<T> {
         let remote = remote_id(store, folder_id)?;
         let url = self.url(&["me", "mailFolders", &remote], &[]);
         self.send(|c| c.delete(url.clone())).await?;
+        // The server took the folders inside it too; their rows go with it.
+        let name = store.folder(folder_id)?.ok_or(Error::NotFound)?.name;
+        let inside = format!("{name}/");
+        for f in store.folders()? {
+            if f.name.starts_with(&inside) {
+                store.remove_folder(f.id)?;
+            }
+        }
         store.remove_folder(folder_id)?;
         Ok(())
     }

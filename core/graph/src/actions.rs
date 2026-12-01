@@ -57,14 +57,27 @@ impl<T: TokenSource> Graph<T> {
         Ok(())
     }
 
-    /// Makes a mail folder at the top of the mailbox and returns its row.
+    /// Makes a mail folder and returns its row. `name` is the full path as stored: with a
+    /// `/` the folder is made inside the folder named before it, which must exist.
     pub async fn create_folder(&self, store: &Store, name: &str) -> Result<i64> {
         #[derive(Deserialize)]
         struct Made {
             id: String,
         }
-        let url = self.url(&["me", "mailFolders"], &[]);
-        let body = json!({ "displayName": name });
+        let (url, leaf) = match name.rsplit_once('/') {
+            None => (self.url(&["me", "mailFolders"], &[]), name),
+            Some((parent, leaf)) => {
+                let parent = store
+                    .folders()?
+                    .into_iter()
+                    .find(|f| f.name == parent)
+                    .and_then(|f| f.remote_id)
+                    .ok_or(Error::NotFound)?;
+                let url = self.url(&["me", "mailFolders", &parent, "childFolders"], &[]);
+                (url, leaf)
+            }
+        };
+        let body = json!({ "displayName": leaf });
         let made: Made = self
             .send(|c| c.post(url.clone()).json(&body))
             .await?

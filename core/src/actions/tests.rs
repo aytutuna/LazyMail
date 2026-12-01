@@ -460,6 +460,43 @@ fn a_gmail_archive_takes_the_inbox_label_off_and_undo_puts_it_back() {
 }
 
 #[test]
+fn emptying_gmail_spam_keeps_the_settings_messages() {
+    let mut r = rig();
+    let (spam, own, plain) = {
+        let s = r.acc.store.lock().unwrap();
+        let spam = s.upsert_folder("[Gmail]/Spam", Some("junk")).unwrap();
+        let new = |uid, id: &str| NewMessage {
+            folder_id: spam.id,
+            uid: Some(uid),
+            subject: "s".into(),
+            message_id: Some(id.into()),
+            body_text: Some("x".into()),
+            ..Default::default()
+        };
+        let own = s.insert_message(&new(3, "ab12@alazy.invalid")).unwrap();
+        let plain = s.insert_message(&new(41, "spam1@example.com")).unwrap();
+        (spam.id, own, plain)
+    };
+    let replay = r.play(&format!(
+        "{}{}{}C: <tag> UID SEARCH NOT HEADER Message-ID \"@alazy.invalid\"\n\
+         S: * SEARCH 41\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID STORE 41 +FLAGS.SILENT (\\Deleted)\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID EXPUNGE 41\n\
+         S: <tag> OK Success\n{LOGOUT}",
+        login(),
+        select_n("[Gmail]/Spam", 9, 2),
+        select_n("[Gmail]/Spam", 9, 2),
+    ));
+    assert_eq!(r.core.empty_folder("g1".into(), spam, true).unwrap(), 1);
+    replay.finish().unwrap();
+    let s = r.acc.store.lock().unwrap();
+    assert!(s.message(own).unwrap().is_some());
+    assert!(s.message(plain).unwrap().is_none());
+}
+
+#[test]
 fn emptying_a_gmail_folder_asks_about_what_the_server_holds() {
     let mut r = rig();
     // The store has downloaded one of the two messages the server holds.
@@ -481,9 +518,12 @@ fn emptying_a_gmail_folder_asks_about_what_the_server_holds() {
     replay.finish().unwrap();
 
     let replay = r.play(&format!(
-        "{}{}{}C: <tag> STORE 1:* +FLAGS.SILENT (\\Deleted)\n\
+        "{}{}{}C: <tag> UID SEARCH NOT HEADER Message-ID \"@alazy.invalid\"\n\
+         S: * SEARCH 41 42\n\
          S: <tag> OK Success\n\
-         C: <tag> EXPUNGE\n\
+         C: <tag> UID STORE 41,42 +FLAGS.SILENT (\\Deleted)\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID EXPUNGE 41,42\n\
          S: <tag> OK Success\n{LOGOUT}",
         login(),
         select_n("[Gmail]/Trash", 9, 2),
@@ -825,4 +865,97 @@ fn a_folder_cannot_be_renamed_into_itself_and_alazy_is_kept_in_any_case() {
         let e = refused(r.core.delete_folder("g1".into(), label, false));
         assert!(e.contains("settings"), "{e}");
     }
+}
+
+#[test]
+fn a_graph_folder_is_renamed_and_made_by_its_full_path() {
+    let r = graph_rig();
+    let (clients, acme) = {
+        let s = r.acc.store.lock().unwrap();
+        (
+            s.upsert_remote_folder("clients-id", "Clients", None)
+                .unwrap(),
+            s.upsert_remote_folder("acme-id", "Clients/Acme", None)
+                .unwrap(),
+        )
+    };
+    r.answer("PATCH", "/me/mailFolders/acme-id", serde_json::json!({}));
+    r.answer(
+        "POST",
+        "/me/mailFolders/clients-id/childFolders",
+        serde_json::json!({ "id": "zed-id" }),
+    );
+    let view = MailView::Folder { id: acme.id };
+
+    // A new parent would need a move, which is not built.
+    let e = refused(
+        r.core
+            .rename_folder("o1".into(), view.clone(), "Acme".into()),
+    );
+    assert!(e.contains("parent"), "{e}");
+    r.core
+        .rename_folder("o1".into(), view, "Clients/Acme Ltd".into())
+        .unwrap();
+    let made = r
+        .core
+        .create_folder("o1".into(), "Clients/Zed".into())
+        .unwrap();
+    assert_eq!(made.name, "Clients/Zed");
+
+    let names: Vec<String> = r
+        .acc
+        .store
+        .lock()
+        .unwrap()
+        .folders()
+        .unwrap()
+        .into_iter()
+        .map(|f| f.name)
+        .collect();
+    assert!(names.contains(&"Clients/Acme Ltd".to_string()), "{names:?}");
+    assert!(names.contains(&"Clients/Zed".to_string()), "{names:?}");
+    assert_eq!(clients.name, "Clients");
+
+    let sent = r.rt.block_on(r.server.received_requests()).unwrap();
+    let patch = sent.iter().find(|q| q.method.as_str() == "PATCH").unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&patch.body).unwrap();
+    assert_eq!(body, serde_json::json!({ "displayName": "Acme Ltd" }));
+    let post = sent.iter().find(|q| q.method.as_str() == "POST").unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&post.body).unwrap();
+    assert_eq!(body, serde_json::json!({ "displayName": "Zed" }));
+}
+
+#[test]
+fn a_graph_folder_with_folders_inside_asks_before_it_is_deleted() {
+    let r = graph_rig();
+    let (clients, acme) = {
+        let s = r.acc.store.lock().unwrap();
+        (
+            s.upsert_remote_folder("clients-id", "Clients", None)
+                .unwrap(),
+            s.upsert_remote_folder("acme-id", "Clients/Acme", None)
+                .unwrap(),
+        )
+    };
+    r.answer(
+        "GET",
+        "/me/mailFolders/clients-id",
+        serde_json::json!({ "totalItemCount": 0, "childFolderCount": 1 }),
+    );
+    let view = MailView::Folder { id: clients.id };
+    let e = refused(r.core.delete_folder("o1".into(), view.clone(), false));
+    assert!(e.contains("1 folders"), "{e}");
+    assert!(r.requests().iter().all(|(m, _)| m == "GET"));
+
+    r.rt.block_on(
+        wiremock::Mock::given(wiremock::matchers::method("DELETE"))
+            .and(wiremock::matchers::path("/me/mailFolders/clients-id"))
+            .respond_with(wiremock::ResponseTemplate::new(204))
+            .expect(1)
+            .mount(&r.server),
+    );
+    r.core.delete_folder("o1".into(), view, true).unwrap();
+    let s = r.acc.store.lock().unwrap();
+    assert!(s.folder(clients.id).unwrap().is_none());
+    assert!(s.folder(acme.id).unwrap().is_none());
 }

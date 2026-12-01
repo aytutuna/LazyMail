@@ -733,7 +733,7 @@ async fn a_folder_is_renamed_deleted_and_emptied_on_the_server() {
     let inbox = e.folder("inbox");
     Mock::given(method("GET"))
         .and(path("/me/mailFolders/inbox-id"))
-        .and(query_param("$select", "totalItemCount"))
+        .and(query_param("$select", "totalItemCount,childFolderCount"))
         .respond_with(
             ResponseTemplate::new(200).set_body_raw(r#"{"totalItemCount":4}"#, "application/json"),
         )

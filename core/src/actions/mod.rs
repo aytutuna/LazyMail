@@ -429,6 +429,10 @@ impl Shared {
                 .await
             }
             (MailAccess::Graph, Target::Folder(f)) => {
+                // Moving a folder under another parent is not built for Graph.
+                if name.rsplit_once('/').map(|p| p.0) != old.rsplit_once('/').map(|p| p.0) {
+                    return Err(invalid("a folder cannot change its parent yet"));
+                }
                 let store = self.open_store(&acc)?;
                 self.graph_call(&acc, acc.graph.rename_folder(&store, f.id, name))
                     .await
@@ -448,12 +452,13 @@ impl Shared {
         let _job = self.begin_job(&acc.id)?;
         // The question is asked about what the server holds, which the store may not have
         // downloaded yet, so the count and the delete share one connection.
+        // (messages, folders inside) when the question has to be asked.
         let asked = match (acc.mode(), &target) {
             (MailAccess::Imap, t) => {
                 on_imap(&acc, async |c| {
                     let held = c.message_count(t.name()).await?;
                     if held > 0 && !confirm {
-                        return Ok(Some(held));
+                        return Ok(Some((held, 0)));
                     }
                     c.delete_folder(&acc.store, t.folder_id(), t.name()).await?;
                     Ok(None)
@@ -462,11 +467,12 @@ impl Shared {
             }
             (MailAccess::Graph, Target::Folder(f)) => {
                 let store = self.open_store(&acc)?;
-                let held = self
-                    .graph_call(&acc, acc.graph.folder_total(&store, f.id))
+                // Graph deletes the folders inside along with it.
+                let (held, inside) = self
+                    .graph_call(&acc, acc.graph.folder_counts(&store, f.id))
                     .await?;
-                if held > 0 && !confirm {
-                    Some(held)
+                if (held > 0 || inside > 0) && !confirm {
+                    Some((held, inside))
                 } else {
                     self.graph_call(&acc, acc.graph.delete_folder(&store, f.id))
                         .await?;
@@ -477,11 +483,15 @@ impl Shared {
         };
         match (asked, &target) {
             (None, _) => Ok(()),
-            (Some(held), Target::Label(l)) => Err(invalid(format!(
+            (Some((held, _)), Target::Label(l)) => Err(invalid(format!(
                 "{l} is on {held} messages; confirm to take it off them (the mail stays)"
             ))),
-            (Some(held), Target::Folder(f)) => Err(invalid(format!(
+            (Some((held, 0)), Target::Folder(f)) => Err(invalid(format!(
                 "{} holds {held} messages; confirm to delete it with them",
+                f.name
+            ))),
+            (Some((held, inside)), Target::Folder(f)) => Err(invalid(format!(
+                "{} holds {held} messages and {inside} folders; confirm to delete it with them",
                 f.name
             ))),
         }

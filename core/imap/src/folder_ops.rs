@@ -2,6 +2,7 @@ use std::sync::Mutex;
 
 use lazymail_store::{Folder, Store};
 
+use crate::blobs::is_settings_id;
 use crate::conn::{quote, Connection, RemoteFolder};
 use crate::error::{Error, Result};
 use crate::folders::role_of;
@@ -102,25 +103,54 @@ impl Connection {
     }
 
     /// Deletes every message in the folder for good and drops them from the store. Returns how
-    /// many the server held.
+    /// many the server held. On Gmail the settings messages are left, since a filter can put
+    /// them in Spam.
     pub async fn empty_folder(&mut self, store: &Mutex<Store>, folder_id: i64) -> Result<usize> {
         let (name, ids) = {
             let s = store.lock().unwrap();
             let f = s
                 .folder(folder_id)?
                 .ok_or(lazymail_store::Error::NotFound)?;
-            (f.name, s.folder_message_ids(folder_id)?)
+            let mut ids = s.folder_message_ids(folder_id)?;
+            if self.is_gmail() {
+                ids.retain(|id| {
+                    let own = s.message(*id).ok().flatten().and_then(|m| m.message_id);
+                    !own.is_some_and(|m| is_settings_id(&m))
+                });
+            }
+            (f.name, ids)
         };
         let selected = self.select(&name).await?;
-        if selected.exists > 0 {
-            self.exec(r"STORE 1:* +FLAGS.SILENT (\Deleted)").await?;
-            self.exec("EXPUNGE").await?;
-        }
+        let gone = if self.is_gmail() {
+            let uids = self
+                .uid_search(r#"NOT HEADER Message-ID "@alazy.invalid""#)
+                .await?;
+            if !uids.is_empty() {
+                if !self.caps.uidplus {
+                    return Err(Error::Refused("the server cannot expunge only some".into()));
+                }
+                let set = uids
+                    .iter()
+                    .map(u32::to_string)
+                    .collect::<Vec<_>>()
+                    .join(",");
+                self.exec(&format!(r"UID STORE {set} +FLAGS.SILENT (\Deleted)"))
+                    .await?;
+                self.exec(&format!("UID EXPUNGE {set}")).await?;
+            }
+            uids.len()
+        } else {
+            if selected.exists > 0 {
+                self.exec(r"STORE 1:* +FLAGS.SILENT (\Deleted)").await?;
+                self.exec("EXPUNGE").await?;
+            }
+            selected.exists as usize
+        };
         let s = store.lock().unwrap();
         for id in &ids {
             s.delete_message(*id)?;
         }
-        Ok(selected.exists as usize)
+        Ok(gone)
     }
 
     /// Deletes a message for good. An expunge from Gmail's All Mail does not end a message, one

@@ -24,13 +24,15 @@ impl Core {
         self.run(self.shared.archive_message(&account_id, message_id))
     }
 
-    /// Makes a folder; on Gmail a label.
+    /// Makes a folder; on Gmail a label. `name` is the full path with the server's separator,
+    /// `/` on Graph, and the folder inside which it is made must exist.
     pub fn create_folder(&self, account_id: String, name: String) -> Result<ViewInfo, CoreError> {
         self.run(self.shared.create_folder(&account_id, &name))
     }
 
-    /// Renames a folder or a Gmail label. The special folders (Inbox, Sent, Trash and the like)
-    /// are refused.
+    /// Renames a folder or a Gmail label to `name`, the full new path as `views` shows names
+    /// (not just the last part). Graph keeps the folder under its parent. The special folders
+    /// (Inbox, Sent, Trash and the like) are refused.
     pub fn rename_folder(
         &self,
         account_id: String,
