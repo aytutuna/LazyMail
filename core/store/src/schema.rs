@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::{Error, Result};
 
-const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6];
+const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7];
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     let current: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -264,4 +264,9 @@ CREATE TRIGGER messages_arrival AFTER INSERT ON messages BEGIN
 END;
 DROP TRIGGER rules_watermark_clamp;
 CREATE INDEX messages_arrival ON messages(folder_id, arrival);
+";
+
+// Whether a folder's role came from the server's SPECIAL-USE flag and not from its name.
+const V7: &str = "
+ALTER TABLE folders ADD COLUMN special_use INTEGER NOT NULL DEFAULT 0;
 ";

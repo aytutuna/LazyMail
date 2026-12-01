@@ -561,3 +561,22 @@ fn the_unified_list_merges_accounts_by_date_with_one_offset_and_limit() {
     // An account without a view of the role adds nothing.
     assert!(core.all_threads("sent".into(), 0, 10).unwrap().is_empty());
 }
+
+#[test]
+fn a_folder_the_server_flagged_comes_before_one_only_named_like_it() {
+    let (_dir, core) = core_with(Provider::Other);
+    let acc = core.shared.account("a1").unwrap();
+    {
+        let store = acc.store.lock().unwrap();
+        store
+            .upsert_folder("Archive/Drafts", Some("drafts"))
+            .unwrap();
+        let real = store.upsert_folder("Zeta", Some("drafts")).unwrap();
+        store.set_special_use(real.id, true).unwrap();
+    }
+    let Some(MailView::Folder { id }) = role_view(&acc, "drafts").unwrap() else {
+        panic!("no Drafts view");
+    };
+    let name = acc.store.lock().unwrap().folder(id).unwrap().unwrap().name;
+    assert_eq!(name, "Zeta");
+}

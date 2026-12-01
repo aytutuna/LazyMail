@@ -331,6 +331,13 @@ async fn special_use_folders_get_their_roles() {
     assert_eq!(role("Trash").as_deref(), Some("trash"));
     assert_eq!(role("Junk").as_deref(), Some("junk"));
     assert_eq!(role("Archive").as_deref(), Some("archive"));
+    let drafts = wanted.iter().find(|f| f.name == "Drafts").unwrap().id;
+    assert!(store
+        .lock()
+        .unwrap()
+        .special_use_folders()
+        .unwrap()
+        .contains(&drafts));
 }
 
 #[tokio::test]

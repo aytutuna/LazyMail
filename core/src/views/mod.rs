@@ -41,7 +41,7 @@ fn label_name(label: &str) -> (String, Option<&'static str>) {
 }
 
 /// The view that `views` lists with this role, found without counting anything: the Inbox, the
-/// first folder with the role, or on Gmail the \Sent and \Draft labels.
+/// first folder with the role (one the server flagged before one named like it), or on Gmail the \Sent and \Draft labels.
 pub(crate) fn role_view(acc: &AccountRt, role: &str) -> Result<Option<MailView>> {
     if role == "inbox" {
         return Ok(Some(MailView::Inbox));
@@ -52,7 +52,9 @@ pub(crate) fn role_view(acc: &AccountRt, role: &str) -> Result<Option<MailView>>
         .into_iter()
         .filter(|f| f.role.as_deref() == Some(role))
         .collect();
-    folders.sort_by_cached_key(|f| f.name.to_lowercase());
+    // A folder the server flagged with the role comes before one only named like it.
+    let flagged = store.special_use_folders()?;
+    folders.sort_by_cached_key(|f| (!flagged.contains(&f.id), f.name.to_lowercase()));
     if let Some(f) = folders.first() {
         return Ok(Some(MailView::Folder { id: f.id }));
     }
