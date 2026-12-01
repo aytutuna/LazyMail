@@ -117,6 +117,15 @@ impl<T: TokenSource> Graph<T> {
         Ok(found.value.into_iter().next())
     }
 
+    /// Deletes the draft in Drafts with this Message-ID for good. One that is not there is
+    /// already gone.
+    pub async fn delete_draft(&self, message_id: &str) -> Result<()> {
+        match self.find_draft(message_id).await? {
+            Some(d) => self.permanent_delete(&d.id).await,
+            None => Ok(()),
+        }
+    }
+
     /// Moves a draft made by `create_draft` to Deleted Items, if it is still that draft: in the
     /// folder it was made in, not sent, not changed since. Otherwise it is left as it is.
     pub async fn trash_draft(&self, draft: &SavedDraft) -> Result<DraftFate> {

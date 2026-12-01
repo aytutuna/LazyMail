@@ -16,7 +16,7 @@ use crate::conn::{Connection, Credential, Server, Transport};
 use crate::folders;
 use crate::{Error, Imap, Policy, Update};
 
-fn serve(script: &str) -> ReplayServer {
+pub(super) fn serve(script: &str) -> ReplayServer {
     ReplayServer::start(Transcript::parse(script).unwrap()).unwrap()
 }
 
@@ -31,7 +31,7 @@ fn server_of(replay: &ReplayServer, provider: Provider, gmail: bool) -> Server {
     }
 }
 
-async fn open(replay: &ReplayServer, provider: Provider, gmail: bool) -> crate::Result<Connection> {
+pub(super) async fn open(replay: &ReplayServer, provider: Provider, gmail: bool) -> crate::Result<Connection> {
     Connection::open(
         &server_of(replay, provider, gmail),
         &Credential::Password("pw".into()),
@@ -52,10 +52,10 @@ fn store() -> (TempDir, Arc<Mutex<Store>>) {
     (dir, Arc::new(Mutex::new(s)))
 }
 
-const GMAIL_CAPS: &str = "IMAP4rev1 UNSELECT IDLE NAMESPACE ID CHILDREN X-GM-EXT-1 UIDPLUS \
+pub(super) const GMAIL_CAPS: &str = "IMAP4rev1 UNSELECT IDLE NAMESPACE ID CHILDREN X-GM-EXT-1 UIDPLUS \
                           ENABLE MOVE CONDSTORE ESEARCH LIST-EXTENDED SPECIAL-USE";
 
-fn login(caps: &str) -> String {
+pub(super) fn login(caps: &str) -> String {
     format!(
         "S: * OK server ready\n\
          C: <tag> LOGIN \"u\" \"pw\"\n\
@@ -98,7 +98,7 @@ fn body_fetch(seq: u32, uid: u32) -> String {
     )
 }
 
-fn select(name: &str, validity: u32, exists: u32, uidnext: u32, modseq: u32) -> String {
+pub(super) fn select(name: &str, validity: u32, exists: u32, uidnext: u32, modseq: u32) -> String {
     format!(
         "C: <tag> SELECT \"{name}\" (CONDSTORE)\n\
          S: * {exists} EXISTS\n\

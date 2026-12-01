@@ -274,3 +274,38 @@ async fn trashing_a_draft_that_is_gone_is_not_an_error() {
         DraftFate::Gone
     );
 }
+
+#[tokio::test]
+async fn an_earlier_draft_is_deleted_for_good_and_a_missing_one_is_let_be() {
+    let e = env().await;
+    Mock::given(method("GET"))
+        .and(path("/me/mailFolders/drafts/messages"))
+        .and(query_param(
+            "$filter",
+            "internetMessageId eq '<draft.1.a@x.test>'",
+        ))
+        .respond_with(json_body(json!({ "value": [{
+            "id": "d1",
+            "lastModifiedDateTime": "2026-11-29T10:00:00Z",
+            "parentFolderId": "drafts-id"
+        }]})))
+        .mount(&e.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/me/mailFolders/drafts/messages"))
+        .and(query_param(
+            "$filter",
+            "internetMessageId eq '<draft.2.a@x.test>'",
+        ))
+        .respond_with(json_body(json!({ "value": [] })))
+        .mount(&e.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/me/messages/d1/permanentDelete"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&e.server)
+        .await;
+    e.graph.delete_draft("draft.1.a@x.test").await.unwrap();
+    e.graph.delete_draft("draft.2.a@x.test").await.unwrap();
+}

@@ -20,6 +20,7 @@ use crate::folders;
 use crate::sync::{sync_folder, Policy, Progress, Summary};
 use crate::{DraftFate, Error, Imap, Stop, Update};
 
+mod drafts;
 mod transcripts;
 
 #[derive(Debug)]

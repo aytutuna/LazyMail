@@ -149,7 +149,7 @@ impl<T: TokenSource> Graph<T> {
         self.permanent_delete(id).await
     }
 
-    async fn permanent_delete(&self, id: &str) -> Result<()> {
+    pub(crate) async fn permanent_delete(&self, id: &str) -> Result<()> {
         let url = self.url(&["me", "messages", id, "permanentDelete"], &[]);
         match self.send(|c| c.post(url.clone())).await {
             Ok(_) | Err(Error::NotFound) => Ok(()),

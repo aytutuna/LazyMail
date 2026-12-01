@@ -3,6 +3,7 @@
 mod actions;
 mod blobs;
 mod conn;
+mod drafts;
 mod error;
 mod folders;
 mod parse;
