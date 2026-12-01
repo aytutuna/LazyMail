@@ -685,9 +685,13 @@ impl Writer {
         {
             self.cut = true;
             if link {
-                // The sanitizer drops srcset, so what it would count is left as a stand-in.
-                let remote =
-                    tag == "img" && &*name.local == "srcset" && super::srcset_remote(&value);
+                // A dropped remote image address is left as a stand-in, so it is still counted.
+                let remote = tag == "img"
+                    && match &*name.local {
+                        "srcset" => super::srcset_remote(&value),
+                        "src" => super::is_remote(&value),
+                        _ => false,
+                    };
                 return remote.then_some(Cow::Borrowed("http://dropped.invalid/"));
             }
             let mut end = cap;
