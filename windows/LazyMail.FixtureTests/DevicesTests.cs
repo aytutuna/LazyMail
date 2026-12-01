@@ -114,17 +114,23 @@ public class DevicesTests : IDisposable
     }
 
     // Each of these needs a second device in real use, so the fixture core reports them on request.
-    [Theory]
-    [InlineData(SettingsState.NoKey, "DevicesNoKey")]
-    [InlineData(SettingsState.NeedsRejoin, "DevicesNeedsRejoin")]
-    [InlineData(SettingsState.KeyConflict, "DevicesKeyConflict")]
-    public void TheKeyStatesTheFixtureForcesShowTheirOwnMessage(SettingsState forced, string message)
+    [Fact]
+    public void TheKeyStatesTheFixtureForcesShowTheirOwnMessage()
     {
         Ready();
-        core.SetDemoSettingsState(forced);
-        var state = core.SettingsState();
-        Assert.Equal(forced, state);
-        Assert.Equal(message, DevicesView.For(state).Message);
+        (SettingsState State, string Message)[] forced =
+        [
+            (SettingsState.NoKey, "DevicesNoKey"),
+            (SettingsState.NeedsRejoin, "DevicesNeedsRejoin"),
+            (SettingsState.KeyConflict, "DevicesKeyConflict"),
+        ];
+        foreach (var (want, message) in forced)
+        {
+            core.SetDemoSettingsState(want);
+            var state = core.SettingsState();
+            Assert.Equal(want, state);
+            Assert.Equal(message, DevicesView.For(state).Message);
+        }
         core.SetDemoSettingsState(null);
         Assert.Equal(SettingsState.Ready, core.SettingsState());
     }
