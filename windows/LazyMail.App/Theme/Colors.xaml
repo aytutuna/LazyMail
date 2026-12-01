@@ -22,6 +22,30 @@
             <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#4B7A0B" />
             <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#4B7A0B" Opacity="0.9" />
             <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#4B7A0B" Opacity="0.8" />
+            <!-- XamlControlsResources aliases the system accent for its own controls; these point them at ours. -->
+            <StaticResource x:Key="AccentButtonBackground" ResourceKey="AccentFillColorDefaultBrush" />
+            <StaticResource x:Key="AccentButtonBackgroundPointerOver" ResourceKey="AccentFillColorSecondaryBrush" />
+            <StaticResource x:Key="AccentButtonBackgroundPressed" ResourceKey="AccentFillColorTertiaryBrush" />
+            <StaticResource x:Key="AccentButtonForeground" ResourceKey="AlazyOnAccent" />
+            <StaticResource x:Key="AccentButtonForegroundPointerOver" ResourceKey="AlazyOnAccent" />
+            <StaticResource x:Key="AccentButtonForegroundPressed" ResourceKey="AlazyOnAccent" />
+            <StaticResource x:Key="HyperlinkButtonForeground" ResourceKey="AccentTextFillColorPrimaryBrush" />
+            <StaticResource x:Key="HyperlinkButtonForegroundPointerOver" ResourceKey="AccentTextFillColorSecondaryBrush" />
+            <StaticResource x:Key="HyperlinkButtonForegroundPressed" ResourceKey="AccentTextFillColorTertiaryBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOn" ResourceKey="AccentFillColorDefaultBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOnPointerOver" ResourceKey="AccentFillColorSecondaryBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOnPressed" ResourceKey="AccentFillColorTertiaryBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOn" ResourceKey="AccentFillColorDefaultBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOnPointerOver" ResourceKey="AccentFillColorSecondaryBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOnPressed" ResourceKey="AccentFillColorTertiaryBrush" />
+            <StaticResource x:Key="ToggleSwitchKnobFillOn" ResourceKey="AlazyOnAccent" />
+            <StaticResource x:Key="CheckBoxCheckBackgroundFillChecked" ResourceKey="AccentFillColorDefaultBrush" />
+            <StaticResource x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" ResourceKey="AccentFillColorSecondaryBrush" />
+            <StaticResource x:Key="CheckBoxCheckBackgroundFillCheckedPressed" ResourceKey="AccentFillColorTertiaryBrush" />
+            <StaticResource x:Key="CheckBoxCheckBackgroundStrokeChecked" ResourceKey="AccentFillColorDefaultBrush" />
+            <StaticResource x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" ResourceKey="AccentFillColorSecondaryBrush" />
+            <StaticResource x:Key="CheckBoxCheckBackgroundStrokeCheckedPressed" ResourceKey="AccentFillColorTertiaryBrush" />
+            <StaticResource x:Key="ProgressBarForeground" ResourceKey="AccentFillColorDefaultBrush" />
             <StaticResource x:Key="TextOnAccentFillColorPrimaryBrush" ResourceKey="AlazyOnAccent" />
             <StaticResource x:Key="TextOnAccentFillColorSecondaryBrush" ResourceKey="AlazyOnAccent" />
             <StaticResource x:Key="ListViewItemBackgroundSelected" ResourceKey="AlazySelected" />
@@ -49,6 +73,30 @@
             <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#A3D15C" />
             <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#A3D15C" Opacity="0.9" />
             <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#A3D15C" Opacity="0.8" />
+            <!-- XamlControlsResources aliases the system accent for its own controls; these point them at ours. -->
+            <StaticResource x:Key="AccentButtonBackground" ResourceKey="AccentFillColorDefaultBrush" />
+            <StaticResource x:Key="AccentButtonBackgroundPointerOver" ResourceKey="AccentFillColorSecondaryBrush" />
+            <StaticResource x:Key="AccentButtonBackgroundPressed" ResourceKey="AccentFillColorTertiaryBrush" />
+            <StaticResource x:Key="AccentButtonForeground" ResourceKey="AlazyOnAccent" />
+            <StaticResource x:Key="AccentButtonForegroundPointerOver" ResourceKey="AlazyOnAccent" />
+            <StaticResource x:Key="AccentButtonForegroundPressed" ResourceKey="AlazyOnAccent" />
+            <StaticResource x:Key="HyperlinkButtonForeground" ResourceKey="AccentTextFillColorPrimaryBrush" />
+            <StaticResource x:Key="HyperlinkButtonForegroundPointerOver" ResourceKey="AccentTextFillColorSecondaryBrush" />
+            <StaticResource x:Key="HyperlinkButtonForegroundPressed" ResourceKey="AccentTextFillColorTertiaryBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOn" ResourceKey="AccentFillColorDefaultBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOnPointerOver" ResourceKey="AccentFillColorSecondaryBrush" />
+            <StaticResource x:Key="ToggleSwitchFillOnPressed" ResourceKey="AccentFillColorTertiaryBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOn" ResourceKey="AccentFillColorDefaultBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOnPointerOver" ResourceKey="AccentFillColorSecondaryBrush" />
+            <StaticResource x:Key="ToggleSwitchStrokeOnPressed" ResourceKey="AccentFillColorTertiaryBrush" />
+            <StaticResource x:Key="ToggleSwitchKnobFillOn" ResourceKey="AlazyOnAccent" />
+            <StaticResource x:Key="CheckBoxCheckBackgroundFillChecked" ResourceKey="AccentFillColorDefaultBrush" />
+            <StaticResource x:Key="CheckBoxCheckBackgroundFillCheckedPointerOver" ResourceKey="AccentFillColorSecondaryBrush" />
+            <StaticResource x:Key="CheckBoxCheckBackgroundFillCheckedPressed" ResourceKey="AccentFillColorTertiaryBrush" />
+            <StaticResource x:Key="CheckBoxCheckBackgroundStrokeChecked" ResourceKey="AccentFillColorDefaultBrush" />
+            <StaticResource x:Key="CheckBoxCheckBackgroundStrokeCheckedPointerOver" ResourceKey="AccentFillColorSecondaryBrush" />
+            <StaticResource x:Key="CheckBoxCheckBackgroundStrokeCheckedPressed" ResourceKey="AccentFillColorTertiaryBrush" />
+            <StaticResource x:Key="ProgressBarForeground" ResourceKey="AccentFillColorDefaultBrush" />
             <StaticResource x:Key="TextOnAccentFillColorPrimaryBrush" ResourceKey="AlazyOnAccent" />
             <StaticResource x:Key="TextOnAccentFillColorSecondaryBrush" ResourceKey="AlazyOnAccent" />
             <StaticResource x:Key="ListViewItemBackgroundSelected" ResourceKey="AlazySelected" />
