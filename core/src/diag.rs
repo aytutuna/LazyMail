@@ -234,16 +234,16 @@ fn scrub(text: &str) -> String {
     if closing.is_some() {
         out.push_str("...");
     }
-    let lower = out.to_lowercase();
-    if let Some(at) = ["mailbox", "folder"]
+    let lower = out.to_ascii_lowercase();
+    // The core's own texts put the name straight after the word, with or without a colon, so
+    // nothing after the word stays.
+    if let Some((at, word)) = ["mailbox", "folder"]
         .iter()
-        .filter_map(|k| lower.find(k))
+        .filter_map(|k| lower.find(k).map(|at| (at, k)))
         .min()
     {
-        if let Some(colon) = out[at..].find(':') {
-            out.truncate(at + colon + 1);
-            out.push_str(" ...");
-        }
+        out.truncate(at + word.len());
+        out.push_str(" ...");
     }
     out.chars().take(MOST_TEXT).collect()
 }
@@ -321,6 +321,22 @@ mod tests {
             "{out}"
         );
         assert!(out.contains("rejected"), "{out}");
+    }
+
+    #[test]
+    fn a_folder_name_after_the_word_is_cut_with_or_without_a_colon() {
+        let out = scrub("a rule could not be applied: no folder called Clients/Alice Smith");
+        assert_eq!(out, "a rule could not be applied: no folder ...");
+        let out = scrub("no mailbox Clients/Alice Smith: gone");
+        assert!(!out.contains("Alice") && !out.contains("Clients"), "{out}");
+    }
+
+    #[test]
+    fn letters_that_change_length_when_lowercased_do_not_misplace_the_cut() {
+        let out = scrub("\u{130}\u{130}\u{212a} failed, no folder called Alice");
+        assert_eq!(out, "\u{130}\u{130}\u{212a} failed, no folder ...");
+        let out = scrub("\u{212a}\u{212a} mailbox Alice");
+        assert_eq!(out, "\u{212a}\u{212a} mailbox ...");
     }
 
     #[test]
