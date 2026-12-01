@@ -15,6 +15,9 @@ static class LocalKeys
     public const string StartAtLogin = "startAtLogin";
     public const string FirstRunDone = "firstRunDone";
     public const string ReadingPaneBelow = "readingPaneBelow";
+    public const string Appearance = "appearance";
+    public const string Language = "language";
+    public const string CrashReports = "crashReports";
 }
 
 sealed class LocalSettings

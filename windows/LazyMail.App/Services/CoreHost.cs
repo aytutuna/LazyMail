@@ -39,7 +39,15 @@ sealed class CoreHost : IDisposable
 
     public Task<T> Read<T>(Func<Core, T> call) => Task.Run(() => call(core));
 
+    public Task Read(Action<Core> call) => Task.Run(() => call(core));
+
     public Task<T> Write<T>(string accountId, Func<Core, T> call) => writes.Run(accountId, () => call(core));
+
+    public Task Write(string accountId, Action<Core> call) => writes.Run(accountId, () =>
+    {
+        call(core);
+        return 0;
+    });
 
     public void Dispose()
     {
