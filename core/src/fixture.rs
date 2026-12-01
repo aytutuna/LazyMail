@@ -13,7 +13,7 @@ use crate::ai::{AiEngineClass, AiEngineInfo, AiEngineStatus};
 use crate::error::{invalid, CoreError, Result};
 use crate::facade::Core;
 use crate::shared::{AccountRt, Shared};
-use crate::types::OutboxReport;
+use crate::types::{OutboxReport, SettingsState};
 
 /// Engine ids a test picks with `ai_set_task_engine`. They answer in this process.
 pub(crate) const LOCAL_ENGINE: &str = "fixture-local";
@@ -43,9 +43,14 @@ pub(crate) fn engines() -> Vec<AiEngineInfo> {
 #[derive(Default)]
 pub(crate) struct FixtureState {
     folder: Mutex<Option<MemoryFolder>>,
+    state: Mutex<Option<SettingsState>>,
 }
 
 impl FixtureState {
+    pub(crate) fn state(&self) -> Option<SettingsState> {
+        self.state.lock().unwrap().clone()
+    }
+
     pub(crate) fn folder(&self, address: &str) -> MemoryFolder {
         self.folder
             .lock()
@@ -295,5 +300,12 @@ impl Core {
     /// folder (see `Shared::seed_demo_mailbox`). Returns how many messages it made.
     pub fn seed_demo_mailbox(&self, account_id: String, count: u32) -> Result<u32, CoreError> {
         self.run(self.shared.seed_demo_mailbox(&account_id, count))
+    }
+
+    /// Makes `settings_state` report `state` whatever the demo account's sync is really doing,
+    /// so a UI test can reach the key states that need a second device. `None` goes back to the
+    /// real state. Nothing is written to the settings folder.
+    pub fn set_demo_settings_state(&self, state: Option<SettingsState>) {
+        *self.shared.fixture.state.lock().unwrap() = state;
     }
 }

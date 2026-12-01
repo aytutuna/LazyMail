@@ -396,3 +396,20 @@ fn the_log_forgets_after_fourteen_days() {
     core.clear_diagnostic_log();
     assert!(core.diagnostic_log().is_empty());
 }
+
+#[test]
+fn the_demo_settings_state_can_be_forced_and_cleared() {
+    let dir = TempDir::new().unwrap();
+    let (core, _) = demo(&dir, &Time::now(), 3);
+    assert_eq!(core.settings_state(), SettingsState::Ready);
+    for state in [
+        SettingsState::NoKey,
+        SettingsState::NeedsRejoin,
+        SettingsState::KeyConflict,
+    ] {
+        core.set_demo_settings_state(Some(state.clone()));
+        assert_eq!(core.settings_state(), state);
+    }
+    core.set_demo_settings_state(None);
+    assert_eq!(core.settings_state(), SettingsState::Ready);
+}

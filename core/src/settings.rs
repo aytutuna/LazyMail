@@ -122,6 +122,10 @@ impl Shared {
     }
 
     pub(crate) fn settings_state(&self) -> SettingsState {
+        #[cfg(feature = "dev-fixture")]
+        if let Some(state) = self.fixture.state() {
+            return state;
+        }
         let d = self.device.lock().unwrap();
         if d.sync_account.is_none() {
             SettingsState::NoSyncAccount
