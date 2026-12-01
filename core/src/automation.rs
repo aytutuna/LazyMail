@@ -16,6 +16,8 @@ use crate::types::SettingsState;
 
 /// Passes closer together than this are one pass: a first download syncs folder after folder.
 const DEBOUNCE_SECS: i64 = 30;
+/// How long to wait before asking again when another job holds the account.
+const BUSY_RETRY_SECS: u32 = 5;
 /// The synced setting that turns proposals for new mail off. Not set means on.
 const PROPOSALS_SETTING: &str = "organize.proposals";
 /// The task name the organizer's engine choice is kept under.
@@ -40,8 +42,8 @@ pub enum AutomationStop {
     NoMailServer,
     /// A pass ran a moment ago; ask again after this many seconds if mail came in since.
     Debounced { retry_after_seconds: u32 },
-    /// Another job is changing this account's mail.
-    Busy,
+    /// Another job is changing this account's mail; ask again after this many seconds.
+    Busy { retry_after_seconds: u32 },
 }
 
 /// What became of the step that needs a model.
@@ -102,16 +104,12 @@ impl Shared {
     }
 
     /// Seconds to wait before another pass for the account is allowed, none when it may run now.
-    /// A pass that is allowed is counted as run.
     fn debounce(&self, account: &str) -> Option<u32> {
         let now = self.now();
-        let mut last = self.automation.last_pass.lock().unwrap();
+        let last = self.automation.last_pass.lock().unwrap();
         match last.get(account) {
             Some(&t) if now - t < DEBOUNCE_SECS => Some((DEBOUNCE_SECS - (now - t)) as u32),
-            _ => {
-                last.insert(account.to_string(), now);
-                None
-            }
+            _ => None,
         }
     }
 
@@ -140,13 +138,21 @@ impl Shared {
         if !self.hold_lease().await? {
             return Ok(AutomationReport::stopped(AutomationStop::NotMainComputer));
         }
+        // Only a pass that got as far as the rules counts as run; the others may be asked again.
         let rules = match self.rules_run_held(&acc.id).await {
             Ok(r) => r,
             Err(CoreError::Busy { .. }) => {
-                return Ok(AutomationReport::stopped(AutomationStop::Busy))
+                return Ok(AutomationReport::stopped(AutomationStop::Busy {
+                    retry_after_seconds: BUSY_RETRY_SECS,
+                }))
             }
             Err(e) => return Err(e),
         };
+        self.automation
+            .last_pass
+            .lock()
+            .unwrap()
+            .insert(acc.id.clone(), self.now());
         let model = self.automation_model_step(&acc.id).await;
         Ok(AutomationReport {
             stopped: None,

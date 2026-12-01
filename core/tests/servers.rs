@@ -569,10 +569,13 @@ fn automation_runs_only_on_the_device_with_the_lease() {
     let done = a.automation_pass(id_a).unwrap();
     assert_eq!(done.stopped, None);
     assert!(done.rules.is_some());
-    let skipped = b.automation_pass(id_b).unwrap();
+    let skipped = b.automation_pass(id_b.clone()).unwrap();
     assert_eq!(skipped.stopped, Some(AutomationStop::NotMainComputer));
     assert_eq!(skipped.rules, None);
     assert_eq!(skipped.model, None);
+    // A pass that did not run does not hold the next one back.
+    let again = b.automation_pass(id_b).unwrap();
+    assert_eq!(again.stopped, Some(AutomationStop::NotMainComputer));
 }
 
 #[test]
