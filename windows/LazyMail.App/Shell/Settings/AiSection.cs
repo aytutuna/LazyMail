@@ -49,14 +49,14 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
             into.Children.Add(picker);
         }
 
-        into.Children.Add(Heading("AiModels"));
-        into.Children.Add(await Models());
-
         into.Children.Add(Heading("AiCloudRules"));
         into.Children.Add(await CloudRules());
 
         into.Children.Add(Heading("AiLog"));
         into.Children.Add(await AiLog());
+
+        into.Children.Add(Heading("AiModels"));
+        into.Children.Add(await Models());
     }
 
     async Task<UIElement> Hosted()

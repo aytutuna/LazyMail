@@ -185,6 +185,7 @@
   <data name="AiDownloading" xml:space="preserve"><value>Downloading {0} of {1}</value></data>
   <data name="AiDownloadingUnknown" xml:space="preserve"><value>Downloading {0}</value></data>
   <data name="AiModelLink" xml:space="preserve"><value>Hugging Face link to a model file</value></data>
+  <data name="AiModelsUnsupported" xml:space="preserve"><value>This version of Alazy has no built-in engine, so there are no models to manage here. The other engines above work as usual.</value></data>
   <data name="AiModelLinkNote" xml:space="preserve"><value>You can add a model that is not in the list. Its licence is yours to follow.</value></data>
   <data name="AiModelLinkDownload" xml:space="preserve"><value>Download from link</value></data>
   <data name="AiCloudRules" xml:space="preserve"><value>Cloud rules</value></data>
