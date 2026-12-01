@@ -276,6 +276,21 @@ impl Shared {
         let acc = self.account(account_id)?;
         let _job = self.begin_job(&acc.id)?;
         let set = self.rule_set().await?;
+        // Without rules for this computer there is nothing to run, so no server login.
+        if !set
+            .rules()
+            .iter()
+            .any(|r| r.enabled && r.on == RunOn::Computer)
+        {
+            return Ok(RulesRunReport {
+                processed: 0,
+                changed: 0,
+                failed: Vec::new(),
+                stopped: None,
+                first_run: false,
+                more: false,
+            });
+        }
         let me = Self::own_address(&acc);
         let address = acc.address();
         let cx = Context {
