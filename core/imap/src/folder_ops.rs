@@ -6,7 +6,7 @@ use mail_parser::MessageParser;
 use crate::blobs::is_settings_id;
 use crate::conn::{quote, uid_set, Connection, RemoteFolder};
 use crate::error::{Error, Result};
-use crate::folders::role_of;
+use crate::folders::{role_of, SETTINGS_FOLDER};
 use crate::utf7;
 
 impl Connection {
@@ -82,6 +82,21 @@ impl Connection {
         }
     }
 
+    /// How many folders the server lists under the folder. Servers differ on whether a delete
+    /// takes them along, so the caller asks about them as it does about mail.
+    pub async fn folders_inside(&mut self, name: &str) -> Result<u32> {
+        let all = self.list_folders().await?;
+        let Some(sep) = all
+            .iter()
+            .find(|f| f.name == name)
+            .and_then(|f| f.delimiter.clone())
+        else {
+            return Ok(0);
+        };
+        let prefix = format!("{name}{sep}");
+        Ok(all.iter().filter(|f| f.name.starts_with(&prefix)).count() as u32)
+    }
+
     /// Deletes a folder, or a Gmail label when `folder_id` is none, with its mail on the
     /// server; the store forgets it too.
     pub async fn delete_folder(
@@ -121,8 +136,11 @@ impl Connection {
             let mut ids = s.folder_message_ids(folder_id)?;
             if self.is_gmail() {
                 ids.retain(|id| {
-                    let own = s.message(*id).ok().flatten().and_then(|m| m.message_id);
-                    !own.is_some_and(|m| is_settings_id(&m))
+                    let Some(m) = s.message(*id).ok().flatten() else {
+                        return true;
+                    };
+                    let ours = m.message_id.as_deref().is_some_and(is_settings_id);
+                    !(ours && m.labels.iter().any(|l| l == SETTINGS_FOLDER))
                 });
             }
             (f.name, ids)
@@ -167,7 +185,9 @@ impl Connection {
         Ok(Ok(gone))
     }
 
-    /// UIDs of the selected folder that are not settings messages. The ids are read, not
+    /// UIDs of the selected folder that are not settings messages. One is a settings message
+    /// only with the @alazy.invalid id and the Alazy label together, as `refuse_settings` has
+    /// it, so a forged id cannot keep mail out of Spam's emptying. The ids are read, not
     /// searched for, since Gmail matches header searches on whole words only. A message whose
     /// header was not returned is left alone; an empty one has no Message-ID and is not settings.
     async fn uids_but_settings(&mut self) -> Result<Vec<u32>> {
@@ -176,16 +196,23 @@ impl Connection {
             return Ok(all);
         }
         let reply = self
-            .exec("UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])")
+            .exec("UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)] X-GM-LABELS)")
             .await?;
         let mut got = reply.fetched_for(&all);
         Ok(all
             .into_iter()
-            .filter(|uid| match got.remove(uid).and_then(|f| f.header) {
-                Some(h) => !MessageParser::default()
+            .filter(|uid| {
+                let Some(f) = got.remove(uid) else {
+                    return false;
+                };
+                let Some(h) = f.header else { return false };
+                let ours = MessageParser::default()
                     .parse(&h)
-                    .is_some_and(|m| m.message_id().is_some_and(is_settings_id)),
-                None => false,
+                    .is_some_and(|m| m.message_id().is_some_and(is_settings_id));
+                let labelled = f
+                    .labels
+                    .is_none_or(|l| l.iter().any(|l| l == SETTINGS_FOLDER));
+                !(ours && labelled)
             })
             .collect())
     }

@@ -266,18 +266,22 @@ async fn a_refusal_that_is_not_about_the_folder_is_not_taken_for_an_empty_folder
 }
 
 /// A header fetch reply whose literal is `text`, with the lines as the transcript wants them.
-fn header_reply(uid: u32, text: &str) -> String {
+fn header_reply(uid: u32, text: &str, labels: &str) -> String {
     let n = text.replace('\n', "\r\n").len();
     let inner = text.strip_suffix('\n').unwrap_or(text);
     let lines: Vec<String> = inner.split('\n').map(|l| format!("S: {l}")).collect();
     format!(
-        "S: * {uid} FETCH (UID {uid} BODY[HEADER.FIELDS (MESSAGE-ID)] {{{n}}}\n{}\nS: )\n",
+        "S: * {uid} FETCH (UID {uid} BODY[HEADER.FIELDS (MESSAGE-ID)] {{{n}}}\n{}\nS:  X-GM-LABELS ({labels}))\n",
         lines.join("\n")
     )
 }
 
 fn plain_header(uid: u32) -> String {
-    header_reply(uid, &format!("Message-ID: <m{uid}@example.com>\n\n"))
+    header_reply(
+        uid,
+        &format!("Message-ID: <m{uid}@example.com>\n\n"),
+        "Spam",
+    )
 }
 
 #[tokio::test]
@@ -286,7 +290,7 @@ async fn gmail_empties_a_big_trash_in_chunks_of_200_uids() {
     let list = |u: &[u32]| u.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
     let mut script = format!(
         "{}{}C: <tag> UID SEARCH ALL\nS: * SEARCH {}\nS: <tag> OK Success\n\
-         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n",
+         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)] X-GM-LABELS)\n",
         login(GMAIL_CAPS),
         select("[Gmail]/Trash", 9, 250, 600_000_000, 10),
         uids.iter()
@@ -325,14 +329,14 @@ async fn gmail_empties_a_big_trash_in_chunks_of_200_uids() {
 async fn gmail_deletes_a_message_with_an_empty_header_and_leaves_one_that_was_not_returned() {
     let script = format!(
         "{}{}C: <tag> UID SEARCH ALL\nS: * SEARCH 5 6 7\nS: <tag> OK Success\n\
-         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
+         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)] X-GM-LABELS)\n\
          {}{}S: <tag> OK Success\n\
          C: <tag> UID STORE 5 +FLAGS.SILENT (\\Deleted)\nS: <tag> OK Success\n\
          C: <tag> UID EXPUNGE 5\nS: <tag> OK Success\n",
         login(GMAIL_CAPS),
         select("[Gmail]/Trash", 9, 3, 8, 10),
-        header_reply(5, "\n"),
-        header_reply(7, "Message-ID: <ab12@alazy.invalid>\n\n"),
+        header_reply(5, "\n", "Spam"),
+        header_reply(7, "Message-ID: <ab12@alazy.invalid>\n\n", "Alazy"),
     );
     let replay = serve(&script);
     let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
@@ -344,6 +348,35 @@ async fn gmail_deletes_a_message_with_an_empty_header_and_leaves_one_that_was_no
         .unwrap();
     assert_eq!(
         conn.empty_folder(&store, trash.id, true).await.unwrap(),
+        Ok(1)
+    );
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+#[tokio::test]
+async fn gmail_empties_spam_of_a_message_with_a_forged_settings_id() {
+    let script = format!(
+        "{}{}C: <tag> UID SEARCH ALL\nS: * SEARCH 5 7\nS: <tag> OK Success\n\
+         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)] X-GM-LABELS)\n\
+         {}{}S: <tag> OK Success\n\
+         C: <tag> UID STORE 5 +FLAGS.SILENT (\\Deleted)\nS: <tag> OK Success\n\
+         C: <tag> UID EXPUNGE 5\nS: <tag> OK Success\n",
+        login(GMAIL_CAPS),
+        select("[Gmail]/Spam", 9, 2, 8, 10),
+        header_reply(5, "Message-ID: <x@alazy.invalid>\n\n", "Spam"),
+        header_reply(7, "Message-ID: <ab12@alazy.invalid>\n\n", "Spam Alazy"),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let (_dir, store) = store();
+    let spam = store
+        .lock()
+        .unwrap()
+        .upsert_folder("[Gmail]/Spam", Some("junk"))
+        .unwrap();
+    assert_eq!(
+        conn.empty_folder(&store, spam.id, true).await.unwrap(),
         Ok(1)
     );
     drop(conn);
