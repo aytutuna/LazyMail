@@ -117,6 +117,7 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
 
     async Task AddAccount()
     {
+        var before = (await Host.Read(c => c.Accounts())).Length;
         var address = new TextBox { Header = Strings.Get("AddAccountAddress"), MinWidth = 320 };
         var name = new TextBox { Header = Strings.Get("AddAccountName"), MinWidth = 320 };
         var password = new PasswordBox { Header = Strings.Get("AccountsAppPassword"), Visibility = Visibility.Collapsed };
@@ -130,6 +131,7 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
         var dialog = new ContentDialog
         {
             XamlRoot = Root,
+            RequestedTheme = Appearance.ThemeOf(Root),
             Title = Strings.Get("AccountsAdd"),
             Content = new StackPanel { Spacing = 8, Children = { address, name, steps, password, status } },
             PrimaryButtonText = Strings.Get("AddAccountContinue"),
@@ -138,7 +140,6 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
         };
         Discovered? found = null;
         AddedAccount? added = null;
-        var confirmed = false;
         dialog.PrimaryButtonClick += async (_, args) =>
         {
             args.Cancel = true;
@@ -160,18 +161,10 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
                     var help = await Host.Read(c => c.AppPasswordHelp(provider));
                     if (help is not null) steps.Children.Add(HelpSteps(help));
                     password.Visibility = provider is ProviderKind.Outlook or ProviderKind.Microsoft365 ? Visibility.Collapsed : Visibility.Visible;
-                    dialog.PrimaryButtonText = Strings.Get("AddAccountAdd");
                     // Settings that came from DNS are not verified: the person sees the servers before the password goes there.
+                    dialog.PrimaryButtonText = Strings.Get(found.NeedsConfirmation ? "AddAccountConfirmAdd" : "AddAccountAdd");
                     if (found.NeedsConfirmation)
                         status.Text = string.Format(Strings.Get("AddAccountConfirmServer"), found.Server.ImapHost, found.Server.SmtpHost);
-                    else
-                        confirmed = true;
-                    return;
-                }
-                if (!confirmed)
-                {
-                    confirmed = true;
-                    status.Text = "";
                     return;
                 }
                 var chosen = found.Provider;
@@ -195,8 +188,19 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
         };
         await dialog.ShowAsync();
         // The recovery code goes up only now, once this dialog has gone: WinUI refuses a second one.
-        if (added is not null) await Report(added.Settings);
+        if (added is not null)
+        {
+            await Report(added.Settings);
+            await SetNotify(added.Account.Address, before);
+        }
         await Rebuild();
+    }
+
+    // Written here, once, so the value does not depend on where the account sits in the list later.
+    async Task SetNotify(string address, int accountsBefore)
+    {
+        if (await Host.Read(c => c.SettingsState()) != SettingsState.Ready) return;
+        await Save(c => c.SetSetting(SyncedKeys.NotifyAccount(address), Notify.ForNewAccount(accountsBefore)));
     }
 
     async Task<UIElement> AlazyAccount()

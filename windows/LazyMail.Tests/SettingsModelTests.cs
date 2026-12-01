@@ -54,13 +54,60 @@ public class SettingsModelTests
     }
 
     [Fact]
-    public void OnlyTheFirstAccountNotifiesUntilTheSettingSaysOtherwise()
+    public void TheFirstAccountNotifiesAndLaterOnesStartQuiet()
     {
-        Assert.Equal(Notify.All, Notify.Parse(null, 0));
-        Assert.Equal(Notify.None, Notify.Parse(null, 1));
-        Assert.Equal(Notify.None, Notify.Parse("garbage", 2));
-        Assert.Equal(Notify.All, Notify.Parse("all", 1));
-        Assert.Equal(Notify.None, Notify.Parse("none", 0));
+        Assert.Equal(Notify.All, Notify.ForNewAccount(0));
+        Assert.Equal(Notify.None, Notify.ForNewAccount(1));
+        Assert.Equal(Notify.None, Notify.ForNewAccount(4));
+    }
+
+    [Fact]
+    public void RemovingTheFirstAccountLeavesTheSecondsStoredValueAlone()
+    {
+        var first = SyncedKeys.NotifyAccount("a@x.com");
+        var second = SyncedKeys.NotifyAccount("b@x.com");
+        var synced = new Dictionary<string, string> { [first] = Notify.ForNewAccount(0), [second] = Notify.ForNewAccount(1) };
+        Assert.Equal(Notify.All, Notify.Parse(synced[first]));
+        Assert.Equal(Notify.None, Notify.Parse(synced[second]));
+        // The second account is now the only one; nothing about its place in the list matters.
+        synced.Remove(first);
+        Assert.Equal(Notify.None, Notify.Parse(synced[second]));
+        Assert.Equal(Notify.None, Notify.Parse(null));
+        Assert.Equal(Notify.None, Notify.Parse("garbage"));
+    }
+
+    [Fact]
+    public async Task AllowingWritesTheOfferAndTheCodeComesOnlyAfterTheNewDeviceAnswers()
+    {
+        var steps = new List<string>();
+        var answered = false;
+        var join = new JoinProgress(
+            nonce => { steps.Add("offer " + nonce); return Task.CompletedTask; },
+            nonce => { steps.Add("code " + nonce); return Task.FromResult(answered ? "4821" : null); });
+
+        await join.Allow("n1");
+        Assert.True(join.Waiting("n1"));
+        Assert.Equal(["offer n1"], steps);
+
+        Assert.Empty(await join.Answered());
+        Assert.True(join.Waiting("n1"));
+
+        answered = true;
+        var ready = await join.Answered();
+        Assert.Equal([("n1", "4821")], ready);
+        Assert.False(join.Waiting("n1"));
+        Assert.Equal(["offer n1", "code n1", "code n1"], steps);
+        Assert.Empty(await join.Answered());
+    }
+
+    [Fact]
+    public async Task ADeniedRequestStopsWaiting()
+    {
+        var join = new JoinProgress(_ => Task.CompletedTask, _ => Task.FromResult<string?>("1234"));
+        await join.Allow("n1");
+        join.Forget("n1");
+        Assert.False(join.Waiting("n1"));
+        Assert.Empty(await join.Answered());
     }
 
     [Fact]

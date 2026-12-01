@@ -63,7 +63,8 @@
   <data name="AddAccountContinue" xml:space="preserve"><value>Continue</value></data>
   <data name="AddAccountAdd" xml:space="preserve"><value>Add</value></data>
   <data name="AddAccountNotFound" xml:space="preserve"><value>Alazy could not find the mail settings for this address.</value></data>
-  <data name="AddAccountConfirmServer" xml:space="preserve"><value>These settings were found in the domain's records and are not verified: mail from {0}, sending through {1}. Select Add again to use them.</value></data>
+  <data name="AddAccountConfirmServer" xml:space="preserve"><value>These settings were found in the domain's records and are not verified: mail from {0}, sending through {1}. Your password is sent to these servers if you continue.</value></data>
+  <data name="AddAccountConfirmAdd" xml:space="preserve"><value>Use these servers and add</value></data>
   <data name="ProviderOther" xml:space="preserve"><value>Other provider</value></data>
   <data name="ProviderLocal" xml:space="preserve"><value>Local</value></data>
   <data name="AccountsAlazy" xml:space="preserve"><value>Alazy account</value></data>
@@ -92,6 +93,9 @@
   <data name="DevicesNoOthers" xml:space="preserve"><value>no other device wrote to the folder</value></data>
   <data name="DevicesRequests" xml:space="preserve"><value>Devices asking to join</value></data>
   <data name="DevicesRequest" xml:space="preserve"><value>{0} wants to join.</value></data>
+  <data name="DevicesWaiting" xml:space="preserve"><value>Waiting for {0} to answer. A code to read out appears here as soon as it does.</value></data>
+  <data name="DevicesCheckAgain" xml:space="preserve"><value>Check again</value></data>
+  <data name="DevicesCheckAgainNamed" xml:space="preserve"><value>Check again for {0}</value></data>
   <data name="DevicesLookAlikeRequest" xml:space="preserve"><value>Another request has the same name. Check on the device itself that this one is yours.</value></data>
   <data name="DevicesAllow" xml:space="preserve"><value>Allow</value></data>
   <data name="DevicesAllowNamed" xml:space="preserve"><value>Allow {0}</value></data>

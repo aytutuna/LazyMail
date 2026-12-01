@@ -35,9 +35,11 @@ static class Notify
     public const string All = "all";
     public const string None = "none";
 
-    // The first account notifies, accounts added later stay quiet until the person switches them on.
-    public static string Parse(string? value, int accountIndex) =>
-        value is All or None ? value : accountIndex == 0 ? All : None;
+    // Question 13: the first account notifies, accounts added later stay quiet until the person switches them on.
+    // The value is written when the account is added, so removing an account never changes another's.
+    public static string ForNewAccount(int accountsBefore) => accountsBefore == 0 ? All : None;
+
+    public static string Parse(string? value) => value is All ? All : None;
 }
 
 static class SettingValue
@@ -66,4 +68,34 @@ readonly record struct DevicesView(
         SettingsState.KeyConflict => new("DevicesKeyConflict", true, false, false, true, true, false),
         _ => new("DevicesReady", true, false, false, false, false, true),
     };
+}
+
+// Letting a new device in takes two steps a while apart: the offer goes out first, and the code can be
+// read out only after the new device has pulled the offer and answered it.
+sealed class JoinProgress(Func<string, Task> offer, Func<string, Task<string?>> code)
+{
+    readonly List<string> waiting = [];
+
+    public bool Waiting(string nonce) => waiting.Contains(nonce);
+
+    public async Task Allow(string nonce)
+    {
+        await offer(nonce);
+        if (!waiting.Contains(nonce)) waiting.Add(nonce);
+    }
+
+    public void Forget(string nonce) => waiting.Remove(nonce);
+
+    // The requests whose new device has answered, with the code to read out. They stop waiting.
+    public async Task<List<(string Nonce, string Code)>> Answered()
+    {
+        var found = new List<(string, string)>();
+        foreach (var nonce in waiting.ToList())
+        {
+            if (await code(nonce) is not { } shown) continue;
+            waiting.Remove(nonce);
+            found.Add((nonce, shown));
+        }
+        return found;
+    }
 }

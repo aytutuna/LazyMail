@@ -1,10 +1,13 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using uniffi.lazymail_core;
 
 namespace LazyMail;
 
 sealed class MailSection(SettingsContext ctx) : SettingsSection(ctx, "SettingsMail")
 {
+    protected override bool Wants(CoreEvent e) => e is CoreEvent.SettingsChanged or CoreEvent.KeyReplaced;
+
     protected override async Task Fill(StackPanel into)
     {
         var local = Ctx.Local;
