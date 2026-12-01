@@ -71,6 +71,16 @@ public class DevicesTests : IDisposable
     }
 
     [Fact]
+    public void AValueAlreadyInTheFolderIsNotReplacedByTheNewAccountsDefault()
+    {
+        Ready();
+        var key = SyncedKeys.NotifyAccount("home@demo.test");
+        core.SetSetting(key, Notify.All);
+        var synced = core.Settings().ToDictionary(e => e.Key, e => e.Value);
+        Assert.Empty(Notify.Unset(synced, new Dictionary<string, string> { [key] = Notify.None }));
+    }
+
+    [Fact]
     public void SettingsSavedThroughTheShellsKeysComeBack()
     {
         Ready();

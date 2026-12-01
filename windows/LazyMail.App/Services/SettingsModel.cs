@@ -40,6 +40,11 @@ static class Notify
     public static string ForNewAccount(int accountsBefore) => accountsBefore == 0 ? All : None;
 
     public static string Parse(string? value) => value is All ? All : None;
+
+    // The wanted defaults, by synced key, for the accounts that have no value yet. A value that is
+    // already there may come from another PC and is left alone.
+    public static Dictionary<string, string> Unset(IReadOnlyDictionary<string, string> synced, IReadOnlyDictionary<string, string> wanted) =>
+        wanted.Where(w => !synced.ContainsKey(w.Key)).ToDictionary(w => w.Key, w => w.Value);
 }
 
 static class SettingValue

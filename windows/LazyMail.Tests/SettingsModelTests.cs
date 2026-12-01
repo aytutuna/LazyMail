@@ -105,6 +105,17 @@ public class SettingsModelTests
     }
 
     [Fact]
+    public void ADefaultDoesNotOverwriteAValueAnotherPcSet()
+    {
+        var home = SyncedKeys.NotifyAccount("home@x.com");
+        var work = SyncedKeys.NotifyAccount("work@x.com");
+        var synced = new Dictionary<string, string> { [home] = Notify.All };
+        var wanted = new Dictionary<string, string> { [home] = Notify.None, [work] = Notify.None };
+        var toWrite = Notify.Unset(synced, wanted);
+        Assert.Equal([work], toWrite.Keys);
+    }
+
+    [Fact]
     public async Task AllowingWritesTheOfferAndTheCodeComesOnlyAfterTheNewDeviceAnswers()
     {
         var steps = new List<string>();

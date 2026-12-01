@@ -18,6 +18,7 @@ static class LocalKeys
     public const string Appearance = "appearance";
     public const string Language = "language";
     public const string CrashReports = "crashReports";
+    public const string PendingNotify = "pendingNotify";
 }
 
 sealed class LocalSettings
