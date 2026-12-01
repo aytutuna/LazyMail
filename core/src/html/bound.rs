@@ -28,7 +28,7 @@ const MAX_FORMATTING: usize = 10_000;
 /// Attribute and text bytes together.
 const MAX_BYTES: usize = 8 << 20;
 /// Each stray end tag costs a walk over the open elements.
-const MAX_ERRORS: usize = 100_000;
+const MAX_ERRORS: usize = 20_000;
 /// The input goes to the parser in pieces this long, and stops after the piece in which a limit
 /// was passed, which keeps what a single piece can still build small.
 const CHUNK: usize = 64;
