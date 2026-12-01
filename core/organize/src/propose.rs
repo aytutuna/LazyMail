@@ -82,10 +82,12 @@ impl Organizer<'_> {
                 known_sender: known,
             });
         }
+        // A bound below the stored mark must not move it back, or dismissed mail returns.
+        let mark = through.max(self.watermark()?.unwrap_or(through));
         let s = self.st();
         s.atomic(|s| {
             s.organize_put(PROPOSALS, &serde_json::to_vec(&list).expect("plain data"))?;
-            s.organize_put(WATERMARK, through.to_string().as_bytes())
+            s.organize_put(WATERMARK, mark.to_string().as_bytes())
         })?;
         Ok(list)
     }

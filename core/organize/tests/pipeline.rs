@@ -933,6 +933,25 @@ async fn mail_that_arrives_after_the_bound_is_not_sent_and_waits_for_the_next_ru
 }
 
 #[tokio::test]
+async fn a_bound_below_the_watermark_does_not_bring_dismissed_mail_back() {
+    let s = shop();
+    let o = organizer(&s);
+    let sc = scope(&s);
+    let engine = sorting(by_sender, by_subject);
+    let p = parts();
+    look(&s, &o, &engine).await;
+    let i = s.env.inbox;
+    let m = s.env.add(i, "news@dailybrief.example", "Brief no. 7", "b", 9_000);
+    let list = o.propose_new_mail(&p.ai(&engine), &sc).await.unwrap();
+    assert!(list.iter().any(|x| x.message_id == m));
+    o.dismiss_proposals(&[m]).unwrap();
+
+    o.propose_through(&p.ai(&engine), &sc, 0).await.unwrap();
+    let list = o.propose_new_mail(&p.ai(&engine), &sc).await.unwrap();
+    assert!(list.iter().all(|x| x.message_id != m));
+}
+
+#[tokio::test]
 async fn folders_of_the_plan_can_be_edited_and_their_senders_handed_on() {
     let s = shop();
     let mut o = organizer(&s);
