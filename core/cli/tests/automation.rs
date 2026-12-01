@@ -60,7 +60,7 @@ fn a_demo_account_goes_through_a_pass_and_an_estimate() {
         "{pass}"
     );
     let estimate = say(&lazymail(d, &["organize", &id, "estimate"]));
-    assert!(estimate.contains("this computer"), "{estimate}");
+    assert!(estimate.contains("Local"), "{estimate}");
     say(&lazymail(d, &["automation", "proposals", "off"]));
     assert_eq!(
         say(&lazymail(d, &["automation", "proposals"])).trim(),
