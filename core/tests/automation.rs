@@ -382,6 +382,41 @@ fn organize_shows_what_a_look_would_cost_before_it_runs() {
 }
 
 #[test]
+fn organize_shows_what_proposing_would_cost_before_it_runs() {
+    let dir = TempDir::new().unwrap();
+    let time = Time::now();
+    let (core, id) = demo(&dir, &time, 60);
+    core.ai_set_account_allows_cloud(id.clone(), true).unwrap();
+    core.ai_set_task_engine("organize".into(), Some("fixture-cloud".into()))
+        .unwrap();
+    core.organize_look(id.clone()).unwrap();
+
+    // No new mail, nothing to send.
+    let none = core.organize_estimate_propose(id.clone()).unwrap();
+    assert_eq!(none.items_sent, 0);
+
+    time.advance_secs(DAY);
+    core.seed_demo_mailbox(id.clone(), 30).unwrap();
+    let estimate = core.organize_estimate_propose(id.clone()).unwrap();
+    assert_eq!(estimate.class, AiEngineClass::Cloud);
+    assert_eq!(estimate.recipient, "Fixture cloud");
+    assert!(estimate.items_sent > 0);
+    let most = estimate.max_cost_usd.unwrap();
+
+    let total = |core: &Core| -> f64 {
+        core.ai_log(0, 100)
+            .unwrap()
+            .iter()
+            .filter_map(|l| l.cost_usd)
+            .sum()
+    };
+    let before = total(&core);
+    core.organize_propose(id).unwrap();
+    let spent = total(&core) - before;
+    assert!(spent <= most, "{spent} > {most}");
+}
+
+#[test]
 fn the_log_forgets_after_fourteen_days() {
     let dir = TempDir::new().unwrap();
     let time = Time::now();

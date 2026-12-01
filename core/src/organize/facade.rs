@@ -223,6 +223,14 @@ impl Core {
 
     // Organize: new mail
 
+    /// What `organize_propose` would send and cost, shown before it runs.
+    pub fn organize_estimate_propose(
+        &self,
+        account_id: String,
+    ) -> Result<crate::AiEstimate, CoreError> {
+        self.run(self.shared.organize_estimate_propose(&account_id))
+    }
+
     /// Proposes a folder for each new email since the last sort. Nothing moves until
     /// `organize_confirm_proposals` and `organize_run_moves`.
     pub fn organize_propose(&self, account_id: String) -> Result<Vec<OrganizeProposal>, CoreError> {

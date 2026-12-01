@@ -67,6 +67,8 @@ pub enum OrganizeCmd {
     },
     /// Propose a folder for each new email
     Propose,
+    /// What proposing would send and cost
+    EstimatePropose,
     Proposals,
     Confirm {
         messages: Vec<i64>,
@@ -206,6 +208,9 @@ pub fn organize(core: &Core, account: String, cmd: OrganizeCmd) -> Result<(), Fa
             for s in r.skipped {
                 println!("  {}: {}", s.message_id, s.reason);
             }
+        }
+        OrganizeCmd::EstimatePropose => {
+            crate::ai::print_estimate(&core.organize_estimate_propose(a)?)
         }
         OrganizeCmd::Propose => print_proposals(core.organize_propose(a)?),
         OrganizeCmd::Proposals => print_proposals(core.organize_proposals(a)?),

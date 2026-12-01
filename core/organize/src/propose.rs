@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use lazymail_ai::{execute, prepare, Usage};
+use lazymail_ai::{execute, prepare, Task, Usage};
 use lazymail_store::{Brief, Scope};
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +24,13 @@ pub struct Proposal {
     pub known_sender: bool,
 }
 
+/// New mail split by whether the model is needed.
+struct Fresh {
+    /// The message, its folder and whether the sender was already sorted.
+    made: Vec<(Brief, String, bool)>,
+    ask: Vec<Brief>,
+}
+
 impl Organizer<'_> {
     /// Looks at the mail that arrived since the last look and adds a proposal for each message
     /// that is not protected or flagged. Senders already sorted need no model; the others'
@@ -31,39 +38,13 @@ impl Organizer<'_> {
     /// list is kept until the person confirms or dismisses it, and the call returns all of it.
     pub async fn propose_new_mail(&self, ai: &Ai<'_>, scope: &Scope) -> Result<Vec<Proposal>> {
         let newest = self.st().last_arrival()?;
-        let Some(watermark) = self.watermark()? else {
+        let Some(Fresh { mut made, ask }) = self.split_fresh(scope)? else {
             // Nothing has been sorted yet, so there is nothing new to propose.
             return self.proposals();
         };
-        let fresh = self.st().scope_messages_after(scope, watermark)?;
-        let decisions: HashMap<String, (String, bool)> = self
-            .st()
-            .organize_decisions()?
-            .into_iter()
-            .map(|d| (d.addr, (d.category, d.mixed)))
-            .collect();
-        let mut made = Vec::new();
-        let mut ask: Vec<Brief> = Vec::new();
-        for m in fresh {
-            if m.flags.flagged || self.protected.covers(&m.addr).is_some() {
-                continue;
-            }
-            match decisions.get(&m.addr) {
-                Some((category, false)) if self.config.has(category) => {
-                    made.push((m, category.clone(), true))
-                }
-                _ => ask.push(m),
-            }
-        }
         let mut usage = Usage::default();
         for chunk in ask.chunks(EMAILS_PER_REQUEST) {
-            let task = email_task(
-                &self.config,
-                &self.account,
-                chunk,
-                "Every item is one new email, with its sender in the title.",
-                true,
-            );
+            let task = self.ask_task(chunk);
             let prepared = prepare(ai.engine, &task, ai.policy, ai.prices)?;
             if prepared.items_sent() != chunk.len() {
                 return Err(Error::Ai(lazymail_ai::Error::NothingAllowed));
@@ -96,6 +77,57 @@ impl Organizer<'_> {
             s.organize_put(WATERMARK, newest.to_string().as_bytes())
         })?;
         Ok(list)
+    }
+
+    /// The requests `propose_new_mail` would make, for the cost to be shown before it starts.
+    pub fn propose_tasks(&self, scope: &Scope) -> Result<Vec<Task>> {
+        let Some(Fresh { ask, .. }) = self.split_fresh(scope)? else {
+            return Ok(Vec::new());
+        };
+        Ok(ask
+            .chunks(EMAILS_PER_REQUEST)
+            .map(|c| self.ask_task(c))
+            .collect())
+    }
+
+    fn ask_task(&self, chunk: &[Brief]) -> Task {
+        email_task(
+            &self.config,
+            &self.account,
+            chunk,
+            "Every item is one new email, with its sender in the title.",
+            true,
+        )
+    }
+
+    /// New mail since the watermark that is neither protected nor flagged: the messages of
+    /// senders already sorted with their folder, and the ones the model has to be asked about.
+    /// None until the first look has set the watermark.
+    fn split_fresh(&self, scope: &Scope) -> Result<Option<Fresh>> {
+        let Some(watermark) = self.watermark()? else {
+            return Ok(None);
+        };
+        let fresh = self.st().scope_messages_after(scope, watermark)?;
+        let decisions: HashMap<String, (String, bool)> = self
+            .st()
+            .organize_decisions()?
+            .into_iter()
+            .map(|d| (d.addr, (d.category, d.mixed)))
+            .collect();
+        let mut made = Vec::new();
+        let mut ask = Vec::new();
+        for m in fresh {
+            if m.flags.flagged || self.protected.covers(&m.addr).is_some() {
+                continue;
+            }
+            match decisions.get(&m.addr) {
+                Some((category, false)) if self.config.has(category) => {
+                    made.push((m, category.clone(), true))
+                }
+                _ => ask.push(m),
+            }
+        }
+        Ok(Some(Fresh { made, ask }))
     }
 
     /// The pending list, without messages that are gone, flagged or from a sender protected
