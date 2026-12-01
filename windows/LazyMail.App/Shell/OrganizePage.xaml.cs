@@ -96,9 +96,9 @@ public sealed partial class OrganizePage : Page
         {
             await work();
         }
-        catch (CoreException e)
+        catch (Exception e)
         {
-            Problem.Message = e is CoreException.Ai { code: "signed_out" } ? Strings.Get("ProblemSignedOut") : e.Message;
+            Problem.Message = EngineNotice.ProblemKey(e) is { } key ? Strings.Get(key) : e.Message;
             Problem.IsOpen = true;
         }
     }

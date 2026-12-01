@@ -54,6 +54,12 @@
   <data name="LookDone" xml:space="preserve"><value>Done. {0} senders sorted, {1} send mixed mail, {2} are protected, {3} could not be decided and stay as they are.</value></data>
   <data name="LookStopped" xml:space="preserve"><value>Stopped. {0} senders sorted, {1} send mixed mail, {2} are protected, {3} could not be decided. Look again to continue.</value></data>
   <data name="ProblemSignedOut" xml:space="preserve"><value>Sign in to your Alazy account to use hosted AI, or pick another engine.</value></data>
+  <data name="ProblemNothingAllowed" xml:space="preserve"><value>This account is not allowed to send mail to that engine, or nothing in it may be sent. Check the AI settings for the account.</value></data>
+  <data name="ProblemAllowanceUsed" xml:space="preserve"><value>This month's free hosted AI allowance is used up. Pick another engine or try again next month.</value></data>
+  <data name="ProblemPlanRequired" xml:space="preserve"><value>Hosted AI needs the Alazy plan. Pick another engine or subscribe.</value></data>
+  <data name="ProblemBadKey" xml:space="preserve"><value>The engine did not accept the key. Check it in the AI settings.</value></data>
+  <data name="ProblemRateLimited" xml:space="preserve"><value>The engine is asking for fewer requests. Wait a moment and try again; what was sorted so far is kept.</value></data>
+  <data name="ProblemEngineDown" xml:space="preserve"><value>The engine could not be reached. Check that it is running or pick another one; what was sorted so far is kept.</value></data>
   <data name="PlanHeading.Text" xml:space="preserve"><value>2. The plan</value></data>
   <data name="PlanIntro.Text" xml:space="preserve"><value>The folders your mail would be sorted into, with what each would get. Change the folders here before anything moves.</value></data>
   <data name="PlanRow" xml:space="preserve"><value>{0}: {1}, {2}</value></data>

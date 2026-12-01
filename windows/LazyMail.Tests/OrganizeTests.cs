@@ -60,6 +60,15 @@ public class OrganizeTests
     }
 
     [Fact]
+    public void Core_refusals_the_person_can_act_on_get_their_own_text()
+    {
+        Assert.Equal("ProblemNothingAllowed", EngineNotice.ProblemKey(new CoreException.Ai("nothing_allowed", "x")));
+        Assert.Equal("ProblemSignedOut", EngineNotice.ProblemKey(new CoreException.Ai("signed_out", "x")));
+        Assert.Null(EngineNotice.ProblemKey(new CoreException.Ai("schema_mismatch", "x")));
+        Assert.Null(EngineNotice.ProblemKey(new InvalidOperationException()));
+    }
+
+    [Fact]
     public void Moves_wait_for_labels_and_a_change_to_the_plan_takes_them_back()
     {
         var flow = new OrganizeFlow();

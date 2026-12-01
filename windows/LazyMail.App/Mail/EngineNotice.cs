@@ -31,6 +31,20 @@ static class EngineNotice
     // The estimate refuses an account the person has not allowed to use a hosted or cloud engine.
     public static bool AccountNotAllowed(CoreException e) => e is CoreException.Ai { code: "nothing_allowed" };
 
+    // The .resw key of the text for a refusal the person can act on, or null to show the core's own
+    // message.
+    public static string? ProblemKey(Exception e) => e is CoreException.Ai { code: var code } ? code switch
+    {
+        "signed_out" => "ProblemSignedOut",
+        "nothing_allowed" => "ProblemNothingAllowed",
+        "allowance_used" => "ProblemAllowanceUsed",
+        "plan_required" => "ProblemPlanRequired",
+        "bad_key" => "ProblemBadKey",
+        "rate_limited" => "ProblemRateLimited",
+        "engine_down" => "ProblemEngineDown",
+        _ => null,
+    } : null;
+
     // Rounded up to the cent, since it is an upper bound. Null when the model has no known price.
     public static string? Cost(double? usd) => usd switch
     {
