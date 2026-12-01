@@ -27,7 +27,7 @@ fn page(limit: u32) -> usize {
     }
 }
 
-fn is_gmail(acc: &AccountRt) -> bool {
+pub(crate) fn is_gmail(acc: &AccountRt) -> bool {
     acc.account.lock().unwrap().provider == Provider::Gmail
 }
 
@@ -42,7 +42,7 @@ fn label_name(label: &str) -> (String, Option<&'static str>) {
 
 /// The view that `views` lists with this role, found without counting anything: the Inbox, the
 /// first folder with the role, or on Gmail the \Sent and \Draft labels.
-fn role_view(acc: &AccountRt, role: &str) -> Result<Option<MailView>> {
+pub(crate) fn role_view(acc: &AccountRt, role: &str) -> Result<Option<MailView>> {
     if role == "inbox" {
         return Ok(Some(MailView::Inbox));
     }

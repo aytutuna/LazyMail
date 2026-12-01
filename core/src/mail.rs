@@ -7,7 +7,7 @@ use crate::types::{
     AttachmentInfo, FlagSet, MessageDetail, MessageSummary, SearchRequest, SyncSummary,
 };
 
-fn summary(m: &Message) -> MessageSummary {
+pub(crate) fn summary(m: &Message) -> MessageSummary {
     MessageSummary {
         id: m.id,
         folder_id: m.folder_id,

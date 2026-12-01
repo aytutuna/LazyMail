@@ -3,6 +3,7 @@ mod ai;
 mod callbacks;
 #[cfg(feature = "dev-key")]
 mod devkey;
+mod drafts;
 mod error;
 mod facade;
 mod html;

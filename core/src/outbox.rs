@@ -71,15 +71,15 @@ fn backoff(attempts: u32) -> i64 {
 }
 
 impl Shared {
-    /// Puts a message in the account's Outbox. It goes out on the next run of the Outbox.
-    pub(crate) fn queue(&self, account_id: &str, m: OutgoingMessage) -> Result<OutboxEntry> {
-        let acc = self.account(account_id)?;
+    /// The message as the SMTP builder takes it, from the account's first identity unless the
+    /// message names a sender.
+    pub(crate) fn outgoing(&self, acc: &AccountRt, m: OutgoingMessage) -> Draft {
         let own = {
             let a = acc.account.lock().unwrap();
             let id = &a.identities[0];
             Address::named(&id.name, &id.address)
         };
-        let draft = Draft {
+        Draft {
             from: Some(m.from.as_ref().map_or(own, address)),
             to: m.to.iter().map(address).collect(),
             cc: m.cc.iter().map(address).collect(),
@@ -100,7 +100,13 @@ impl Shared {
             references: m.references,
             date: self.now(),
             ..Draft::default()
-        };
+        }
+    }
+
+    /// Puts a message in the account's Outbox. It goes out on the next run of the Outbox.
+    pub(crate) fn queue(&self, account_id: &str, m: OutgoingMessage) -> Result<OutboxEntry> {
+        let acc = self.account(account_id)?;
+        let draft = self.outgoing(&acc, m);
         let built = build(&draft)?;
         let store = acc.store.lock().unwrap();
         let id = store.outbox_enqueue(&built.message_id, &built.raw, self.now())?;

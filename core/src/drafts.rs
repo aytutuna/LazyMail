@@ -1,0 +1,257 @@
+use lazymail_accounts::MailAccess;
+use lazymail_smtp::build_unfinished;
+use lazymail_store::{Flags, Message, NewMessage};
+
+use crate::error::{invalid, Result};
+use crate::mail::summary;
+use crate::shared::{AccountRt, Shared};
+use crate::types::{DraftInfo, OutgoingMessage, SavedDraft};
+use crate::views::{is_gmail, role_view};
+
+/// A draft's Message-ID is `draft.<draft id>.<save>@<domain of the sender>`, so the draft it
+/// belongs to can be read back from the server's copy, whatever device saved it.
+const ID_PREFIX: &str = "draft.";
+
+fn random_hex(bytes: usize) -> Result<String> {
+    let mut b = vec![0u8; bytes];
+    getrandom::fill(&mut b).map_err(|_| invalid("no randomness"))?;
+    Ok(b.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn is_draft_id(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn draft_id_of(message_id: &str) -> Option<String> {
+    let rest = message_id.strip_prefix(ID_PREFIX)?;
+    let (id, _) = rest.split_once('.')?;
+    is_draft_id(id).then(|| id.to_string())
+}
+
+fn bare(message_id: &str) -> &str {
+    message_id.trim().trim_matches(['<', '>'])
+}
+
+/// The value of a header in a block of headers, with its folded lines joined.
+fn header_value(headers: &str, name: &str) -> String {
+    let mut found: Option<String> = None;
+    for line in headers.lines() {
+        match &mut found {
+            Some(v) if line.starts_with([' ', '\t']) => {
+                v.push(' ');
+                v.push_str(line.trim());
+            }
+            Some(_) => break,
+            None => {
+                if let Some((n, v)) = line.split_once(':') {
+                    if n.eq_ignore_ascii_case(name) {
+                        found = Some(v.trim().to_string());
+                    }
+                }
+            }
+        }
+    }
+    found.unwrap_or_default()
+}
+
+impl Shared {
+    /// Saves a message in the account's Drafts, without sending it. `replaces` is the copy an
+    /// earlier save made (its `message_id`), which is removed once the new one is there; leave it
+    /// out for the first save. Another device's copy of the same draft is not touched, so two
+    /// devices saving one draft leave two versions.
+    pub(crate) async fn draft_save(
+        &self,
+        account_id: &str,
+        draft_id: Option<String>,
+        replaces: Option<String>,
+        m: OutgoingMessage,
+    ) -> Result<SavedDraft> {
+        let acc = self.account(account_id)?;
+        let draft_id = match draft_id {
+            Some(id) if is_draft_id(&id) => id,
+            Some(_) => return Err(invalid("not the id of a draft")),
+            None => random_hex(16)?,
+        };
+        let mut draft = self.outgoing(&acc, m);
+        let from = draft.from.as_ref().map_or("", |a| a.email.as_str());
+        let domain = from.rsplit_once('@').map_or("localhost", |(_, d)| d);
+        let message_id = format!("{ID_PREFIX}{draft_id}.{}@{domain}", random_hex(8)?);
+        draft.message_id = Some(message_id.clone());
+        let built = build_unfinished(&draft)?;
+        let replaces = replaces.as_deref().map(bare);
+
+        match acc.mode() {
+            MailAccess::Imap => {
+                let imap = acc.imap().ok_or_else(|| invalid("no mail server"))?;
+                let mut conn = imap.connect().await?;
+                let done = conn.save_draft(&built.raw, replaces).await;
+                conn.logout().await;
+                done?;
+            }
+            MailAccess::Graph => {
+                self.graph_call(&acc, acc.graph.create_draft(&built.raw))
+                    .await?;
+                if let Some(old) = replaces {
+                    self.graph_call(&acc, acc.graph.delete_draft(old)).await?;
+                }
+            }
+            MailAccess::None => self.keep_draft(&acc, &built.raw, &message_id, &draft)?,
+        }
+        if let Some(old) = replaces {
+            self.forget_draft(&acc, old)?;
+        }
+        Ok(SavedDraft {
+            draft_id,
+            message_id,
+        })
+    }
+
+    /// The account's drafts, newest first, as the last sync saw them. A draft saved or removed
+    /// since shows after the next sync.
+    pub(crate) fn drafts(&self, account_id: &str) -> Result<Vec<DraftInfo>> {
+        let acc = self.account(account_id)?;
+        let mut seen = std::collections::HashSet::new();
+        Ok(self
+            .draft_rows(&acc)?
+            .into_iter()
+            .map(|m| {
+                let draft_id = m.message_id.as_deref().and_then(draft_id_of);
+                let headers = m.headers.as_deref().unwrap_or_default();
+                DraftInfo {
+                    bcc: header_value(headers, "bcc"),
+                    // The rows come newest first, so the first of a draft is its latest version.
+                    older_version: draft_id.as_ref().is_some_and(|id| !seen.insert(id.clone())),
+                    draft_id,
+                    message_id: m.message_id.clone(),
+                    to: m.to.clone(),
+                    cc: m.cc.clone(),
+                    in_reply_to: m.in_reply_to.clone(),
+                    summary: summary(&m),
+                }
+            })
+            .collect())
+    }
+
+    /// Removes the draft with this Message-ID from the server and the list. One that is gone
+    /// already, or that has been sent or filed since, is left as it is.
+    pub(crate) async fn draft_remove(&self, account_id: &str, message_id: &str) -> Result<()> {
+        let acc = self.account(account_id)?;
+        let id = bare(message_id);
+        match acc.mode() {
+            MailAccess::Imap => {
+                let imap = acc.imap().ok_or_else(|| invalid("no mail server"))?;
+                let mut conn = imap.connect().await?;
+                let done = conn.remove_draft(id).await;
+                conn.logout().await;
+                done?;
+            }
+            MailAccess::Graph => self.graph_call(&acc, acc.graph.delete_draft(id)).await?,
+            MailAccess::None => {}
+        }
+        self.forget_draft(&acc, id)
+    }
+
+    /// The messages in the account's Drafts, newest first.
+    fn draft_rows(&self, acc: &AccountRt) -> Result<Vec<Message>> {
+        let Some(view) = role_view(acc, "drafts")? else {
+            return Ok(Vec::new());
+        };
+        let store = acc.store.lock().unwrap();
+        let scope = view.scope(&store, is_gmail(acc))?;
+        let mut rows = Vec::new();
+        loop {
+            let page = store.scope_page(&scope, rows.len(), 200)?;
+            let n = page.len();
+            for hit in page {
+                if let Some(m) = store.message(hit.message_id)? {
+                    rows.push(m);
+                }
+            }
+            if n < 200 {
+                return Ok(rows);
+            }
+        }
+    }
+
+    /// Takes the draft's row out of the list now, so the list does not wait for the sync that
+    /// would find it gone.
+    fn forget_draft(&self, acc: &AccountRt, message_id: &str) -> Result<()> {
+        for m in self.draft_rows(acc)? {
+            if m.message_id.as_deref() == Some(message_id) {
+                acc.store.lock().unwrap().delete_message(m.id)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// An account with no mailbox keeps its drafts in its own store, in a Drafts folder.
+    fn keep_draft(
+        &self,
+        acc: &AccountRt,
+        raw: &[u8],
+        message_id: &str,
+        draft: &lazymail_smtp::Draft,
+    ) -> Result<()> {
+        let from = draft.from.as_ref();
+        let line = |v: &[lazymail_smtp::Address]| {
+            v.iter()
+                .map(|a| match &a.name {
+                    Some(n) => format!("{n} <{}>", a.email),
+                    None => a.email.clone(),
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let text = String::from_utf8_lossy(raw);
+        let head = text.split("\r\n\r\n").next().unwrap_or_default();
+        let store = acc.store.lock().unwrap();
+        let folder = store.upsert_folder("Drafts", Some("drafts"))?;
+        store.insert_message(&NewMessage {
+            folder_id: folder.id,
+            message_id: Some(message_id.to_string()),
+            in_reply_to: draft.in_reply_to.clone(),
+            references: draft.references.clone(),
+            subject: draft.subject.clone(),
+            from_name: from.and_then(|a| a.name.clone()).unwrap_or_default(),
+            from_addr: from.map(|a| a.email.clone()).unwrap_or_default(),
+            to: line(&draft.to),
+            cc: line(&draft.cc),
+            date: draft.date,
+            size: raw.len() as u32,
+            flags: Flags {
+                seen: true,
+                draft: true,
+                ..Flags::default()
+            },
+            headers: Some(head.to_string()),
+            body_text: draft.text.clone(),
+            body_html: draft.html.clone(),
+            ..NewMessage::default()
+        })?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_draft_is_read_back_from_its_message_id() {
+        let id = "0123456789abcdef0123456789abcdef";
+        assert_eq!(
+            draft_id_of(&format!("draft.{id}.0011223344556677@x.test")),
+            Some(id.to_string())
+        );
+        assert_eq!(draft_id_of("draft.short.1@x.test"), None);
+        assert_eq!(draft_id_of("abc@x.test"), None);
+        assert!(is_draft_id(id) && !is_draft_id(&id.to_uppercase()));
+    }
+
+    #[test]
+    fn a_folded_header_is_read_whole() {
+        let h = "Subject: a\r\nBcc: <a@x.test>,\r\n <b@x.test>\r\nTo: c@x.test";
+        assert_eq!(header_value(h, "bcc"), "<a@x.test>, <b@x.test>");
+        assert_eq!(header_value(h, "cc"), "");
+    }
+}

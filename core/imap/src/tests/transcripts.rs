@@ -31,7 +31,11 @@ fn server_of(replay: &ReplayServer, provider: Provider, gmail: bool) -> Server {
     }
 }
 
-pub(super) async fn open(replay: &ReplayServer, provider: Provider, gmail: bool) -> crate::Result<Connection> {
+pub(super) async fn open(
+    replay: &ReplayServer,
+    provider: Provider,
+    gmail: bool,
+) -> crate::Result<Connection> {
     Connection::open(
         &server_of(replay, provider, gmail),
         &Credential::Password("pw".into()),
@@ -52,7 +56,8 @@ fn store() -> (TempDir, Arc<Mutex<Store>>) {
     (dir, Arc::new(Mutex::new(s)))
 }
 
-pub(super) const GMAIL_CAPS: &str = "IMAP4rev1 UNSELECT IDLE NAMESPACE ID CHILDREN X-GM-EXT-1 UIDPLUS \
+pub(super) const GMAIL_CAPS: &str =
+    "IMAP4rev1 UNSELECT IDLE NAMESPACE ID CHILDREN X-GM-EXT-1 UIDPLUS \
                           ENABLE MOVE CONDSTORE ESEARCH LIST-EXTENDED SPECIAL-USE";
 
 pub(super) fn login(caps: &str) -> String {
