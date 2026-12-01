@@ -232,7 +232,11 @@ impl Shared {
         Ok((&config).into())
     }
 
-    pub(crate) async fn organize_look(&self, account_id: &str) -> Result<OrganizeLookReport> {
+    pub(crate) async fn organize_look(
+        &self,
+        account_id: &str,
+        through: Option<i64>,
+    ) -> Result<OrganizeLookReport> {
         let acc = self.account(account_id)?;
         let _job = self.begin_job(&acc.id)?;
         self.organize_adopt_config(&acc).await?;
@@ -245,12 +249,17 @@ impl Shared {
             prices: &tools.prices,
             log: &tools.log,
         };
+        let through = match through {
+            Some(t) => t,
+            None => self.org_result(&acc, org.last_arrival())?,
+        };
         let stop = self.organize.start(account_id);
         let r = org
-            .look(
+            .look_through(
                 &ai,
                 &scope,
                 self.now(),
+                through,
                 &stop,
                 &mut self.org_progress(account_id),
             )
@@ -258,23 +267,27 @@ impl Shared {
         Ok(self.org_result(&acc, r)?.into())
     }
 
-    pub(crate) async fn organize_estimate(&self, account_id: &str) -> Result<crate::AiEstimate> {
+    pub(crate) async fn organize_estimate(&self, account_id: &str) -> Result<OrganizeEstimate> {
         let acc = self.account(account_id)?;
         let org = self.organizer(&acc)?;
         let scope = self.org_scope(&acc)?;
-        let tasks = self.org_result(&acc, org.look_tasks(&scope))?;
-        self.ai_estimate_tasks(TASK, tasks).await
+        let through = self.org_result(&acc, org.last_arrival())?;
+        let tasks = self.org_result(&acc, org.look_tasks(&scope, through))?;
+        let estimate = self.ai_estimate_tasks(TASK, tasks).await?;
+        Ok(OrganizeEstimate { estimate, through })
     }
 
     pub(crate) async fn organize_estimate_propose(
         &self,
         account_id: &str,
-    ) -> Result<crate::AiEstimate> {
+    ) -> Result<OrganizeEstimate> {
         let acc = self.account(account_id)?;
         let org = self.organizer(&acc)?;
         let scope = self.org_scope(&acc)?;
-        let tasks = self.org_result(&acc, org.propose_tasks(&scope))?;
-        self.ai_estimate_tasks(TASK, tasks).await
+        let through = self.org_result(&acc, org.last_arrival())?;
+        let tasks = self.org_result(&acc, org.propose_tasks(&scope, through))?;
+        let estimate = self.ai_estimate_tasks(TASK, tasks).await?;
+        Ok(OrganizeEstimate { estimate, through })
     }
 
     pub(crate) fn organize_plan(&self, account_id: &str) -> Result<OrganizePlan> {
@@ -525,7 +538,11 @@ impl Shared {
         })
     }
 
-    pub(crate) async fn organize_propose(&self, account_id: &str) -> Result<Vec<OrganizeProposal>> {
+    pub(crate) async fn organize_propose(
+        &self,
+        account_id: &str,
+        through: Option<i64>,
+    ) -> Result<Vec<OrganizeProposal>> {
         let acc = self.account(account_id)?;
         self.organize_adopt_config(&acc).await?;
         let org = self.organizer(&acc)?;
@@ -537,7 +554,11 @@ impl Shared {
             prices: &tools.prices,
             log: &tools.log,
         };
-        let r = org.propose_new_mail(&ai, &scope).await;
+        let through = match through {
+            Some(t) => t,
+            None => self.org_result(&acc, org.last_arrival())?,
+        };
+        let r = org.propose_through(&ai, &scope, through).await;
         Ok(self
             .org_result(&acc, r)?
             .into_iter()

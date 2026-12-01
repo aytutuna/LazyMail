@@ -49,10 +49,10 @@ struct Pending {
 }
 
 impl Organizer<'_> {
-    fn pending_senders(&self, scope: &Scope) -> Result<Pending> {
+    fn pending_senders(&self, scope: &Scope, through: i64) -> Result<Pending> {
         let (groups, decisions) = {
             let s = self.st();
-            (s.sender_groups(scope)?, s.organize_decisions()?)
+            (s.sender_groups(scope, through)?, s.organize_decisions()?)
         };
         let corrections: Vec<_> = decisions
             .iter()
@@ -82,10 +82,10 @@ impl Organizer<'_> {
     /// The requests a look could make, for the cost to be shown before it starts: the sender
     /// requests, then the single emails of senders already marked mixed and, as the worst case,
     /// of every sender still to be asked about, since any of them may come back mixed.
-    pub fn look_tasks(&self, scope: &Scope) -> Result<Vec<Task>> {
+    pub fn look_tasks(&self, scope: &Scope, through: i64) -> Result<Vec<Task>> {
         let Pending {
             todo, corrections, ..
-        } = self.pending_senders(scope)?;
+        } = self.pending_senders(scope, through)?;
         let mut tasks = Vec::new();
         let mut addrs: Vec<String> = self
             .st()
@@ -100,7 +100,7 @@ impl Organizer<'_> {
                 let s = self.st();
                 chunk
                     .iter()
-                    .map(|g| Ok((g.clone(), s.sender_messages(scope, &g.addr, 12)?)))
+                    .map(|g| Ok((g.clone(), s.sender_messages(scope, &g.addr, 12, through)?)))
                     .collect::<Result<Vec<_>>>()?
             };
             tasks.push(sender_task(
@@ -110,7 +110,10 @@ impl Organizer<'_> {
                 &corrections,
             ));
         }
-        for chunk in self.mixed_emails(scope, &addrs)?.chunks(EMAILS_PER_REQUEST) {
+        for chunk in self
+            .mixed_emails(scope, &addrs, through)?
+            .chunks(EMAILS_PER_REQUEST)
+        {
             tasks.push(email_task(
                 &self.config,
                 &self.account,
@@ -126,12 +129,28 @@ impl Organizer<'_> {
     /// and reads the single emails of senders it marks mixed. Decisions are saved after every
     /// request, so a stopped or failed run is continued by running it again.
     ///
-    /// Protected senders are never sent to the model.
+    /// Protected senders are never sent to the model. Only mail that had arrived by `through`
+    /// is looked at, so mail that syncs in later waits for the next run; `look` takes what is
+    /// there now.
     pub async fn look(
         &self,
         ai: &Ai<'_>,
         scope: &Scope,
         now: i64,
+        stop: &AtomicBool,
+        progress: &mut dyn FnMut(Progress),
+    ) -> Result<LookReport> {
+        let through = self.last_arrival()?;
+        self.look_through(ai, scope, now, through, stop, progress)
+            .await
+    }
+
+    pub async fn look_through(
+        &self,
+        ai: &Ai<'_>,
+        scope: &Scope,
+        now: i64,
+        through: i64,
         stop: &AtomicBool,
         progress: &mut dyn FnMut(Progress),
     ) -> Result<LookReport> {
@@ -141,12 +160,11 @@ impl Organizer<'_> {
             cost: Some(0.0),
             requests: 0,
         };
-        let watermark = self.st().last_arrival()?;
         let Pending {
             todo,
             protected,
             corrections,
-        } = self.pending_senders(scope)?;
+        } = self.pending_senders(scope, through)?;
         report.protected = protected;
         let total = todo.len();
         for (i, chunk) in todo.chunks(SENDERS_PER_REQUEST).enumerate() {
@@ -158,7 +176,7 @@ impl Organizer<'_> {
                 let s = self.st();
                 chunk
                     .iter()
-                    .map(|g| Ok((g.clone(), s.sender_messages(scope, &g.addr, 12)?)))
+                    .map(|g| Ok((g.clone(), s.sender_messages(scope, &g.addr, 12, through)?)))
                     .collect::<Result<Vec<_>>>()?
             };
             let task = sender_task(&self.config, &self.account, &with_samples, &corrections);
@@ -193,12 +211,12 @@ impl Organizer<'_> {
             });
         }
         if !report.stopped {
-            self.look_mixed(ai, scope, stop, &mut count, &mut report, progress)
+            self.look_mixed(ai, scope, through, stop, &mut count, &mut report, progress)
                 .await?;
         }
         if !report.stopped && self.st().organize_get("watermark")?.is_none() {
             self.st()
-                .organize_put("watermark", watermark.to_string().as_bytes())?;
+                .organize_put("watermark", through.to_string().as_bytes())?;
         }
         report.requests = count.requests;
         report.usage = count.usage;
@@ -207,13 +225,13 @@ impl Organizer<'_> {
     }
 
     /// The emails of these senders that still need their own answer, newest first per sender.
-    fn mixed_emails(&self, scope: &Scope, addrs: &[String]) -> Result<Vec<Brief>> {
+    fn mixed_emails(&self, scope: &Scope, addrs: &[String], through: i64) -> Result<Vec<Brief>> {
         let s = self.st();
         let done: HashSet<i64> = s.organize_emails()?.into_iter().map(|(id, _)| id).collect();
         let mut emails = Vec::new();
         for addr in addrs {
             emails.extend(
-                s.sender_messages(scope, addr, MIXED_EMAIL_CAP)?
+                s.sender_messages(scope, addr, MIXED_EMAIL_CAP, through)?
                     .into_iter()
                     .filter(|m| !m.flags.flagged && !done.contains(&m.id)),
             );
@@ -222,10 +240,12 @@ impl Organizer<'_> {
     }
 
     /// Single emails of the senders marked mixed, newest first, those not yet answered.
+    #[allow(clippy::too_many_arguments)]
     async fn look_mixed(
         &self,
         ai: &Ai<'_>,
         scope: &Scope,
+        through: i64,
         stop: &AtomicBool,
         count: &mut Counter,
         report: &mut LookReport,
@@ -238,7 +258,7 @@ impl Organizer<'_> {
             .filter(|d| d.mixed)
             .map(|d| d.addr)
             .collect();
-        let emails = self.mixed_emails(scope, &addrs)?;
+        let emails = self.mixed_emails(scope, &addrs, through)?;
         let total = emails.len();
         let mut sorted = 0;
         for chunk in emails.chunks(EMAILS_PER_REQUEST) {

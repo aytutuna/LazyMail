@@ -37,8 +37,19 @@ impl Organizer<'_> {
     /// mail is read email by email. Mail the model calls Unsure is left out of the list. The
     /// list is kept until the person confirms or dismisses it, and the call returns all of it.
     pub async fn propose_new_mail(&self, ai: &Ai<'_>, scope: &Scope) -> Result<Vec<Proposal>> {
-        let newest = self.st().last_arrival()?;
-        let Some(Fresh { mut made, ask }) = self.split_fresh(scope)? else {
+        let through = self.last_arrival()?;
+        self.propose_through(ai, scope, through).await
+    }
+
+    /// Like `propose_new_mail`, but only for mail that had arrived by `through`; later mail
+    /// stays for the next run.
+    pub async fn propose_through(
+        &self,
+        ai: &Ai<'_>,
+        scope: &Scope,
+        through: i64,
+    ) -> Result<Vec<Proposal>> {
+        let Some(Fresh { mut made, ask }) = self.split_fresh(scope, through)? else {
             // Nothing has been sorted yet, so there is nothing new to propose.
             return self.proposals();
         };
@@ -74,14 +85,14 @@ impl Organizer<'_> {
         let s = self.st();
         s.atomic(|s| {
             s.organize_put(PROPOSALS, &serde_json::to_vec(&list).expect("plain data"))?;
-            s.organize_put(WATERMARK, newest.to_string().as_bytes())
+            s.organize_put(WATERMARK, through.to_string().as_bytes())
         })?;
         Ok(list)
     }
 
     /// The requests `propose_new_mail` would make, for the cost to be shown before it starts.
-    pub fn propose_tasks(&self, scope: &Scope) -> Result<Vec<Task>> {
-        let Some(Fresh { ask, .. }) = self.split_fresh(scope)? else {
+    pub fn propose_tasks(&self, scope: &Scope, through: i64) -> Result<Vec<Task>> {
+        let Some(Fresh { ask, .. }) = self.split_fresh(scope, through)? else {
             return Ok(Vec::new());
         };
         Ok(ask
@@ -103,11 +114,11 @@ impl Organizer<'_> {
     /// New mail since the watermark that is neither protected nor flagged: the messages of
     /// senders already sorted with their folder, and the ones the model has to be asked about.
     /// None until the first look has set the watermark.
-    fn split_fresh(&self, scope: &Scope) -> Result<Option<Fresh>> {
+    fn split_fresh(&self, scope: &Scope, through: i64) -> Result<Option<Fresh>> {
         let Some(watermark) = self.watermark()? else {
             return Ok(None);
         };
-        let fresh = self.st().scope_messages_after(scope, watermark)?;
+        let fresh = self.st().scope_messages_after(scope, watermark, through)?;
         let decisions: HashMap<String, (String, bool)> = self
             .st()
             .organize_decisions()?

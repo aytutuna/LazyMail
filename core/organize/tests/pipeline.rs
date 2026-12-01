@@ -890,6 +890,49 @@ async fn new_mail_is_proposed_not_moved_and_confirmed_in_part() {
 }
 
 #[tokio::test]
+async fn mail_that_arrives_after_the_bound_is_not_sent_and_waits_for_the_next_run() {
+    let s = shop();
+    let o = organizer(&s);
+    let sc = scope(&s);
+    let bound = o.last_arrival().unwrap();
+    let i = s.env.inbox;
+    s.env.add(i, "news@latecomer.example", "Hello", "b", 9_000);
+
+    // A look bounded by the estimate leaves the late sender out, and the next one asks about it.
+    let engine = sorting(by_sender, by_subject);
+    let p = parts();
+    o.look_through(&p.ai(&engine), &sc, 100, bound, &stop(), &mut |_| {})
+        .await
+        .unwrap();
+    let asked = |engine: &Script| {
+        engine
+            .seen()
+            .iter()
+            .any(|t| t.contains("news@latecomer.example"))
+    };
+    assert!(!asked(&engine));
+    assert_eq!(o.look_tasks(&sc, bound).unwrap().len(), 0);
+    assert!(!o.look_tasks(&sc, i64::MAX).unwrap().is_empty());
+    o.look(&p.ai(&engine), &sc, 100, &stop(), &mut |_| {})
+        .await
+        .unwrap();
+    assert!(asked(&engine));
+
+    // The same for new mail: the watermark stops at the bound.
+    o.propose_new_mail(&p.ai(&engine), &sc).await.unwrap();
+    let before = o.last_arrival().unwrap();
+    let early = s.env.add(i, "news@latecomer.example", "Two", "b", 9_001);
+    let bound = o.last_arrival().unwrap();
+    let later = s.env.add(i, "news@latecomer.example", "Three", "b", 9_002);
+    assert!(before < bound);
+    let list = o.propose_through(&p.ai(&engine), &sc, bound).await.unwrap();
+    assert!(list.iter().any(|x| x.message_id == early));
+    assert!(list.iter().all(|x| x.message_id != later));
+    let list = o.propose_new_mail(&p.ai(&engine), &sc).await.unwrap();
+    assert!(list.iter().any(|x| x.message_id == later));
+}
+
+#[tokio::test]
 async fn folders_of_the_plan_can_be_edited_and_their_senders_handed_on() {
     let s = shop();
     let mut o = organizer(&s);
