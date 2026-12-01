@@ -1,4 +1,5 @@
 mod accounts;
+mod actions;
 mod ai;
 mod callbacks;
 #[cfg(feature = "dev-key")]
@@ -21,6 +22,7 @@ mod views;
 
 uniffi::setup_scaffolding!();
 
+pub use actions::*;
 pub use ai::*;
 pub use callbacks::{
     AiTextListener, EventListener, KeyError, LazyAccountTokens, TokenFailure, TokenProvider,

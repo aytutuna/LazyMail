@@ -1,0 +1,618 @@
+//! What the person does to a message or a folder: move, archive, trash, delete for good, and
+//! the folder and label edits. Each move leaves an entry in the Undo list under the kind
+//! "action", which wraps the entry `lazymail-rules` already knows how to put back.
+
+mod facade;
+mod types;
+
+use std::sync::Mutex;
+
+use lazymail_accounts::{MailAccess, Provider};
+use lazymail_imap::{Connection, SETTINGS_FOLDER};
+use lazymail_rules::{
+    revert, GmailMoveUndo, GraphMoveUndo, GraphOps, ImapOps, MailOps, Reverted, INBOX_LABEL,
+    UNDO_GMAIL_MOVE, UNDO_GRAPH_MOVE, UNDO_IMAP_MOVE,
+};
+use lazymail_store::{Folder, Store, UndoEntry};
+use serde::{Deserialize, Serialize};
+
+use crate::error::{invalid, not_found, CoreError, Result};
+use crate::onserver::on_server;
+use crate::organize::UndoResult;
+use crate::shared::{AccountRt, Shared};
+use crate::types::{MailView, ViewInfo};
+
+pub use types::*;
+
+const KIND: &str = "action";
+
+#[derive(Serialize, Deserialize)]
+struct Entry {
+    what: ActionKind,
+    message_id: i64,
+    /// The kind and payload of the entry that puts the change back.
+    kind: String,
+    payload: serde_json::Value,
+    /// Gmail takes every label off a message in Trash; these go back on with it.
+    #[serde(default)]
+    labels: Vec<String>,
+}
+
+/// What a folder call works on: a folder of the store, or a Gmail label, which exists only on
+/// messages.
+enum Target {
+    Folder(Folder),
+    Label(String),
+}
+
+impl Target {
+    fn name(&self) -> &str {
+        match self {
+            Target::Folder(f) => &f.name,
+            Target::Label(l) => l,
+        }
+    }
+
+    fn folder_id(&self) -> Option<i64> {
+        match self {
+            Target::Folder(f) => Some(f.id),
+            Target::Label(_) => None,
+        }
+    }
+}
+
+fn is_gmail(acc: &AccountRt) -> bool {
+    acc.account.lock().unwrap().provider == Provider::Gmail
+}
+
+fn no_server() -> CoreError {
+    CoreError::Unsupported {
+        detail: "this account has no mail server".into(),
+    }
+}
+
+fn role_folder(acc: &AccountRt, role: &str) -> Result<Option<Folder>> {
+    let folders = acc.store.lock().unwrap().folders()?;
+    Ok(folders
+        .into_iter()
+        .find(|f| f.role.as_deref() == Some(role)))
+}
+
+async fn on_imap<T>(
+    acc: &AccountRt,
+    work: impl AsyncFnOnce(&mut Connection) -> lazymail_imap::Result<T>,
+) -> Result<T> {
+    let imap = acc.imap().ok_or_else(|| invalid("no mail server"))?;
+    let mut conn = imap.connect().await?;
+    let out = work(&mut conn).await;
+    conn.logout().await;
+    Ok(out?)
+}
+
+fn check_name(name: &str) -> Result<()> {
+    if name.is_empty() || name != name.trim() || name.chars().any(char::is_control) {
+        return Err(invalid("that is not a folder name"));
+    }
+    if name == SETTINGS_FOLDER {
+        return Err(invalid("that name is kept for Alazy's own settings"));
+    }
+    Ok(())
+}
+
+fn graph_move(message_id: i64, from_folder: i64, to_folder: i64) -> serde_json::Value {
+    serde_json::to_value(GraphMoveUndo {
+        message_id,
+        from_folder,
+        to_folder,
+    })
+    .expect("plain data serializes")
+}
+
+impl Shared {
+    /// A move the person made, on any kind of account, with its Undo entry.
+    pub(crate) async fn move_with_undo(
+        &self,
+        account_id: &str,
+        message_id: i64,
+        folder_id: i64,
+        what: ActionKind,
+    ) -> Result<()> {
+        let acc = self.account(account_id)?;
+        let from = {
+            let s = acc.store.lock().unwrap();
+            s.folder(folder_id)?.ok_or_else(|| not_found("folder"))?;
+            s.message(message_id)?.ok_or_else(|| not_found("message"))?
+        };
+        if from.folder_id == folder_id {
+            return Err(invalid("the message is in that folder already"));
+        }
+        let labels = if what == ActionKind::Trash && is_gmail(&acc) {
+            from.labels
+                .iter()
+                .filter(|l| *l == INBOX_LABEL || !l.starts_with('\\'))
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let (kind, payload) = match acc.mode() {
+            MailAccess::Imap => {
+                let (_, undo) = on_imap(&acc, async |c| {
+                    c.move_unrecorded(&acc.store, message_id, folder_id).await
+                })
+                .await?;
+                (
+                    UNDO_IMAP_MOVE,
+                    serde_json::to_value(undo).expect("plain data serializes"),
+                )
+            }
+            MailAccess::Graph => {
+                let store = self.open_store(&acc)?;
+                self.graph_call(&acc, acc.graph.move_message(&store, message_id, folder_id))
+                    .await?;
+                (
+                    UNDO_GRAPH_MOVE,
+                    graph_move(message_id, from.folder_id, folder_id),
+                )
+            }
+            MailAccess::None => {
+                acc.store
+                    .lock()
+                    .unwrap()
+                    .move_message(message_id, folder_id, None)?;
+                (
+                    UNDO_GRAPH_MOVE,
+                    graph_move(message_id, from.folder_id, folder_id),
+                )
+            }
+        };
+        self.push_action(&acc, what, message_id, kind, payload, labels)
+    }
+
+    fn push_action(
+        &self,
+        acc: &AccountRt,
+        what: ActionKind,
+        message_id: i64,
+        kind: &str,
+        payload: serde_json::Value,
+        labels: Vec<String>,
+    ) -> Result<()> {
+        let entry = Entry {
+            what,
+            message_id,
+            kind: kind.to_string(),
+            payload,
+            labels,
+        };
+        acc.store.lock().unwrap().push_undo(
+            KIND,
+            &serde_json::to_vec(&entry).expect("plain data serializes"),
+            self.now(),
+        )?;
+        Ok(())
+    }
+
+    pub(crate) async fn trash_message(&self, account_id: &str, message_id: i64) -> Result<()> {
+        let acc = self.account(account_id)?;
+        let trash = role_folder(&acc, "trash")?.ok_or_else(|| not_found("the Trash folder"))?;
+        self.move_with_undo(account_id, message_id, trash.id, ActionKind::Trash)
+            .await
+    }
+
+    pub(crate) async fn archive_message(&self, account_id: &str, message_id: i64) -> Result<()> {
+        let acc = self.account(account_id)?;
+        if acc.mode() == MailAccess::Imap && is_gmail(&acc) {
+            let m = acc
+                .store
+                .lock()
+                .unwrap()
+                .message(message_id)?
+                .ok_or_else(|| not_found("message"))?;
+            if !m.labels.iter().any(|l| l == INBOX_LABEL) {
+                return Err(invalid("the message is not in the Inbox"));
+            }
+            on_imap(&acc, async |c| {
+                c.set_gmail_labels(&acc.store, message_id, &[], &[INBOX_LABEL.to_string()])
+                    .await
+            })
+            .await?;
+            let undo = GmailMoveUndo {
+                message_id,
+                label: None,
+            };
+            return self.push_action(
+                &acc,
+                ActionKind::Archive,
+                message_id,
+                UNDO_GMAIL_MOVE,
+                serde_json::to_value(undo).expect("plain data serializes"),
+                Vec::new(),
+            );
+        }
+        let archive = self.archive_folder(&acc).await?;
+        self.move_with_undo(account_id, message_id, archive, ActionKind::Archive)
+            .await
+    }
+
+    /// The account's Archive folder, made when it has none.
+    async fn archive_folder(&self, acc: &AccountRt) -> Result<i64> {
+        if let Some(f) = role_folder(acc, "archive")? {
+            return Ok(f.id);
+        }
+        const NAME: &str = "Archive";
+        match acc.mode() {
+            MailAccess::Imap => {
+                let made = on_imap(acc, async |c| {
+                    match c.make_folder(&acc.store, NAME).await {
+                        // Made on another device since the last sync.
+                        Err(lazymail_imap::Error::Refused(t))
+                            if t.to_lowercase().contains("exist") =>
+                        {
+                            Ok(Some(
+                                acc.store
+                                    .lock()
+                                    .unwrap()
+                                    .upsert_folder(NAME, Some("archive"))?,
+                            ))
+                        }
+                        other => other,
+                    }
+                })
+                .await?;
+                made.map(|f| f.id)
+                    .ok_or_else(|| invalid("this account has no Archive folder"))
+            }
+            MailAccess::Graph => {
+                let store = self.open_store(acc)?;
+                let id = self
+                    .graph_call(acc, acc.graph.create_folder(&store, NAME))
+                    .await?;
+                let remote = store
+                    .folder(id)?
+                    .and_then(|f| f.remote_id)
+                    .ok_or_else(|| not_found("folder"))?;
+                Ok(store
+                    .upsert_remote_folder(&remote, NAME, Some("archive"))?
+                    .id)
+            }
+            MailAccess::None => Err(no_server()),
+        }
+    }
+
+    pub(crate) async fn delete_forever(&self, account_id: &str, message_id: i64) -> Result<()> {
+        let acc = self.account(account_id)?;
+        match acc.mode() {
+            MailAccess::Imap => {
+                let trash = role_folder(&acc, "trash")?.map(|t| t.id);
+                on_imap(&acc, async |c| {
+                    c.delete_forever(&acc.store, message_id, trash).await
+                })
+                .await
+            }
+            MailAccess::Graph => {
+                let store = self.open_store(&acc)?;
+                self.graph_call(&acc, acc.graph.delete_forever(&store, message_id))
+                    .await
+            }
+            MailAccess::None => Ok(acc.store.lock().unwrap().delete_message(message_id)?),
+        }
+    }
+
+    pub(crate) async fn edit_label(
+        &self,
+        account_id: &str,
+        message_id: i64,
+        label: &str,
+        on: bool,
+    ) -> Result<()> {
+        if label.is_empty() || label.starts_with('\\') {
+            return Err(invalid("that is not a label the person can edit"));
+        }
+        let acc = self.account(account_id)?;
+        let done = on_server!(self, acc, ImapOps, GraphOps, |ops| ops
+            .set_label(message_id, label, on)
+            .await);
+        done.map_err(|e| self.rules_error(e))
+    }
+
+    // Folders
+
+    fn target(&self, acc: &AccountRt, view: &MailView) -> Result<Target> {
+        let target = match view {
+            MailView::Inbox => return Err(invalid("the Inbox cannot be changed")),
+            MailView::Folder { id } => {
+                let f = acc
+                    .store
+                    .lock()
+                    .unwrap()
+                    .folder(*id)?
+                    .ok_or_else(|| not_found("folder"))?;
+                if f.role.is_some() {
+                    return Err(invalid("a special folder cannot be renamed or deleted"));
+                }
+                Target::Folder(f)
+            }
+            MailView::Label { name } => {
+                if !is_gmail(acc) || name.starts_with('\\') {
+                    return Err(invalid("that is not a label the person can edit"));
+                }
+                Target::Label(name.clone())
+            }
+        };
+        if target.name() == SETTINGS_FOLDER {
+            return Err(invalid("that folder holds Alazy's own settings"));
+        }
+        Ok(target)
+    }
+
+    fn mail_in(&self, acc: &AccountRt, target: &Target) -> Result<u32> {
+        let s = acc.store.lock().unwrap();
+        Ok(match target {
+            Target::Folder(f) => s
+                .folder_counts()?
+                .into_iter()
+                .find(|(id, _)| *id == f.id)
+                .map_or(0, |(_, c)| c.total),
+            Target::Label(l) => s
+                .label_counts()?
+                .into_iter()
+                .find(|c| c.label == *l)
+                .map_or(0, |c| c.counts.total),
+        })
+    }
+
+    pub(crate) async fn create_folder(&self, account_id: &str, name: &str) -> Result<ViewInfo> {
+        check_name(name)?;
+        let acc = self.account(account_id)?;
+        let (view, role) = match acc.mode() {
+            MailAccess::Imap => {
+                let made = on_imap(&acc, async |c| c.make_folder(&acc.store, name).await).await?;
+                match made {
+                    Some(f) => (MailView::Folder { id: f.id }, f.role),
+                    None => (
+                        MailView::Label {
+                            name: name.to_string(),
+                        },
+                        None,
+                    ),
+                }
+            }
+            MailAccess::Graph => {
+                let store = self.open_store(&acc)?;
+                let id = self
+                    .graph_call(&acc, acc.graph.create_folder(&store, name))
+                    .await?;
+                (MailView::Folder { id }, None)
+            }
+            MailAccess::None => return Err(no_server()),
+        };
+        Ok(ViewInfo {
+            view,
+            name: name.to_string(),
+            role,
+            unread: 0,
+            total: 0,
+        })
+    }
+
+    pub(crate) async fn rename_folder(
+        &self,
+        account_id: &str,
+        view: &MailView,
+        name: &str,
+    ) -> Result<()> {
+        check_name(name)?;
+        let acc = self.account(account_id)?;
+        let target = self.target(&acc, view)?;
+        match (acc.mode(), &target) {
+            (MailAccess::Imap, t) => {
+                on_imap(&acc, async |c| {
+                    c.rename_folder(&acc.store, t.folder_id(), t.name(), name)
+                        .await
+                })
+                .await
+            }
+            (MailAccess::Graph, Target::Folder(f)) => {
+                let store = self.open_store(&acc)?;
+                self.graph_call(&acc, acc.graph.rename_folder(&store, f.id, name))
+                    .await
+            }
+            _ => Err(invalid("this account cannot rename that")),
+        }
+    }
+
+    pub(crate) async fn delete_folder(
+        &self,
+        account_id: &str,
+        view: &MailView,
+        confirm: bool,
+    ) -> Result<()> {
+        let acc = self.account(account_id)?;
+        let target = self.target(&acc, view)?;
+        let held = self.mail_in(&acc, &target)?;
+        if held > 0 && !confirm {
+            return Err(invalid(format!(
+                "{} holds {held} messages; confirm to delete it with them",
+                target.name()
+            )));
+        }
+        let _job = self.begin_job(&acc.id)?;
+        match (acc.mode(), &target) {
+            (MailAccess::Imap, t) => {
+                on_imap(&acc, async |c| {
+                    c.delete_folder(&acc.store, t.folder_id(), t.name()).await
+                })
+                .await
+            }
+            (MailAccess::Graph, Target::Folder(f)) => {
+                let store = self.open_store(&acc)?;
+                self.graph_call(&acc, acc.graph.delete_folder(&store, f.id))
+                    .await
+            }
+            _ => Err(invalid("this account cannot delete that")),
+        }
+    }
+
+    pub(crate) async fn empty_folder(
+        &self,
+        account_id: &str,
+        folder_id: i64,
+        confirm: bool,
+    ) -> Result<u32> {
+        let acc = self.account(account_id)?;
+        let folder = acc
+            .store
+            .lock()
+            .unwrap()
+            .folder(folder_id)?
+            .ok_or_else(|| not_found("folder"))?;
+        if !matches!(folder.role.as_deref(), Some("trash" | "junk")) {
+            return Err(invalid("only the Trash and Junk folders can be emptied"));
+        }
+        let held = self.mail_in(&acc, &Target::Folder(folder))?;
+        if held > 0 && !confirm {
+            return Err(invalid(format!(
+                "the folder holds {held} messages; confirm to delete them for good"
+            )));
+        }
+        let _job = self.begin_job(&acc.id)?;
+        let gone = match acc.mode() {
+            MailAccess::Imap => {
+                on_imap(&acc, async |c| c.empty_folder(&acc.store, folder_id).await).await?
+            }
+            MailAccess::Graph => {
+                let store = self.open_store(&acc)?;
+                self.graph_call(&acc, acc.graph.empty_folder(&store, folder_id))
+                    .await?
+            }
+            MailAccess::None => {
+                let s = acc.store.lock().unwrap();
+                let ids = s.folder_message_ids(folder_id)?;
+                for id in &ids {
+                    s.delete_message(*id)?;
+                }
+                ids.len()
+            }
+        };
+        Ok(gone as u32)
+    }
+
+    // Undo
+
+    pub(crate) fn action_undo_rows(&self, account_id: &str) -> Result<Vec<ActionUndoRow>> {
+        let acc = self.account(account_id)?;
+        let entries = acc.store.lock().unwrap().undo_entries(self.now())?;
+        Ok(entries
+            .into_iter()
+            .filter(|e| e.kind == KIND)
+            .filter_map(|e| {
+                let a: Entry = serde_json::from_slice(&e.payload).ok()?;
+                Some(ActionUndoRow {
+                    entry_id: e.id,
+                    action: a.what,
+                    message_id: a.message_id,
+                    created: e.created,
+                    expires: e.expires,
+                })
+            })
+            .collect())
+    }
+
+    pub(crate) async fn undo_last(&self, account_id: &str) -> Result<Option<UndoResult>> {
+        let Some(row) = self.action_undo_rows(account_id)?.into_iter().next() else {
+            return Ok(None);
+        };
+        self.action_undo(account_id, row.entry_id).await.map(Some)
+    }
+
+    pub(crate) async fn action_undo(&self, account_id: &str, entry_id: i64) -> Result<UndoResult> {
+        let acc = self.account(account_id)?;
+        let _job = self.begin_job(&acc.id)?;
+        let now = self.now();
+        let outer = acc
+            .store
+            .lock()
+            .unwrap()
+            .undo_entry(entry_id, now)?
+            .filter(|e| e.kind == KIND)
+            .ok_or_else(|| not_found("undo entry"))?;
+        let action: Entry =
+            serde_json::from_slice(&outer.payload).map_err(|e| CoreError::Storage {
+                detail: e.to_string(),
+            })?;
+        let inner = UndoEntry {
+            id: outer.id,
+            kind: action.kind.clone(),
+            payload: serde_json::to_vec(&action.payload).expect("plain data serializes"),
+            created: outer.created,
+            expires: outer.expires,
+        };
+        let done = match acc.mode() {
+            MailAccess::None => local_revert(&acc.store, &inner, now),
+            _ => {
+                on_server!(self, acc, ImapOps, GraphOps, |ops| revert_action(
+                    &acc.store,
+                    &mut ops,
+                    &inner,
+                    action.message_id,
+                    &action.labels,
+                    now
+                )
+                .await)
+            }
+        };
+        Ok(match done.map_err(|e| self.rules_error(e))? {
+            Reverted::Restored => UndoResult::Restored,
+            Reverted::Skipped(reason) => UndoResult::Skipped {
+                reason: reason.to_string(),
+            },
+            Reverted::NotMine => return Err(invalid("not an undo entry of an action")),
+        })
+    }
+}
+
+/// Puts the change back, and then the labels that Trash took off.
+async fn revert_action<O: MailOps>(
+    store: &Mutex<Store>,
+    ops: &mut O,
+    entry: &UndoEntry,
+    message_id: i64,
+    labels: &[String],
+    now: i64,
+) -> lazymail_rules::Result<Reverted> {
+    let done = revert(store, ops, entry, now).await?;
+    if matches!(done, Reverted::Restored) {
+        for label in labels {
+            if label == INBOX_LABEL {
+                ops.return_to_inbox(message_id, None).await?;
+            } else {
+                ops.set_label(message_id, label, true).await?;
+            }
+        }
+    }
+    Ok(done)
+}
+
+/// Undo for an account that has no mail server: the store is all there is to put back.
+fn local_revert(
+    store: &Mutex<Store>,
+    entry: &UndoEntry,
+    now: i64,
+) -> lazymail_rules::Result<Reverted> {
+    let e: GraphMoveUndo = serde_json::from_slice(&entry.payload)?;
+    let s = store.lock().unwrap();
+    let outcome = match s.message(e.message_id)? {
+        None => Reverted::Skipped("the message is gone"),
+        Some(m) if m.folder_id != e.to_folder => Reverted::Skipped("the message was moved since"),
+        Some(_) => {
+            s.move_message(e.message_id, e.from_folder, None)?;
+            Reverted::Restored
+        }
+    };
+    s.take_undo(entry.id, now)?;
+    Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests;
