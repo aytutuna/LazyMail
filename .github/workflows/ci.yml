@@ -220,7 +220,7 @@ jobs:
         # Kept apart from the app's Generated folder, so the demo calls are never compiled into it.
         run: uniffi-bindgen-cs --library $env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/lazymail_core.dll --out-dir "$env:RUNNER_TEMP/fixture-binding"
       - name: Test the settings pages against the fixture core
-        run: dotnet test windows/LazyMail.FixtureTests -c Release -p:Platform=x64 -p:FixtureBinding="$env:RUNNER_TEMP/fixture-binding" -p:FixtureCoreDir="$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release"
+        run: dotnet test windows/LazyMail.FixtureTests -c Release -p:Platform=x64 -p:FixtureBinding="$env:RUNNER_TEMP/fixture-binding" -p:FixtureCoreDir="$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release" -p:GgmlDir="$env:GGML_DIR"
 
   ai-windows:
     # The built-in engine with Vulkan, tested on its own. The runner has no GPU, so the tests run on the CPU.
