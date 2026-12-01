@@ -370,9 +370,11 @@ fn organize_shows_what_a_look_would_cost_before_it_runs() {
     assert!(estimate.items_sent > 0);
     let most = estimate.max_cost_usd.unwrap();
 
+    // The fixture calls the bulk senders mixed, so single emails follow the sender requests.
     let report = core.organize_look(id.clone()).unwrap();
+    assert!(report.mixed > 0 && report.emails > 0, "{report:?}");
     assert!(report.cost_usd.unwrap() <= most);
-    assert_eq!(report.asked, estimate.items_sent);
+    assert!(report.asked + report.emails <= estimate.items_sent);
 
     // Once every sender has an answer there is nothing left to send.
     let again = core.organize_estimate(id).unwrap();

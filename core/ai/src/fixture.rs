@@ -58,7 +58,8 @@ fn items(text: &str) -> Vec<(u64, &str)> {
         .collect()
 }
 
-fn answer_for(request: &Request) -> (String, usize) {
+/// The cloud one calls the newsletter and promotion senders mixed, so a look has single emails to sort too.
+fn answer_for(request: &Request, class: EngineClass) -> (String, usize) {
     let text = &request.messages[0].text;
     let items = items(text);
     let wants = |key: &str| {
@@ -70,7 +71,12 @@ fn answer_for(request: &Request) -> (String, usize) {
     let value: Value = if wants("senders") {
         let rows: Vec<Value> = items
             .iter()
-            .map(|(n, t)| json!({"n": n, "category": category(t), "mixed": false}))
+            .map(|(n, t)| {
+                let category = category(t);
+                let mixed =
+                    class == EngineClass::Cloud && matches!(category, "Newsletters" | "Promotions");
+                json!({"n": n, "category": category, "mixed": mixed})
+            })
             .collect();
         json!({ "senders": rows })
     } else if wants("emails") {
@@ -105,7 +111,7 @@ impl Engine for Fixture {
     }
 
     async fn complete(&self, request: &Request, _: Option<TextSink<'_>>) -> Result<Answer> {
-        let (text, count) = answer_for(request);
+        let (text, count) = answer_for(request, self.class);
         let sent: usize =
             request.system.len() + request.messages.iter().map(|m| m.text.len()).sum::<usize>();
         Ok(Answer {

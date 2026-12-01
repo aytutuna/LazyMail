@@ -2,13 +2,17 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lazymail_ai::{execute, prepare, Task, Usage};
-use lazymail_store::{Scope, SenderDecision, SenderGroup};
+use lazymail_store::{Brief, Scope, SenderDecision, SenderGroup};
 
 use crate::error::{Error, Result};
 use crate::prompt::{
     answers, email_task, sender_task, EMAILS_PER_REQUEST, MIXED_EMAIL_CAP, SENDERS_PER_REQUEST,
 };
 use crate::{Ai, Organizer, Phase, Progress};
+
+const MIXED_NOTE: &str =
+    "Every item is one email, with its sender in the title. These senders send mail \
+    that belongs in different folders, so judge each email on its own.";
 
 /// What a look at the mail found.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -75,14 +79,22 @@ impl Organizer<'_> {
         })
     }
 
-    /// The requests the first pass of a look would make, for the cost to be shown before it
-    /// starts. The single emails of senders the model calls mixed come after its answers and are
-    /// not counted.
+    /// The requests a look could make, for the cost to be shown before it starts: the sender
+    /// requests, then the single emails of senders already marked mixed and, as the worst case,
+    /// of every sender still to be asked about, since any of them may come back mixed.
     pub fn look_tasks(&self, scope: &Scope) -> Result<Vec<Task>> {
         let Pending {
             todo, corrections, ..
         } = self.pending_senders(scope)?;
         let mut tasks = Vec::new();
+        let mut addrs: Vec<String> = self
+            .st()
+            .organize_decisions()?
+            .into_iter()
+            .filter(|d| d.mixed)
+            .map(|d| d.addr)
+            .collect();
+        addrs.extend(todo.iter().map(|g| g.addr.clone()));
         for chunk in todo.chunks(SENDERS_PER_REQUEST) {
             let with_samples = {
                 let s = self.st();
@@ -96,6 +108,15 @@ impl Organizer<'_> {
                 &self.account,
                 &with_samples,
                 &corrections,
+            ));
+        }
+        for chunk in self.mixed_emails(scope, &addrs)?.chunks(EMAILS_PER_REQUEST) {
+            tasks.push(email_task(
+                &self.config,
+                &self.account,
+                chunk,
+                MIXED_NOTE,
+                true,
             ));
         }
         Ok(tasks)
@@ -185,6 +206,21 @@ impl Organizer<'_> {
         Ok(report)
     }
 
+    /// The emails of these senders that still need their own answer, newest first per sender.
+    fn mixed_emails(&self, scope: &Scope, addrs: &[String]) -> Result<Vec<Brief>> {
+        let s = self.st();
+        let done: HashSet<i64> = s.organize_emails()?.into_iter().map(|(id, _)| id).collect();
+        let mut emails = Vec::new();
+        for addr in addrs {
+            emails.extend(
+                s.sender_messages(scope, addr, MIXED_EMAIL_CAP)?
+                    .into_iter()
+                    .filter(|m| !m.flags.flagged && !done.contains(&m.id)),
+            );
+        }
+        Ok(emails)
+    }
+
     /// Single emails of the senders marked mixed, newest first, those not yet answered.
     async fn look_mixed(
         &self,
@@ -195,23 +231,14 @@ impl Organizer<'_> {
         report: &mut LookReport,
         progress: &mut dyn FnMut(Progress),
     ) -> Result<()> {
-        let mut jobs = Vec::new();
-        {
-            let s = self.st();
-            let done: std::collections::HashSet<i64> =
-                s.organize_emails()?.into_iter().map(|(id, _)| id).collect();
-            for d in s.organize_decisions()?.into_iter().filter(|d| d.mixed) {
-                let emails: Vec<_> = s
-                    .sender_messages(scope, &d.addr, MIXED_EMAIL_CAP)?
-                    .into_iter()
-                    .filter(|m| !m.flags.flagged && !done.contains(&m.id))
-                    .collect();
-                if !emails.is_empty() {
-                    jobs.push((d, emails));
-                }
-            }
-        }
-        let emails: Vec<_> = jobs.into_iter().flat_map(|(_, e)| e).collect();
+        let addrs: Vec<String> = self
+            .st()
+            .organize_decisions()?
+            .into_iter()
+            .filter(|d| d.mixed)
+            .map(|d| d.addr)
+            .collect();
+        let emails = self.mixed_emails(scope, &addrs)?;
         let total = emails.len();
         let mut sorted = 0;
         for chunk in emails.chunks(EMAILS_PER_REQUEST) {
@@ -219,14 +246,7 @@ impl Organizer<'_> {
                 report.stopped = true;
                 return Ok(());
             }
-            let task = email_task(
-                &self.config,
-                &self.account,
-                chunk,
-                "Every item is one email, with its sender in the title. These senders send mail \
-                 that belongs in different folders, so judge each email on its own.",
-                true,
-            );
+            let task = email_task(&self.config, &self.account, chunk, MIXED_NOTE, true);
             let json = self.ask(ai, &task, chunk.len(), count).await?;
             let given: Vec<_> = answers(&json, "emails", chunk.len())
                 .into_iter()
