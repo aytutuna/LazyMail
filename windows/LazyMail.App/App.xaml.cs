@@ -13,12 +13,14 @@ public partial class App : Application
 
     public App()
     {
-        // For screenshots and checks; otherwise the theme follows Windows. Windows only takes it before the XAML loads.
+#if FIXTURE
+        // For screenshots; otherwise the theme follows Windows. Windows only takes it before the XAML loads.
         switch (Environment.GetEnvironmentVariable("ALAZY_THEME"))
         {
             case "light": RequestedTheme = ApplicationTheme.Light; break;
             case "dark": RequestedTheme = ApplicationTheme.Dark; break;
         }
+#endif
         InitializeComponent();
         Running = this;
     }

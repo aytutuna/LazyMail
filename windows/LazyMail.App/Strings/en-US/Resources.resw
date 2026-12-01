@@ -21,8 +21,6 @@
   <data name="GreetingAfternoon" xml:space="preserve"><value>Good afternoon</value></data>
   <data name="GreetingEvening" xml:space="preserve"><value>Good evening</value></data>
   <data name="InboxTitle.Text" xml:space="preserve"><value>Inbox</value></data>
-  <data name="SamplePrimary.Content" xml:space="preserve"><value>Primary button</value></data>
-  <data name="SampleLink.Content" xml:space="preserve"><value>A link</value></data>
   <data name="NoMessage.Text" xml:space="preserve"><value>No message selected</value></data>
   <data name="OrganizeTitle.Text" xml:space="preserve"><value>Organize</value></data>
   <data name="LostKeyTitle" xml:space="preserve"><value>Alazy cannot open your mail</value></data>

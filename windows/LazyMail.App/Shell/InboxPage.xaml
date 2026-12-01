@@ -9,12 +9,8 @@
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
         <Border Style="{StaticResource AlazyCard}" Padding="18,14,18,8">
-            <StackPanel Spacing="12" VerticalAlignment="Top">
+            <StackPanel x:Name="TitleColumn" Spacing="12" VerticalAlignment="Top">
                 <TextBlock x:Uid="InboxTitle" Style="{StaticResource AlazyTitle}" />
-                <StackPanel x:Name="AccentSample" Visibility="Collapsed" Spacing="8" HorizontalAlignment="Left">
-                    <Button x:Uid="SamplePrimary" Style="{StaticResource AlazyPrimaryButton}" />
-                    <HyperlinkButton x:Uid="SampleLink" />
-                </StackPanel>
             </StackPanel>
         </Border>
         <Border Grid.Column="1" Style="{StaticResource AlazyCard}">

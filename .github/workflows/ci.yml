@@ -174,9 +174,12 @@ jobs:
       - name: Start the app
         shell: powershell
         run: ./windows/smoke.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-x64/LazyMail.exe')
+      - name: Publish the app with the screenshot switches
+        # The release app has no theme switch or sample controls; this build is only for the pictures.
+        run: dotnet publish windows/LazyMail.App -c Release -r win-x64 -p:Platform=x64 -p:Fixture=true -p:CoreDir=${{ env.CARGO_TARGET_DIR }}\x86_64-pc-windows-msvc\release\ -p:GgmlDir=$env:GGML_DIR -o "$env:RUNNER_TEMP/publish-shots"
       - name: Take pictures of the main window
         shell: powershell
-        run: ./windows/screenshots.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-x64/LazyMail.exe') -Out (Join-Path $env:RUNNER_TEMP 'screenshots')
+        run: ./windows/screenshots.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-shots/LazyMail.exe') -Out (Join-Path $env:RUNNER_TEMP 'screenshots')
       - name: Keep the pictures of the main window
         if: always()
         uses: actions/upload-artifact@v6
