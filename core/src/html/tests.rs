@@ -1808,3 +1808,68 @@ fn a_srcset_over_two_kilobytes_still_shows_its_remote_candidate() {
         assert_eq!(c.remote_images, 1, "{}", c.html);
     }
 }
+
+#[test]
+fn stacking_spacing_marks_are_capped() {
+    let count = |html: &str| fragment(html).html.matches('\u{1bee}').count();
+    assert_eq!(count(&format!("<p>a{}</p>", "\u{1bee}".repeat(200))), 4);
+    assert_eq!(
+        count(&format!("<p>\u{1bc2}{}</p>", "\u{1bee}".repeat(4))),
+        4
+    );
+    let batak = "<p>\u{1bc2}\u{1bee}\u{1bd8}\u{1bee}\u{1bc9}\u{1bea}</p>";
+    assert_eq!(fragment(batak).html, batak);
+    let burmese = "<p>\u{101c}\u{103b}\u{103e}\u{1031}\u{102c}\u{1037}</p>";
+    assert_eq!(fragment(burmese).html, burmese);
+}
+
+#[test]
+fn quranic_marks_are_script_marks() {
+    for word in [
+        "\u{64a}\u{64e}\u{670}\u{653}\u{623}\u{64e}\u{64a}\u{64f}\u{651}\u{647}\u{64e}\u{627}",
+        "\u{671}\u{644}\u{644}\u{64e}\u{651}\u{670}\u{647}\u{650}",
+        "\u{671}\u{644}\u{652}\u{645}\u{64e}\u{644}\u{64e}\u{670}\u{653}\u{626}\u{650}\u{643}\u{64e}\u{629}\u{650}",
+        "\u{647}\u{64e}\u{670}\u{653}\u{624}\u{644}\u{64e}\u{627}\u{653}\u{621}\u{650}",
+    ] {
+        let html = format!("<p>{word}</p>");
+        assert_eq!(fragment(&html).html, html);
+    }
+    let shadda = format!("<p>\u{628}{}</p>", "\u{651}".repeat(4));
+    assert_eq!(fragment(&shadda).html.matches('\u{651}').count(), 2);
+}
+
+#[test]
+fn a_text_cut_by_the_output_limit_is_reported() {
+    let rebuilt = format!(
+        "<p><font color=\"{}\">a{}<p>{}END-MARKER",
+        "&".repeat(2_040),
+        "<p>a".repeat(100),
+        "&".repeat(150_000)
+    );
+    let long = format!("{}END-MARKER", "&".repeat(1_040_000));
+    for html in [rebuilt, long] {
+        for c in [email(&html), fragment(&html)] {
+            assert!(c.shortened || c.html.contains("END-MARKER"));
+        }
+    }
+}
+
+#[test]
+fn a_dropped_srcset_still_counts_its_remote_candidates() {
+    let html = format!(
+        "<img srcset=\"data:image/png;base64,{}\u{a0} 1x, http://x.example/a.png 2x\">",
+        "A".repeat(9_000)
+    );
+    for c in both(&html) {
+        assert_eq!(c.remote_images, 1, "{}", c.html);
+        assert!(!c.html.contains("srcset") && c.shortened);
+    }
+}
+
+#[test]
+fn a_style_value_written_by_the_css_pass_is_not_cut_again() {
+    let family = "&quot;".repeat(1_100);
+    let html = format!("<p style=\"font-family:'{family}'\">a</p>");
+    let c = fragment(&html);
+    assert!(!c.shortened, "{}", c.html);
+}
