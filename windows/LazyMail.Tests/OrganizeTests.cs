@@ -1,0 +1,132 @@
+using uniffi.lazymail_core;
+
+namespace LazyMail.Tests;
+
+public class OrganizeTests
+{
+    static OrganizeFolderPlan Folder(string name, uint messages, uint inPlace, bool moves = true) =>
+        new(name, null, 1, messages, inPlace, moves);
+
+    static OrganizePlan Plan(params OrganizeFolderPlan[] folders) => new(folders, 0, 0, 0, 7);
+
+    static AutomationReport Stopped(AutomationStop stop) => new(stop, null, null);
+
+    [Fact]
+    public void Hosted_is_explained_once_and_own_cloud_every_time()
+    {
+        Assert.Equal(NoticeStep.Go, EngineNotice.Needed(AiEngineClass.Local, false));
+        Assert.Equal(NoticeStep.Ask, EngineNotice.Needed(AiEngineClass.Hosted, false));
+        Assert.Equal(NoticeStep.Go, EngineNotice.Needed(AiEngineClass.Hosted, true));
+        Assert.Equal(NoticeStep.Ask, EngineNotice.Needed(AiEngineClass.Cloud, true));
+    }
+
+    [Fact]
+    public void Cost_is_rounded_up_and_unknown_stays_unknown()
+    {
+        Assert.Null(EngineNotice.Cost(null));
+        Assert.Equal("$0.01", EngineNotice.Cost(0.0012));
+        Assert.Equal("$1.25", EngineNotice.Cost(1.241));
+    }
+
+    [Fact]
+    public void Only_the_refusal_for_an_account_not_allowed_asks_for_consent()
+    {
+        Assert.True(EngineNotice.AccountNotAllowed(new CoreException.Ai("nothing_allowed", "x")));
+        Assert.False(EngineNotice.AccountNotAllowed(new CoreException.Ai("signed_out", "x")));
+        Assert.False(EngineNotice.AccountNotAllowed(new CoreException.Busy("x")));
+    }
+
+    [Fact]
+    public void Moves_wait_for_labels_and_a_change_to_the_plan_takes_them_back()
+    {
+        var flow = new OrganizeFlow();
+        var plan = Plan(Folder("Bills", 10, 4), Folder("Unsure", 5, 0, moves: false));
+        Assert.Equal(6u, OrganizeFlow.ToMove(plan));
+        Assert.True(flow.CanLabel(plan));
+        Assert.False(flow.CanMove(plan));
+        flow.LabelsDone();
+        Assert.True(flow.CanMove(plan));
+        flow.PlanChanged();
+        Assert.False(flow.CanMove(plan));
+        Assert.False(flow.CanMove(Plan(Folder("Bills", 4, 4))));
+    }
+
+    [Fact]
+    public void Undo_runs_join_the_moves_and_labels_of_one_run()
+    {
+        var runs = OrganizeFlow.UndoRuns([
+            new OrganizeUndoBatch(1, OrganizeStage.Labels, 8, 100),
+            new OrganizeUndoBatch(1, OrganizeStage.Moves, 5, 120),
+            new OrganizeUndoBatch(2, OrganizeStage.Moves, 3, 200),
+        ]);
+        Assert.Equal([new UndoRun(2, 3, 0, 200), new UndoRun(1, 5, 8, 120)], runs);
+    }
+
+    [Fact]
+    public async Task A_pass_runs_for_mail_that_arrived_and_is_reported()
+    {
+        var asked = new List<string>();
+        var scheduler = new AutomationScheduler(
+            id => { asked.Add(id); return Task.FromResult(new AutomationReport(null, null, new AutomationModel.Ran(2))); },
+            () => Task.FromResult<IReadOnlyList<string>>(["a", "b"]),
+            (_, _) => { });
+        var reported = new List<string>();
+        scheduler.Passed += (id, _) => reported.Add(id);
+        await scheduler.MailArrived("a");
+        await scheduler.Tick();
+        Assert.Equal(["a", "a", "b"], asked);
+        Assert.Equal(["a", "a", "b"], reported);
+    }
+
+    [Fact]
+    public async Task Mail_during_a_pass_means_one_more_pass()
+    {
+        var gate = new TaskCompletionSource();
+        var calls = 0;
+        var scheduler = new AutomationScheduler(
+            async _ =>
+            {
+                if (++calls == 1) await gate.Task;
+                return new AutomationReport(null, null, null);
+            },
+            () => Task.FromResult<IReadOnlyList<string>>([]),
+            (_, _) => { });
+        var first = scheduler.MailArrived("a");
+        await scheduler.MailArrived("a");
+        await scheduler.MailArrived("a");
+        gate.SetResult();
+        await first;
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public async Task A_debounced_pass_is_retried_once_after_the_wait()
+    {
+        var waits = new List<(TimeSpan, Action)>();
+        var calls = 0;
+        var scheduler = new AutomationScheduler(
+            _ => Task.FromResult(++calls == 1 ? Stopped(new AutomationStop.Debounced(20)) : new AutomationReport(null, null, null)),
+            () => Task.FromResult<IReadOnlyList<string>>([]),
+            (d, a) => waits.Add((d, a)));
+        await scheduler.MailArrived("a");
+        await scheduler.MailArrived("a");
+        Assert.Single(waits);
+        Assert.Equal(TimeSpan.FromSeconds(21), waits[0].Item1);
+        Assert.Equal(2, calls);
+    }
+
+    [Fact]
+    public async Task Another_computer_being_main_is_not_retried_and_a_core_error_is_swallowed()
+    {
+        var waits = 0;
+        var scheduler = new AutomationScheduler(
+            id => id == "a"
+                ? Task.FromResult(Stopped(new AutomationStop.NotMainComputer()))
+                : throw new CoreException.SignIn("again"),
+            () => Task.FromResult<IReadOnlyList<string>>([]),
+            (_, _) => waits++);
+        await scheduler.MailArrived("a");
+        await scheduler.MailArrived("b");
+        Assert.Equal(0, waits);
+    }
+}
