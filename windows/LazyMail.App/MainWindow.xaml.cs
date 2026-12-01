@@ -64,6 +64,12 @@ public sealed partial class MainWindow : Window
 
     void OnNavigate(object sender, SelectionChangedEventArgs e)
     {
+        // Ctrl+click clears a ListView selection; the rail always has a page open.
+        if (Rail.SelectedItem is null && e.RemovedItems.Count > 0)
+        {
+            Rail.SelectedItem = e.RemovedItems[0];
+            return;
+        }
         var page = (Rail.SelectedItem as ListViewItem)?.Tag switch
         {
             "Today" => typeof(TodayPage),
@@ -71,7 +77,7 @@ public sealed partial class MainWindow : Window
             "Organize" => typeof(OrganizePage),
             _ => null,
         };
-        if (page is not null) Pages.Navigate(page);
+        if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page);
     }
 
     void OnOpenSettings(object sender, RoutedEventArgs e) => OpenSettings();
