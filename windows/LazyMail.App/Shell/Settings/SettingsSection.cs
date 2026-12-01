@@ -256,6 +256,7 @@ abstract class SettingsSection : UserControl
         var dialog = new ContentDialog
         {
             XamlRoot = Root,
+            RequestedTheme = Appearance.ThemeOf(Root),
             Title = title,
             Content = new ScrollViewer { Content = content, MaxHeight = 420 },
             CloseButtonText = Strings.Get(closeKey),

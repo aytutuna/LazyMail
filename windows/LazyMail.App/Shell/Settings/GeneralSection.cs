@@ -37,13 +37,7 @@ sealed class GeneralSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
             local.Set(LocalKeys.StartAtLogin, on);
             return Task.CompletedTask;
         }));
-        into.Children.Add(Heading("GeneralCrashReports"));
-        into.Children.Add(Note(Strings.Get("GeneralCrashNote")));
-        into.Children.Add(Toggle("GeneralCrashReports", local.Get(LocalKeys.CrashReports, false), on =>
-        {
-            local.Set(LocalKeys.CrashReports, on);
-            return Task.CompletedTask;
-        }));
+        // The crash reports switch comes back once there is a reporter for it to turn on.
         return Task.CompletedTask;
     }
 }

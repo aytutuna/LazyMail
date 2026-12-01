@@ -78,7 +78,7 @@ public sealed partial class MainWindow : Window
 
     void OpenOrganize()
     {
-        Nav.SelectedItem = Nav.MenuItems[2];
+        Nav.SelectedItem = Nav.MenuItems.OfType<NavigationViewItem>().First(i => i.Tag as string == "Organize");
         BringForward();
     }
 

@@ -27,6 +27,9 @@ static class Appearance
         foreach (var window in windows) Apply(window);
     }
 
+    // A dialog sits above the window, not inside it, so it has to be told which theme the window uses.
+    public static ElementTheme ThemeOf(XamlRoot root) => (root.Content as FrameworkElement)?.RequestedTheme ?? ElementTheme.Default;
+
     static void Apply(Window window)
     {
         if (window.Content is FrameworkElement root)
