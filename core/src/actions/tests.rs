@@ -156,7 +156,7 @@ async fn undoing_a_gmail_trash_moves_the_message_back_and_gives_it_its_labels_ag
         conn: &mut conn,
         store: &store,
     };
-    let done = revert_action(&store, &mut ops, &entry, id, &action.labels, 102)
+    let done = revert_action(&store, &mut ops, &entry, &action, 102)
         .await
         .unwrap();
     assert_eq!(done, Reverted::Restored);
@@ -204,7 +204,7 @@ async fn undoing_a_gmail_archive_puts_the_inbox_label_back() {
         conn: &mut conn,
         store: &store,
     };
-    let done = revert_action(&store, &mut ops, &entry, id, &action.labels, 102)
+    let done = revert_action(&store, &mut ops, &entry, &action, 102)
         .await
         .unwrap();
     assert_eq!(done, Reverted::Restored);
@@ -958,4 +958,149 @@ fn a_graph_folder_with_folders_inside_asks_before_it_is_deleted() {
     let s = r.acc.store.lock().unwrap();
     assert!(s.folder(clients.id).unwrap().is_none());
     assert!(s.folder(acme.id).unwrap().is_none());
+}
+
+#[test]
+fn a_graph_archive_uses_an_archive_folder_that_has_no_role_yet() {
+    let r = graph_rig();
+    let (id, _, _) = r.mailbox();
+    let made = r
+        .acc
+        .store
+        .lock()
+        .unwrap()
+        .upsert_remote_folder("arch-id", "Archive", None)
+        .unwrap();
+    r.answer(
+        "POST",
+        "/me/messages/m1/move",
+        serde_json::json!({ "id": "m1" }),
+    );
+
+    r.core.archive_message("o1".into(), id).unwrap();
+    assert_eq!(r.folder_of(id), made.id);
+    assert!(r.requests().iter().all(|(_, p)| p != "/me/mailFolders"));
+    let role = r
+        .acc
+        .store
+        .lock()
+        .unwrap()
+        .folder(made.id)
+        .unwrap()
+        .unwrap()
+        .role;
+    assert_eq!(role.as_deref(), Some("archive"));
+}
+
+#[test]
+fn a_graph_archive_survives_the_server_already_having_the_folder() {
+    use wiremock::matchers::{method, path};
+    let r = graph_rig();
+    let (id, _, _) = r.mailbox();
+    r.rt.block_on(
+        wiremock::Mock::given(method("POST"))
+            .and(path("/me/mailFolders"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(409)
+                    .set_body_json(serde_json::json!({ "error": { "code": "ErrorFolderExists" } })),
+            )
+            .mount(&r.server),
+    );
+    r.answer(
+        "GET",
+        "/me/mailFolders/delta",
+        serde_json::json!({
+            "value": [
+                { "id": "inbox-id", "displayName": "Inbox" },
+                { "id": "trash-id", "displayName": "Deleted Items" },
+                { "id": "arch-id", "displayName": "Archive" },
+            ],
+            "@odata.deltaLink": format!("{}/me/mailFolders/delta?token=1", r.server.uri()),
+        }),
+    );
+    r.answer(
+        "POST",
+        "/me/messages/m1/move",
+        serde_json::json!({ "id": "m1" }),
+    );
+
+    r.core.archive_message("o1".into(), id).unwrap();
+    let s = r.acc.store.lock().unwrap();
+    let archive = s
+        .folders()
+        .unwrap()
+        .into_iter()
+        .find(|f| f.role.as_deref() == Some("archive"))
+        .expect("an Archive folder");
+    assert_eq!(archive.remote_id.as_deref(), Some("arch-id"));
+    assert_eq!(s.message(id).unwrap().unwrap().folder_id, archive.id);
+}
+
+#[test]
+fn a_gmail_trash_undo_that_fails_on_a_label_can_be_tried_again() {
+    let mut r = rig();
+    let (id, all, _) = message(&r.acc.store, &["\\Inbox", "Receipts"]);
+
+    let replay = r.play(&format!(
+        "{}{}C: <tag> UID MOVE 38 \"[Gmail]/Trash\"\n\
+         S: * OK [COPYUID 9 38 41] Moved\n\
+         S: <tag> OK Success\n{LOGOUT}",
+        login(),
+        select("[Gmail]/All Mail", 5),
+    ));
+    r.core.trash_message("g1".into(), id).unwrap();
+    replay.finish().unwrap();
+
+    // The move back works, the first label does not.
+    let replay = r.play(&format!(
+        "{}{}C: <tag> UID MOVE 41 \"[Gmail]/All Mail\"\n\
+         S: * OK [COPYUID 5 41 50] Moved\n\
+         S: <tag> OK Success\n\
+         {}\
+         C: <tag> UID STORE 50 +X-GM-LABELS (\"Receipts\")\n\
+         S: <tag> NO try later\n",
+        login(),
+        select("[Gmail]/Trash", 9),
+        select("[Gmail]/All Mail", 5),
+    ));
+    assert!(r.core.undo_last("g1".into()).is_err());
+    drop(replay);
+    let m = r.acc.store.lock().unwrap().message(id).unwrap().unwrap();
+    assert_eq!((m.folder_id, m.uid), (all, Some(50)));
+    // Something is left to retry.
+    assert_eq!(r.entries().len(), 1);
+
+    let replay = r.play(&format!(
+        "{}{}C: <tag> UID STORE 50 +X-GM-LABELS (\"Receipts\")\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID STORE 50 +X-GM-LABELS.SILENT (\\Inbox)\n\
+         S: <tag> OK Success\n{LOGOUT}",
+        login(),
+        select("[Gmail]/All Mail", 5),
+    ));
+    assert_eq!(
+        r.core.undo_last("g1".into()).unwrap(),
+        Some(UndoResult::Restored)
+    );
+    replay.finish().unwrap();
+    let labels = r.labels(id);
+    assert!(labels.contains(&"\\Inbox".to_string()) && labels.contains(&"Receipts".to_string()));
+    assert!(r.entries().is_empty());
+}
+
+#[test]
+fn only_an_existing_folder_counts_as_already_there() {
+    assert!(is_already_exists("[ALREADYEXISTS] Mailbox exists"));
+    assert!(is_already_exists("Folder already exists"));
+    assert!(!is_already_exists("[NONEXISTENT] Unknown parent"));
+}
+
+#[test]
+fn a_gmail_label_may_start_with_the_name_of_another_without_being_inside_it() {
+    let r = rig();
+    message(&r.acc.store, &["a"]);
+    let view = MailView::Label { name: "a".into() };
+    // Not a '/' after "a", so not nesting on Gmail; the server is asked and the script is absent.
+    let e = r.core.rename_folder("g1".into(), view, "a.b".into());
+    assert!(!format!("{e:?}").contains("inside itself"), "{e:?}");
 }

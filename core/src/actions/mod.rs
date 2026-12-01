@@ -26,6 +26,9 @@ pub use types::*;
 
 const KIND: &str = "action";
 
+/// An undo entry that only has labels left to put back.
+const UNDO_LABELS: &str = "labels";
+
 #[derive(Serialize, Deserialize)]
 struct Entry {
     what: ActionKind,
@@ -78,6 +81,30 @@ fn role_folder(acc: &AccountRt, role: &str) -> Result<Option<Folder>> {
         .find(|f| f.role.as_deref() == Some(role)))
 }
 
+/// Marks a top-level folder called Archive as the archive, when the store has one without the role.
+fn adopt_archive(store: &Store) -> Result<Option<i64>> {
+    let found = store
+        .folders()?
+        .into_iter()
+        .find(|f| f.name == "Archive" && f.role.is_none() && f.remote_id.is_some());
+    match found {
+        Some(f) => {
+            let remote = f.remote_id.expect("checked above");
+            Ok(Some(
+                store
+                    .upsert_remote_folder(&remote, &f.name, Some("archive"))?
+                    .id,
+            ))
+        }
+        None => Ok(None),
+    }
+}
+
+/// The server's refusal to make a folder that is already there ([NONEXISTENT] is the opposite).
+fn is_already_exists(text: &str) -> bool {
+    let t = text.to_lowercase();
+    t.contains("alreadyexists") || (t.contains("exist") && !t.contains("nonexist"))
+}
 async fn on_imap<T>(
     acc: &AccountRt,
     work: impl AsyncFnOnce(&mut Connection) -> lazymail_imap::Result<T>,
@@ -268,16 +295,12 @@ impl Shared {
                 let made = on_imap(acc, async |c| {
                     match c.make_folder(&acc.store, NAME).await {
                         // Made on another device since the last sync.
-                        Err(lazymail_imap::Error::Refused(t))
-                            if t.to_lowercase().contains("exist") =>
-                        {
-                            Ok(Some(
-                                acc.store
-                                    .lock()
-                                    .unwrap()
-                                    .upsert_folder(NAME, Some("archive"))?,
-                            ))
-                        }
+                        Err(lazymail_imap::Error::Refused(t)) if is_already_exists(&t) => Ok(Some(
+                            acc.store
+                                .lock()
+                                .unwrap()
+                                .upsert_folder(NAME, Some("archive"))?,
+                        )),
                         other => other,
                     }
                 })
@@ -287,16 +310,35 @@ impl Shared {
             }
             MailAccess::Graph => {
                 let store = self.open_store(acc)?;
-                let id = self
-                    .graph_call(acc, acc.graph.create_folder(&store, NAME))
+                // A folder called Archive made by hand or on another device has no role yet.
+                if let Some(id) = adopt_archive(&store)? {
+                    return Ok(id);
+                }
+                let made = self
+                    .graph_call(acc, async {
+                        match acc.graph.create_folder(&store, NAME).await {
+                            // Made elsewhere since the last folder sync.
+                            Err(lazymail_graph::Error::Api { status: 409, .. }) => {
+                                acc.graph.sync_folders(&store).await?;
+                                Ok(None)
+                            }
+                            r => r.map(Some),
+                        }
+                    })
                     .await?;
-                let remote = store
-                    .folder(id)?
-                    .and_then(|f| f.remote_id)
-                    .ok_or_else(|| not_found("folder"))?;
-                Ok(store
-                    .upsert_remote_folder(&remote, NAME, Some("archive"))?
-                    .id)
+                match made {
+                    Some(id) => {
+                        let remote = store
+                            .folder(id)?
+                            .and_then(|f| f.remote_id)
+                            .ok_or_else(|| not_found("folder"))?;
+                        Ok(store
+                            .upsert_remote_folder(&remote, NAME, Some("archive"))?
+                            .id)
+                    }
+                    None => adopt_archive(&store)?
+                        .ok_or_else(|| invalid("this account has no Archive folder")),
+                }
             }
             MailAccess::None => Err(no_server()),
         }
@@ -417,7 +459,14 @@ impl Shared {
         let acc = self.account(account_id)?;
         let target = self.target(&acc, view)?;
         let old = target.name();
-        if name.starts_with(old) && name[old.len()..].starts_with(['/', '.']) {
+        // The store keeps no delimiter or parent ids, so a folder's path is read from its name:
+        // Gmail and Graph nest with '/', other servers may use '.' as well.
+        let nest: &[char] = if is_gmail(&acc) || acc.mode() == MailAccess::Graph {
+            &['/']
+        } else {
+            &['/', '.']
+        };
+        if name.starts_with(old) && name[old.len()..].starts_with(nest) {
             return Err(invalid("a folder cannot be moved inside itself"));
         }
         match (acc.mode(), &target) {
@@ -451,7 +500,7 @@ impl Shared {
         let target = self.target(&acc, view)?;
         let _job = self.begin_job(&acc.id)?;
         // The question is asked about what the server holds, which the store may not have
-        // downloaded yet, so the count and the delete share one connection.
+        // downloaded yet, so the count and the delete share one connection. Holds
         // (messages, folders inside) when the question has to be asked.
         let asked = match (acc.mode(), &target) {
             (MailAccess::Imap, t) => {
@@ -614,12 +663,7 @@ impl Shared {
             MailAccess::None => local_revert(&acc.store, &inner, now),
             _ => {
                 on_server!(self, acc, ImapOps, GraphOps, |ops| revert_action(
-                    &acc.store,
-                    &mut ops,
-                    &inner,
-                    action.message_id,
-                    &action.labels,
-                    now
+                    &acc.store, &mut ops, &inner, &action, now
                 )
                 .await)
             }
@@ -634,24 +678,47 @@ impl Shared {
     }
 }
 
-/// Puts the change back, and then the labels that Trash took off.
+/// Puts the change back, and then the labels that Trash took off. When a label cannot be put
+/// back the message is already home, so what is left is kept as a fresh entry to try again.
 async fn revert_action<O: MailOps>(
     store: &Mutex<Store>,
     ops: &mut O,
     entry: &UndoEntry,
-    message_id: i64,
-    labels: &[String],
+    action: &Entry,
     now: i64,
 ) -> lazymail_rules::Result<Reverted> {
-    let done = revert(store, ops, entry, now).await?;
-    if matches!(done, Reverted::Restored) {
-        for label in labels {
-            if label == INBOX_LABEL {
-                ops.return_to_inbox(message_id, None).await?;
-            } else {
-                ops.set_label(message_id, label, true).await?;
+    let labels_only = entry.kind == UNDO_LABELS;
+    let done = if labels_only {
+        Reverted::Restored
+    } else {
+        revert(store, ops, entry, now).await?
+    };
+    if !matches!(done, Reverted::Restored) {
+        return Ok(done);
+    }
+    for label in &action.labels {
+        let put = if label == INBOX_LABEL {
+            ops.return_to_inbox(action.message_id, None).await
+        } else {
+            ops.set_label(action.message_id, label, true).await
+        };
+        if let Err(e) = put {
+            if !labels_only {
+                let again = Entry {
+                    what: action.what,
+                    message_id: action.message_id,
+                    kind: UNDO_LABELS.to_string(),
+                    payload: serde_json::Value::Null,
+                    labels: action.labels.clone(),
+                };
+                let bytes = serde_json::to_vec(&again).expect("plain data serializes");
+                store.lock().unwrap().push_undo(KIND, &bytes, now)?;
             }
+            return Err(e);
         }
+    }
+    if labels_only {
+        store.lock().unwrap().take_undo(entry.id, now)?;
     }
     Ok(done)
 }
