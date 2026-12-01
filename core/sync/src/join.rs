@@ -143,6 +143,11 @@ impl<F: Folder> Replica<F> {
     /// `join_offers` lists a device, then `finish_join` with the code that
     /// device shows, once it has approved.
     pub async fn request_join(&mut self) -> Result<()> {
+        // A key that was replaced under this device is no key to keep: the device
+        // has to be let in again.
+        if self.rejoin {
+            self.forget_key();
+        }
         if self.key.is_some() {
             return Err(Error::AlreadyJoined);
         }

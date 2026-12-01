@@ -940,3 +940,77 @@ fn the_folder_set_and_the_protected_list_follow_the_account_to_another_computer(
     assert_eq!(back.protected_add, ["bank.example"]);
     assert!(back.folders.contains(&"Taxes".to_string()));
 }
+
+/// A removes C; C notices on its next pull.
+fn removed_device(s: &Servers, time: &Time) -> (Core, Core, TempDir, TempDir) {
+    let dir_a = TempDir::new().unwrap();
+    let a = open(dir_a.path(), "laptop", time);
+    a.add_account(s.setup()).unwrap();
+    a.set_setting("theme".into(), "dark".into()).unwrap();
+    let dir_c = TempDir::new().unwrap();
+    let (c, _) = second_device(s, &dir_c, time, "tablet");
+    c.request_join().unwrap();
+    let request = a.join_requests().unwrap().pop().unwrap();
+    a.offer_join(request.nonce.clone()).unwrap();
+    let offer = c.join_offers().unwrap().pop().unwrap();
+    let code = a.join_code(request.nonce.clone()).unwrap().unwrap();
+    a.approve_join(request.nonce, offer.code).unwrap();
+    c.finish_join(offer.device_id, code).unwrap();
+    a.pull_settings().unwrap();
+    let devices = a.devices().unwrap();
+    let gone = devices
+        .iter()
+        .find(|d| d.name == "tablet")
+        .unwrap()
+        .id
+        .clone();
+    let keep = devices
+        .iter()
+        .filter(|d| d.id != gone)
+        .map(|d| d.id.clone())
+        .collect();
+    a.remove_device(gone, keep).unwrap();
+    assert!(c.pull_settings().unwrap().needs_rejoin);
+    assert_eq!(c.settings_state(), SettingsState::NeedsRejoin);
+    (a, c, dir_a, dir_c)
+}
+
+#[test]
+#[ignore]
+fn a_removed_device_asks_to_join_again() {
+    let s = servers();
+    let time = Time::now();
+    let (a, c, _da, dir_c) = removed_device(&s, &time);
+
+    c.request_join().unwrap();
+    assert_eq!(c.settings_state(), SettingsState::NoKey);
+    let request = a.join_requests().unwrap().pop().unwrap();
+    assert_eq!(request.name, "tablet");
+    a.offer_join(request.nonce.clone()).unwrap();
+    let offer = c.join_offers().unwrap().pop().unwrap();
+    let shown = a.join_code(request.nonce.clone()).unwrap().unwrap();
+    a.approve_join(request.nonce, offer.code).unwrap();
+    c.finish_join(offer.device_id, shown).unwrap();
+
+    assert_eq!(c.settings_state(), SettingsState::Ready);
+    assert_eq!(c.setting("theme".into()).unwrap().as_deref(), Some("dark"));
+    drop(c);
+    let c = open(dir_c.path(), "tablet", &time);
+    assert_eq!(c.settings_state(), SettingsState::Ready);
+}
+
+#[test]
+#[ignore]
+fn a_removed_device_with_nothing_else_starts_a_new_key() {
+    let s = servers();
+    let time = Time::now();
+    let (_a, c, _da, _dc) = removed_device(&s, &time);
+
+    let warning = c.new_key_warning().unwrap();
+    assert!(!warning.devices.is_empty());
+    let code = c.start_new_key().unwrap();
+    assert!(!code.is_empty());
+    assert_eq!(c.settings_state(), SettingsState::Ready);
+    // The folder was emptied: the old key's devices are gone from it.
+    assert_eq!(c.devices().unwrap().len(), 1);
+}
