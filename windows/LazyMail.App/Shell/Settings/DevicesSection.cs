@@ -12,6 +12,20 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         e is CoreEvent.SettingsChanged or CoreEvent.JoinRequested or CoreEvent.NeedsRejoin or CoreEvent.KeyConflict
             or CoreEvent.KeyReplaced or CoreEvent.LeaseChanged;
 
+    // The code dialog opens as soon as a new device has answered, without waiting for a button.
+    protected override async Task Handle(CoreEvent e)
+    {
+        await base.Handle(e);
+        if (e is CoreEvent.SettingsChanged or CoreEvent.JoinRequested) await Guard(ShowAnswered);
+    }
+
+    JoinProgress? join;
+    bool showingCodes;
+
+    JoinProgress Join => join ??= new(
+        nonce => Save(c => c.OfferJoin(nonce)),
+        nonce => Host.Read(c => c.JoinCode(nonce)));
+
     protected override async Task Fill(StackPanel into)
     {
         var state = await Host.Read(c => c.SettingsState());
@@ -20,7 +34,14 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         AutomationProperties.SetAutomationId(message, "DevicesState");
         into.Children.Add(message);
 
-        if (view.CanSetUp) into.Children.Add(Act("DevicesSetUp", async () => await Report(await Save(c => c.SetupSettings()))));
+        if (view.CanSetUp)
+        {
+            into.Children.Add(Act("DevicesSetUp", async () =>
+            {
+                await Report(await Save(c => c.SetupSettings()));
+                await Rebuild();
+            }));
+        }
         if (view.CanJoin) into.Children.Add(await JoinThisDevice());
         if (view.CanRecover) into.Children.Add(Recover());
         if (view.CanStartNewKey) into.Children.Add(Act("DevicesStartNewKey", StartNewKey));
@@ -110,35 +131,72 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         panel.Children.Add(Heading("DevicesRequests"));
         foreach (var request in requests)
         {
+            var deny = Act("DevicesDeny", async () =>
+            {
+                Join.Forget(request.Nonce);
+                await Save(c => c.DenyJoin(request.Nonce));
+                await Rebuild();
+            }, name: string.Format(Strings.Get("DevicesDenyNamed"), request.Name));
+            if (Join.Waiting(request.Nonce))
+            {
+                panel.Children.Add(Line(string.Format(Strings.Get("DevicesWaiting"), request.Name)));
+                panel.Children.Add(Row(
+                    Act("DevicesCheckAgain", async () =>
+                    {
+                        await Save(c => c.PullSettings());
+                        await ShowAnswered();
+                    }, name: string.Format(Strings.Get("DevicesCheckAgainNamed"), request.Name)),
+                    deny));
+                continue;
+            }
             panel.Children.Add(Line(string.Format(Strings.Get("DevicesRequest"), request.Name)));
             if (request.LookAlike) panel.Children.Add(Warning(Strings.Get("DevicesLookAlikeRequest")));
             panel.Children.Add(Row(
-                Act("DevicesAllow", () => Allow(request), name: string.Format(Strings.Get("DevicesAllowNamed"), request.Name)),
-                Act("DevicesDeny", async () =>
+                Act("DevicesAllow", async () =>
                 {
-                    await Save(c => c.DenyJoin(request.Nonce));
+                    await Join.Allow(request.Nonce);
                     await Rebuild();
-                }, name: string.Format(Strings.Get("DevicesDenyNamed"), request.Name))));
+                    await ShowAnswered();
+                }, name: string.Format(Strings.Get("DevicesAllowNamed"), request.Name)),
+                deny));
         }
         return panel;
     }
 
-    // Both screens show a 4-digit code and each is typed on the other.
-    async Task Allow(JoinRequest request)
+    // Both screens show a 4-digit code and each is typed on the other. The new device has to answer
+    // the offer first, so this runs again whenever the settings change.
+    async Task ShowAnswered()
     {
-        await Save(c => c.OfferJoin(request.Nonce));
-        var mine = await Host.Read(c => c.JoinCode(request.Nonce));
-        var typed = new TextBox { Header = string.Format(Strings.Get("DevicesTypeCode"), request.Name), MinWidth = 160 };
-        AutomationProperties.SetName(typed, string.Format(Strings.Get("DevicesTypeCode"), request.Name));
-        var content = new StackPanel
+        if (showingCodes) return;
+        showingCodes = true;
+        try
         {
-            Spacing = 8,
-            Children = { Line(string.Format(Strings.Get("DevicesReadOut"), request.Name, mine)), typed },
-        };
-        if (!await Dialog(Strings.Get("DevicesAllowTitle"), content, "DevicesAllow", "Cancel")) return;
-        var entered = typed.Text.Trim();
-        await Save(c => c.ApproveJoin(request.Nonce, entered));
-        await Rebuild();
+            var answered = await Join.Answered();
+            if (answered.Count == 0) return;
+            var requests = await Host.Read(c => c.JoinRequests());
+            foreach (var (nonce, mine) in answered)
+            {
+                var request = requests.FirstOrDefault(r => r.Nonce == nonce);
+                if (request is null) continue;
+                var typed = new TextBox { Header = string.Format(Strings.Get("DevicesTypeCode"), request.Name), MinWidth = 160 };
+                AutomationProperties.SetName(typed, string.Format(Strings.Get("DevicesTypeCode"), request.Name));
+                var content = new StackPanel
+                {
+                    Spacing = 8,
+                    Children = { Line(string.Format(Strings.Get("DevicesReadOut"), request.Name, mine)), typed },
+                };
+                if (await Dialog(Strings.Get("DevicesAllowTitle"), content, "DevicesAllow", "Cancel"))
+                {
+                    var entered = typed.Text.Trim();
+                    await Save(c => c.ApproveJoin(nonce, entered));
+                }
+            }
+            await Rebuild();
+        }
+        finally
+        {
+            showingCodes = false;
+        }
     }
 
     UIElement DeviceCard(DeviceInfo device, DeviceInfo[] all, bool canChange)
