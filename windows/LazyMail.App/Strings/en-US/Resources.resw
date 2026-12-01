@@ -149,13 +149,13 @@
   <data name="MessagesOne" xml:space="preserve"><value>1 message</value></data>
   <data name="Emails" xml:space="preserve"><value>{0} emails</value></data>
   <data name="EmailsOne" xml:space="preserve"><value>1 email</value></data>
-  <data name="CostUpTo" xml:space="preserve"><value>It can cost up to {0}.</value></data>
-  <data name="CostUnknown" xml:space="preserve"><value>The price of this model is not known.</value></data>
-  <data name="CostStart" xml:space="preserve"><value>Start</value></data>
-</root>
   <data name="Moves" xml:space="preserve"><value>{0} moves</value></data>
   <data name="MovesOne" xml:space="preserve"><value>1 move</value></data>
   <data name="Labels" xml:space="preserve"><value>{0} labels</value></data>
   <data name="LabelsOne" xml:space="preserve"><value>1 label</value></data>
   <data name="Folders" xml:space="preserve"><value>{0} folders</value></data>
   <data name="FoldersOne" xml:space="preserve"><value>1 folder</value></data>
+  <data name="CostUpTo" xml:space="preserve"><value>It can cost up to {0}.</value></data>
+  <data name="CostUnknown" xml:space="preserve"><value>The price of this model is not known.</value></data>
+  <data name="CostStart" xml:space="preserve"><value>Start</value></data>
+</root>
