@@ -1,6 +1,6 @@
 # Checks the core library for the exports only the test fixture build has: the demo mailbox, the
-# demo settings state
-# and the call that points the AI engines at a test server. A release build must have none of them.
+# Checks the core library for the exports only the test fixture build has: the demo mailbox, the demo
+# settings state
 #   powershell windows/check-fixture.ps1 -Dll <lazymail_core.dll> -Expect none|present
 param(
     [Parameter(Mandatory)] [string] $Dll,

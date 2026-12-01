@@ -429,9 +429,10 @@ fn a_setting_reaches_a_second_device_after_it_joins_with_the_code() {
     let request = a.join_requests().unwrap().pop().unwrap();
     assert_eq!(request.name, "phone");
     a.offer_join(request.nonce.clone()).unwrap();
+    assert_eq!(a.join_code(request.nonce.clone()).unwrap(), None);
     let offer = b.join_offers().unwrap().pop().unwrap();
     assert_eq!(offer.name, "laptop");
-    let shown_on_laptop = a.join_code(request.nonce.clone()).unwrap();
+    let shown_on_laptop = a.join_code(request.nonce.clone()).unwrap().unwrap();
     assert_eq!(offer.code, shown_on_laptop);
 
     let wrong = if shown_on_laptop == "0000" {
@@ -507,7 +508,7 @@ fn the_lease_moves_to_another_device_when_the_main_computer_goes_quiet() {
     let request = a.join_requests().unwrap().pop().unwrap();
     a.offer_join(request.nonce.clone()).unwrap();
     let offer = b.join_offers().unwrap().pop().unwrap();
-    let shown = a.join_code(request.nonce.clone()).unwrap();
+    let shown = a.join_code(request.nonce.clone()).unwrap().unwrap();
     a.approve_join(request.nonce, offer.code).unwrap();
     b.finish_join(offer.device_id, shown).unwrap();
 
@@ -554,7 +555,7 @@ fn automation_runs_only_on_the_device_with_the_lease() {
     let request = a.join_requests().unwrap().pop().unwrap();
     a.offer_join(request.nonce.clone()).unwrap();
     let offer = b.join_offers().unwrap().pop().unwrap();
-    let shown = a.join_code(request.nonce.clone()).unwrap();
+    let shown = a.join_code(request.nonce.clone()).unwrap().unwrap();
     a.approve_join(request.nonce, offer.code).unwrap();
     b.finish_join(offer.device_id, shown).unwrap();
     let desktop = a
@@ -921,7 +922,7 @@ fn the_folder_set_and_the_protected_list_follow_the_account_to_another_computer(
     let request = a.join_requests().unwrap().pop().unwrap();
     a.offer_join(request.nonce.clone()).unwrap();
     let offer = b.join_offers().unwrap().pop().unwrap();
-    let code = a.join_code(request.nonce.clone()).unwrap();
+    let code = a.join_code(request.nonce.clone()).unwrap().unwrap();
     a.approve_join(request.nonce, offer.code.clone()).unwrap();
     b.finish_join(offer.device_id, code).unwrap();
 

@@ -233,12 +233,15 @@ impl Shared {
         self.with_replica(async |r| r.offer_join(nonce).await).await
     }
 
-    /// The code this device shows for a request, once the new device has answered its offer.
-    pub(crate) async fn join_code(&self, nonce: &str) -> Result<String> {
+    /// The code this device shows for a request, or None until the new device has answered its offer.
+    pub(crate) async fn join_code(&self, nonce: &str) -> Result<Option<String>> {
         let nonce = unhex::<16>(nonce).ok_or_else(|| invalid("that is not a request"))?;
         self.with_replica(async |r| {
             r.pull().await?;
-            r.join_code(nonce)
+            match r.join_code(nonce) {
+                Err(lazymail_sync::Error::NotRevealed) => Ok(None),
+                code => code.map(Some),
+            }
         })
         .await
     }
