@@ -7,8 +7,8 @@ mod common;
 use common::{open, Time};
 use lazymail_core::{
     AccountSetup, AiEngineClass, AiItem, AiItemKind, AiTaskRequest, AutomationModel,
-    AutomationStop, Core, MailAddress, OutboxStatus, OutgoingMessage, PowerState, ProviderKind,
-    RuleAction, RuleConditions, RuleInfo, SettingsState,
+    AutomationStop, Core, MailAddress, MailView, OutboxStatus, OutgoingMessage, PowerState,
+    ProviderKind, RuleAction, RuleConditions, RuleInfo, SettingsState,
 };
 use tempfile::TempDir;
 
@@ -42,7 +42,10 @@ fn all_messages(core: &Core, id: &str) -> Vec<lazymail_core::MessageSummary> {
     core.folders(id.to_string())
         .unwrap()
         .into_iter()
-        .flat_map(|f| core.messages(id.to_string(), f.id, 0, 5000).unwrap())
+        .flat_map(|f| {
+            core.messages(id.to_string(), MailView::Folder { id: f.id }, 0, 5000)
+                .unwrap()
+        })
         .collect()
 }
 

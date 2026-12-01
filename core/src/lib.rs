@@ -8,9 +8,9 @@ mod devkey;
 mod diag;
 mod error;
 mod facade;
-mod html;
 #[cfg(feature = "dev-fixture")]
 mod fixture;
+mod html;
 mod mail;
 mod mailfolder;
 mod onserver;
