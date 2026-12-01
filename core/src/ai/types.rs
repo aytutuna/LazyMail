@@ -278,9 +278,8 @@ pub struct AiEstimate {
     pub engine: String,
     pub model: String,
     pub class: AiEngineClass,
-    /// Who gets the text: the engine's name, which for a hosted request is Alazy's server and
-    /// for a local one this computer. Show it with the class before the first hosted or cloud
-    /// request.
+    /// The cloud provider's own name for a Cloud engine, empty otherwise. The shell words the
+    /// local and hosted cases from `class`, so the text can be localized.
     pub recipient: String,
     pub items_sent: u32,
     pub items_dropped: u32,

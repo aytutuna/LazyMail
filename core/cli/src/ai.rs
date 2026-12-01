@@ -394,8 +394,8 @@ pub fn ai(core: &Core, cmd: AiCmd) -> Result<(), Failure> {
 
 pub fn print_estimate(e: &lazymail_core::AiEstimate) {
     println!(
-        "to {} ({}, {}), {:?}: {} item(s) sent, {} kept back, about {} tokens in, up to {} out, at most {}",
-        e.recipient,
+        "{} ({}, {}), {:?}: {} item(s) sent, {} kept back, about {} tokens in, up to {} out, at most {}",
+        if e.recipient.is_empty() { "-" } else { &e.recipient },
         e.engine,
         e.model,
         e.class,

@@ -339,7 +339,7 @@ fn an_estimate_names_the_recipient_and_covers_the_cost_that_follows() {
 
     let local = core.ai_estimate(request(&id, "fixture-local")).unwrap();
     assert_eq!(local.class, AiEngineClass::Local);
-    assert_eq!(local.recipient, "this computer");
+    assert_eq!(local.recipient, "");
     assert_eq!(local.max_cost_usd, None);
 
     let cloud = core.ai_estimate(request(&id, "fixture-cloud")).unwrap();

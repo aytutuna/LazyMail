@@ -455,7 +455,7 @@ fn hosted_asks_the_app_for_the_token_and_reports_signed_out_and_the_allowance() 
     let plan = core.ai_prepare(task(vec![], None)).unwrap();
     assert_eq!(plan.class, AiEngineClass::Hosted);
     let estimate = core.ai_estimate(task(vec![], None)).unwrap();
-    assert_eq!(estimate.recipient, "Alazy's server, then Anthropic");
+    assert_eq!(estimate.recipient, "");
     let result = core.ai_run(plan.plan_id, None).unwrap();
     assert_eq!(result.text, "fine");
     let seen = wait_for(&events, |e| matches!(e, CoreEvent::AiAllowance { .. }));

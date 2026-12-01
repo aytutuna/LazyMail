@@ -883,9 +883,8 @@ fn plan_of(engine_id: &str, info: &lazymail_ai::EngineInfo, prepared: &Prepared)
 
 fn recipient(info: &lazymail_ai::EngineInfo) -> String {
     match info.class {
-        EngineClass::Local => "this computer".to_string(),
-        EngineClass::Hosted => "Alazy's server, then Anthropic".to_string(),
         EngineClass::Cloud => info.name.clone(),
+        EngineClass::Local | EngineClass::Hosted => String::new(),
     }
 }
 
