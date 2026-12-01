@@ -277,7 +277,7 @@ public sealed partial class OrganizePage : Page
 
     async void OnLook(object sender, RoutedEventArgs e) => await Run(async () =>
     {
-        if (!await ConfirmEngine(withCost: true)) return;
+        if (!await ConfirmEngine(propose: false)) return;
         var id = accountId;
         var report = await host.Write(id, core => core.OrganizeLook(id));
         flow.PlanChanged();
@@ -299,18 +299,18 @@ public sealed partial class OrganizePage : Page
     // Before mail goes to a hosted or cloud engine the person sees who receives it and what it
     // can cost (section 14, promise 4). The estimate refuses an account that was never allowed,
     // so the first notice asks for that and then shows the cost.
-    async Task<bool> ConfirmEngine(bool withCost)
+    async Task<bool> ConfirmEngine(bool propose)
     {
         var id = accountId;
         var address = accounts.First(a => a.Id == id).Address;
-        var key = LocalKeys.OrganizeNotice + address.ToLowerInvariant();
         var kind = engine?.Class ?? AiEngineClass.Hosted;
-        if (EngineNotice.Needed(kind, settings.Get(key, false)) == NoticeStep.Go) return true;
+        var seenKey = EngineNotice.SeenKey(kind, address);
+        if (EngineNotice.Needed(kind, seenKey is not null && settings.Get(seenKey, false)) == NoticeStep.Go) return true;
 
         AiEstimate estimate;
         try
         {
-            estimate = await host.Read(core => core.OrganizeEstimate(id));
+            estimate = await Estimate(id, propose);
         }
         catch (CoreException e) when (EngineNotice.AccountNotAllowed(e))
         {
@@ -322,19 +322,24 @@ public sealed partial class OrganizePage : Page
                 core.AiSetAccountAllowsCloud(id, true);
                 return 0;
             });
-            estimate = await host.Read(core => core.OrganizeEstimate(id));
+            estimate = await Estimate(id, propose);
         }
+        // Nothing leaves the computer when no new mail needs the model.
+        if (propose && estimate.ItemsSent == 0) return true;
         var recipient = estimate.Class == AiEngineClass.Cloud && estimate.Recipient != ""
             ? estimate.Recipient
             : estimate.Class == AiEngineClass.Cloud ? estimate.Engine : string.Format(Strings.Get("RecipientHostedModel"), estimate.Model);
         var cost = EngineNotice.Cost(estimate.MaxCostUsd);
-        var body = withCost
+        var body = !propose || estimate.Class == AiEngineClass.Cloud
             ? string.Format(Strings.Get("CostBody"), recipient, estimate.ItemsSent, address, cost is null ? Strings.Get("CostUnknown") : string.Format(Strings.Get("CostUpTo"), cost))
             : string.Format(Strings.Get("NoticeBody"), recipient, address);
         if (!await Confirm(Strings.Get("CostTitle"), body, Strings.Get("CostStart"))) return false;
-        settings.Set(key, true);
+        if (seenKey is not null) settings.Set(seenKey, true);
         return true;
     }
+
+    Task<AiEstimate> Estimate(string id, bool propose) =>
+        host.Read(core => propose ? core.OrganizeEstimatePropose(id) : core.OrganizeEstimate(id));
 
     // Plan
 
@@ -536,20 +541,21 @@ public sealed partial class OrganizePage : Page
 
     async void OnCheckNew(object sender, RoutedEventArgs e) => await Run(async () =>
     {
-        if (!await ConfirmEngine(withCost: false)) return;
+        if (!await ConfirmEngine(propose: true)) return;
         var id = accountId;
         ShowProposals(await host.Write(id, core => core.OrganizePropose(id)));
     });
 
     void ShowProposals(IReadOnlyList<OrganizeProposal> proposals)
     {
-        unticked.Clear();
+        // A refresh while the person is choosing keeps what they unticked.
+        unticked.IntersectWith(proposals.Select(p => p.MessageId));
         ProposalRows.Children.Clear();
         foreach (var p in proposals)
         {
             var id = accountId;
             var messageId = p.MessageId;
-            var pick = new CheckBox { IsChecked = true };
+            var pick = new CheckBox { IsChecked = !unticked.Contains(messageId) };
             AutomationProperties.SetName(pick, string.Format(Strings.Get("ProposalPick"), p.Address, p.Subject));
             pick.Checked += (_, _) => unticked.Remove(messageId);
             pick.Unchecked += (_, _) => unticked.Add(messageId);
