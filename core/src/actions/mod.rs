@@ -166,15 +166,16 @@ impl Shared {
     ) -> Result<()> {
         let acc = self.account(account_id)?;
         refuse_settings(&acc.store, message_id)?;
-        let from = {
+        let (from, to) = {
             let s = acc.store.lock().unwrap();
-            s.folder(folder_id)?.ok_or_else(|| not_found("folder"))?;
-            s.message(message_id)?.ok_or_else(|| not_found("message"))?
+            let to = s.folder(folder_id)?.ok_or_else(|| not_found("folder"))?;
+            let from = s.message(message_id)?.ok_or_else(|| not_found("message"))?;
+            (from, to)
         };
         if from.folder_id == folder_id {
             return Err(invalid("the message is in that folder already"));
         }
-        let labels = if what == ActionKind::Trash && is_gmail(&acc) {
+        let labels = if matches!(to.role.as_deref(), Some("trash" | "junk")) && is_gmail(&acc) {
             from.labels
                 .iter()
                 .filter(|l| *l == INBOX_LABEL || !l.starts_with('\\'))
@@ -679,7 +680,8 @@ impl Shared {
 }
 
 /// Puts the change back, and then the labels that Trash took off. When a label cannot be put
-/// back the message is already home, so what is left is kept as a fresh entry to try again.
+/// back the message is already home, so what is left is kept as an entry with the old expiry
+/// to try again.
 async fn revert_action<O: MailOps>(
     store: &Mutex<Store>,
     ops: &mut O,
@@ -688,6 +690,10 @@ async fn revert_action<O: MailOps>(
     now: i64,
 ) -> lazymail_rules::Result<Reverted> {
     let labels_only = entry.kind == UNDO_LABELS;
+    if labels_only && store.lock().unwrap().message(action.message_id)?.is_none() {
+        store.lock().unwrap().take_undo(entry.id, now)?;
+        return Ok(Reverted::Skipped("the message is gone"));
+    }
     let done = if labels_only {
         Reverted::Restored
     } else {
@@ -712,7 +718,10 @@ async fn revert_action<O: MailOps>(
                     labels: action.labels.clone(),
                 };
                 let bytes = serde_json::to_vec(&again).expect("plain data serializes");
-                store.lock().unwrap().push_undo(KIND, &bytes, now)?;
+                store
+                    .lock()
+                    .unwrap()
+                    .push_undo_at(KIND, &bytes, entry.created, entry.expires)?;
             }
             return Err(e);
         }

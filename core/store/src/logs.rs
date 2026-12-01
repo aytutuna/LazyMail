@@ -75,6 +75,21 @@ impl Store {
         Ok(self.conn.last_insert_rowid())
     }
 
+    /// Adds an entry with the times of one that was taken, so putting it back does not renew it.
+    pub fn push_undo_at(
+        &self,
+        kind: &str,
+        payload: &[u8],
+        created: i64,
+        expires: i64,
+    ) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO undo_log(kind, payload, created, expires) VALUES (?1, ?2, ?3, ?4)",
+            params![kind, payload, created, expires],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
     /// Replaces the payload of an entry that is still in the list.
     pub fn set_undo_payload(&self, id: i64, payload: &[u8]) -> Result<()> {
         self.conn.execute(
