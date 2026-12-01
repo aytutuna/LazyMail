@@ -1,0 +1,239 @@
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using uniffi.lazymail_core;
+
+namespace LazyMail;
+
+sealed record SettingsContext(CoreHost Host, LocalSettings Local, Window Window, Action OpenOrganize);
+
+readonly record struct Choice(string Value, string Label)
+{
+    public override string ToString() => Label;
+}
+
+// One page of the Settings window. The controls are built in code from the strings in Resources.resw,
+// and rebuilt whenever what they show has changed.
+abstract class SettingsSection : UserControl
+{
+    readonly StackPanel body = new() { Spacing = 12 };
+    readonly InfoBar error = new() { Severity = InfoBarSeverity.Error, IsOpen = false };
+    bool building;
+
+    protected SettingsSection(SettingsContext ctx, string titleKey)
+    {
+        Ctx = ctx;
+        var title = new TextBlock { Text = Strings.Get(titleKey), Style = (Style)Application.Current.Resources["TitleTextBlockStyle"] };
+        AutomationProperties.SetAutomationId(title, "SectionTitle");
+        AutomationProperties.SetName(title, Strings.Get(titleKey));
+        Content = new ScrollViewer { Content = new StackPanel { Spacing = 8, Padding = new Thickness(24), Children = { title, error, body } } };
+        body.Margin = new Thickness(0, 8, 0, 0);
+        Loaded += async (_, _) =>
+        {
+            Ctx.Host.Event += OnEvent;
+            await Rebuild();
+        };
+        Unloaded += (_, _) => Ctx.Host.Event -= OnEvent;
+    }
+
+    protected SettingsContext Ctx { get; }
+    protected CoreHost Host => Ctx.Host;
+    protected XamlRoot Root => XamlRoot;
+
+    // Fills `into` with the controls for the current state of the core.
+    protected abstract Task Fill(StackPanel into);
+
+    // An event the section wants to redraw for; most do not.
+    protected virtual bool Wants(CoreEvent e) => false;
+
+    async void OnEvent(CoreEvent e) => await Handle(e);
+
+    protected virtual Task Handle(CoreEvent e) => Wants(e) ? Rebuild() : Task.CompletedTask;
+
+    protected async Task Rebuild()
+    {
+        if (building) return;
+        building = true;
+        try
+        {
+            var next = new StackPanel { Spacing = 12 };
+            await Fill(next);
+            body.Children.Clear();
+            body.Children.Add(next);
+        }
+        catch (CoreException e)
+        {
+            ShowError(e);
+        }
+        finally
+        {
+            building = false;
+        }
+    }
+
+    protected void ShowError(Exception e)
+    {
+        error.Message = Say(e);
+        error.IsOpen = true;
+    }
+
+    protected void ClearError() => error.IsOpen = false;
+
+    // The sentence the core gives for a failed call.
+    public static string Say(Exception e) => e switch
+    {
+        CoreException.NotFound x => x.detail,
+        CoreException.Invalid x => x.detail,
+        CoreException.SignIn x => x.detail,
+        CoreException.Network x => x.detail,
+        CoreException.Storage x => x.detail,
+        CoreException.Sync x => x.detail,
+        CoreException.Unsupported x => x.detail,
+        CoreException.Busy x => x.detail,
+        CoreException.Ai x => x.detail,
+        _ => e.Message,
+    };
+
+    protected static TextBlock Heading(string key)
+    {
+        var text = new TextBlock
+        {
+            Text = Strings.Get(key),
+            Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
+            Margin = new Thickness(0, 12, 0, 0),
+        };
+        AutomationProperties.SetHeadingLevel(text, AutomationHeadingLevel.Level2);
+        return text;
+    }
+
+    protected static TextBlock Note(string text) => new()
+    {
+        Text = text,
+        TextWrapping = TextWrapping.Wrap,
+        Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
+    };
+
+    protected static TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+
+    protected ToggleSwitch Toggle(string key, bool on, Func<bool, Task> changed, bool enabled = true)
+    {
+        var toggle = new ToggleSwitch { Header = Strings.Get(key), IsOn = on, IsEnabled = enabled };
+        AutomationProperties.SetName(toggle, Strings.Get(key));
+        toggle.Toggled += async (_, _) => await Guard(() => changed(toggle.IsOn));
+        return toggle;
+    }
+
+    protected ComboBox Pick(string key, IReadOnlyList<Choice> choices, string selected, Func<string, Task> changed, bool enabled = true)
+    {
+        var box = new ComboBox { Header = Strings.Get(key), ItemsSource = choices.ToList(), IsEnabled = enabled, MinWidth = 240 };
+        AutomationProperties.SetName(box, Strings.Get(key));
+        box.SelectedItem = choices.Cast<Choice?>().FirstOrDefault(c => c!.Value.Value == selected) ?? choices[0];
+        // WinUI raises SelectionChanged again once the box is on screen, with the value it already had.
+        var current = (box.SelectedItem as Choice?)?.Value;
+        box.SelectionChanged += async (_, _) =>
+        {
+            if (box.SelectedItem is not Choice c || c.Value == current) return;
+            current = c.Value;
+            await Guard(() => changed(c.Value));
+        };
+        return box;
+    }
+
+    protected Button Act(string key, Func<Task> click, bool enabled = true, string? name = null)
+    {
+        var button = new Button { Content = name ?? Strings.Get(key), IsEnabled = enabled };
+        AutomationProperties.SetName(button, name ?? Strings.Get(key));
+        button.Click += async (_, _) => await Guard(click);
+        return button;
+    }
+
+    protected static StackPanel Row(params UIElement[] items)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        foreach (var item in items) row.Children.Add(item);
+        return row;
+    }
+
+    // Runs one action of the person's; a refused call shows its sentence at the top.
+    protected async Task Guard(Func<Task> action)
+    {
+        ClearError();
+        try
+        {
+            await action();
+        }
+        catch (CoreException e)
+        {
+            ShowError(e);
+        }
+    }
+
+    protected Task Tell(string titleKey, string text) => Dialog(Strings.Get(titleKey), Line(text), null, "Close");
+
+    protected async Task<bool> Ask(string titleKey, string text, string yesKey)
+    {
+        var content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
+        return await Dialog(Strings.Get(titleKey), content, yesKey, "Cancel");
+    }
+
+    protected async Task<bool> Dialog(string title, UIElement content, string? primaryKey, string closeKey)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Root,
+            Title = title,
+            Content = new ScrollViewer { Content = content, MaxHeight = 420 },
+            CloseButtonText = Strings.Get(closeKey),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        if (primaryKey is not null) dialog.PrimaryButtonText = Strings.Get(primaryKey);
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    // What starting the settings sync came to: the recovery code once, to be kept.
+    protected async Task Report(SettingsSetup? setup)
+    {
+        switch (setup)
+        {
+            case SettingsSetup.Created created:
+                await ShowRecoveryCode(created.RecoveryCode);
+                break;
+            case SettingsSetup.MustJoin:
+                await Tell("SettingsTitle", Strings.Get("SettingsMustJoin"));
+                break;
+            case SettingsSetup.Failed failed:
+                await Tell("SettingsTitle", string.Format(Strings.Get("SettingsSetupFailed"), failed.Detail));
+                break;
+        }
+    }
+
+    protected async Task ShowRecoveryCode(string code)
+    {
+        var copy = new Button { Content = Strings.Get("RecoveryCopy") };
+        AutomationProperties.SetName(copy, Strings.Get("RecoveryCopy"));
+        copy.Click += (_, _) =>
+        {
+            var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
+            data.SetText(code);
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+        };
+        var codeText = new TextBlock { Text = code, IsTextSelectionEnabled = true, FontFamily = new FontFamily("Consolas"), TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetName(codeText, Strings.Get("RecoveryCodeName"));
+        var content = new StackPanel
+        {
+            Spacing = 12,
+            Children = { Line(Strings.Get("RecoveryCodeBody")), codeText, copy },
+        };
+        await Dialog(Strings.Get("RecoveryCodeTitle"), content, null, "Close");
+    }
+
+    // The synced settings by key, or null while the settings sync is not ready.
+    protected async Task<Dictionary<string, string>?> SyncedValues()
+    {
+        if (await Host.Read(c => c.SettingsState()) != SettingsState.Ready) return null;
+        var entries = await Host.Read(c => c.Settings());
+        return entries.ToDictionary(e => e.Key, e => e.Value);
+    }
+}
