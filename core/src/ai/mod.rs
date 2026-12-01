@@ -140,7 +140,7 @@ impl AiState {
         *self.prepare_hook.lock().unwrap() = hook;
     }
 
-    #[cfg(feature = "dev-key")]
+    #[cfg(any(feature = "dev-key", feature = "dev-fixture"))]
     pub(crate) fn set_address_override(&self, address: Option<String>) {
         *self.address_override.lock().unwrap() = address;
     }
@@ -194,8 +194,9 @@ impl Shared {
             self.events.emit(CoreEvent::AiSignedOut);
         }
         let mut error = CoreError::from(e);
-        if let CoreError::Ai { detail, .. } = &mut error {
+        if let CoreError::Ai { code, detail } = &mut error {
             *detail = self.redact(detail);
+            self.diag.add(None, "ai_error", code);
         }
         error
     }
@@ -297,6 +298,10 @@ impl Shared {
                 Ok(Box::new(self.hosted_engine(&token)))
             }
             BUILTIN => self.builtin_engine().await,
+            #[cfg(feature = "dev-fixture")]
+            crate::fixture::LOCAL_ENGINE => Ok(Box::new(lazymail_ai::Fixture::local())),
+            #[cfg(feature = "dev-fixture")]
+            crate::fixture::CLOUD_ENGINE => Ok(Box::new(lazymail_ai::Fixture::cloud())),
             id => {
                 let config = self.ai_config()?;
                 let conf = config
@@ -346,6 +351,8 @@ impl Shared {
         if let Some(info) = self.builtin_info(&config) {
             out.push(info);
         }
+        #[cfg(feature = "dev-fixture")]
+        out.extend(crate::fixture::engines());
         for c in &config.engines {
             let (class, status) = match self.provider_engine(c) {
                 Ok(e) => (e.info().class.into(), AiEngineStatus::Ready),
@@ -454,7 +461,8 @@ impl Shared {
                 Some(id) => {
                     let known = id == HOSTED
                         || (id == BUILTIN && self.builtin_available())
-                        || config.engine(id).is_some();
+                        || config.engine(id).is_some()
+                        || is_fixture_engine(id);
                     if !known {
                         return Err(not_found(format!("AI engine {id}")));
                     }
@@ -513,6 +521,122 @@ impl Shared {
     /// `ai_run`, so the app can show the cost of a cloud request first.
     pub(crate) async fn ai_prepare(&self, request: AiTaskRequest) -> Result<AiPlan> {
         let generation = self.ai.plans.lock().unwrap().generation;
+        let (engine_id, info, prepared) = self.prepare_request(request).await?;
+        let plan = plan_of(&engine_id, &info, &prepared);
+        #[cfg(feature = "dev-key")]
+        {
+            let hook = self.ai.prepare_hook.lock().unwrap().clone();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
+        let mut plans = self.ai.plans.lock().unwrap();
+        if plans.generation != generation {
+            return Err(CoreError::Ai {
+                code: "boundary_changed".into(),
+                detail: "an AI setting changed while the request was prepared; prepare it again"
+                    .into(),
+            });
+        }
+        plans.next += 1;
+        let plan_id = plans.next;
+        if plans.kept.len() >= MAX_PLANS {
+            if let Some(oldest) = plans.kept.keys().min().copied() {
+                plans.kept.remove(&oldest);
+            }
+        }
+        plans.kept.insert(
+            plan_id,
+            StoredPlan {
+                prepared,
+                engine_id,
+            },
+        );
+        Ok(AiPlan { plan_id, ..plan })
+    }
+
+    /// The same as `ai_prepare` without keeping the request: what it would cost and who would
+    /// get it.
+    pub(crate) async fn ai_estimate(&self, request: AiTaskRequest) -> Result<AiEstimate> {
+        let (engine_id, info, prepared) = self.prepare_request(request).await?;
+        Ok(estimate_of(&engine_id, &info, &prepared))
+    }
+
+    /// The estimate for a job that makes several requests on the engine chosen for `task`: the
+    /// requests added together, nothing sent.
+    pub(crate) async fn ai_estimate_tasks(
+        &self,
+        task: &str,
+        requests: Vec<Task>,
+    ) -> Result<AiEstimate> {
+        let config = self.ai_config()?;
+        let engine_id = config
+            .tasks
+            .get(task)
+            .cloned()
+            .unwrap_or_else(|| HOSTED.to_string());
+        let engine = self.ai_engine(&engine_id, false).await?;
+        let info = engine.info();
+        let prices = PriceTable::builtin();
+        let mut total = AiEstimate {
+            engine_id: engine_id.clone(),
+            engine: info.name.clone(),
+            model: info.model.clone(),
+            class: info.class.into(),
+            recipient: recipient(&info),
+            items_sent: 0,
+            items_dropped: 0,
+            accounts: Vec::new(),
+            input_tokens: 0,
+            max_output_tokens: 0,
+            max_cost_usd: prices.cost(&info.model, lazymail_ai::Usage::default()),
+        };
+        for request in &requests {
+            let prepared =
+                lazymail_ai::prepare(engine.as_ref(), request, &config.policy(), &prices)
+                    .map_err(|e| self.ai_error(e))?;
+            let one = estimate_of(&engine_id, &info, &prepared);
+            total.items_sent += one.items_sent;
+            total.items_dropped += one.items_dropped;
+            total.input_tokens += one.input_tokens;
+            total.max_output_tokens += one.max_output_tokens;
+            total.max_cost_usd = total.max_cost_usd.zip(one.max_cost_usd).map(|(a, b)| a + b);
+            for a in one.accounts {
+                if !total.accounts.contains(&a) {
+                    total.accounts.push(a);
+                }
+            }
+        }
+        Ok(total)
+    }
+
+    /// The engine a task name uses, as a class, without loading anything.
+    pub(crate) fn ai_task_class(&self, task: &str) -> Result<EngineClass> {
+        let config = self.ai_config()?;
+        let id = config.tasks.get(task).map_or(HOSTED, String::as_str);
+        Ok(match id {
+            HOSTED => EngineClass::Hosted,
+            BUILTIN => EngineClass::Local,
+            #[cfg(feature = "dev-fixture")]
+            crate::fixture::LOCAL_ENGINE => EngineClass::Local,
+            #[cfg(feature = "dev-fixture")]
+            crate::fixture::CLOUD_ENGINE => EngineClass::Cloud,
+            id => {
+                let conf = config
+                    .engine(id)
+                    .ok_or_else(|| not_found(format!("AI engine {id}")))?;
+                self.provider_engine(conf)
+                    .map_err(|e| self.ai_error(e))?
+                    .info()
+                    .class
+            }
+        })
+    }
+
+    async fn prepare_request(
+        &self,
+        request: AiTaskRequest,
+    ) -> Result<(String, lazymail_ai::EngineInfo, Prepared)> {
         let config = self.ai_config()?;
         let engine_id = request
             .engine_id
@@ -554,49 +678,7 @@ impl Shared {
             &PriceTable::builtin(),
         )
         .map_err(|e| self.ai_error(e))?;
-        let plan = AiPlan {
-            plan_id: 0,
-            engine_id: engine_id.clone(),
-            engine: info.name,
-            model: info.model,
-            class: info.class.into(),
-            items_sent: prepared.items_sent() as u32,
-            items_dropped: prepared.items_dropped() as u32,
-            accounts: prepared.accounts().to_vec(),
-            input_tokens: prepared.estimate().input_tokens,
-            max_output_tokens: prepared.estimate().output_tokens,
-            max_cost_usd: prepared.estimate().max_cost_usd,
-        };
-        #[cfg(feature = "dev-key")]
-        {
-            let hook = self.ai.prepare_hook.lock().unwrap().clone();
-            if let Some(hook) = hook {
-                hook();
-            }
-        }
-        let mut plans = self.ai.plans.lock().unwrap();
-        if plans.generation != generation {
-            return Err(CoreError::Ai {
-                code: "boundary_changed".into(),
-                detail: "an AI setting changed while the request was prepared; prepare it again"
-                    .into(),
-            });
-        }
-        plans.next += 1;
-        let plan_id = plans.next;
-        if plans.kept.len() >= MAX_PLANS {
-            if let Some(oldest) = plans.kept.keys().min().copied() {
-                plans.kept.remove(&oldest);
-            }
-        }
-        plans.kept.insert(
-            plan_id,
-            StoredPlan {
-                prepared,
-                engine_id,
-            },
-        );
-        Ok(AiPlan { plan_id, ..plan })
+        Ok((engine_id, info, prepared))
     }
 
     /// A kept plan holds mail text and the boundary decision of the moment it was prepared, so
@@ -770,6 +852,56 @@ fn provider_name(p: AiProvider) -> &'static str {
         AiProvider::Mistral => "Mistral",
         AiProvider::OpenRouter => "OpenRouter",
         AiProvider::OpenAiCompatible => "OpenAI-style server",
+    }
+}
+
+#[cfg(feature = "dev-fixture")]
+fn is_fixture_engine(id: &str) -> bool {
+    id == crate::fixture::LOCAL_ENGINE || id == crate::fixture::CLOUD_ENGINE
+}
+
+#[cfg(not(feature = "dev-fixture"))]
+fn is_fixture_engine(_: &str) -> bool {
+    false
+}
+
+fn plan_of(engine_id: &str, info: &lazymail_ai::EngineInfo, prepared: &Prepared) -> AiPlan {
+    AiPlan {
+        plan_id: 0,
+        engine_id: engine_id.to_string(),
+        engine: info.name.clone(),
+        model: info.model.clone(),
+        class: info.class.into(),
+        items_sent: prepared.items_sent() as u32,
+        items_dropped: prepared.items_dropped() as u32,
+        accounts: prepared.accounts().to_vec(),
+        input_tokens: prepared.estimate().input_tokens,
+        max_output_tokens: prepared.estimate().output_tokens,
+        max_cost_usd: prepared.estimate().max_cost_usd,
+    }
+}
+
+fn recipient(info: &lazymail_ai::EngineInfo) -> String {
+    match info.class {
+        EngineClass::Cloud => info.name.clone(),
+        EngineClass::Local | EngineClass::Hosted => String::new(),
+    }
+}
+
+fn estimate_of(engine_id: &str, info: &lazymail_ai::EngineInfo, prepared: &Prepared) -> AiEstimate {
+    let plan = plan_of(engine_id, info, prepared);
+    AiEstimate {
+        engine_id: plan.engine_id,
+        engine: plan.engine,
+        model: plan.model,
+        class: plan.class,
+        recipient: recipient(info),
+        items_sent: plan.items_sent,
+        items_dropped: plan.items_dropped,
+        accounts: plan.accounts,
+        input_tokens: plan.input_tokens,
+        max_output_tokens: plan.max_output_tokens,
+        max_cost_usd: plan.max_cost_usd,
     }
 }
 

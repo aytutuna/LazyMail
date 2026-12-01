@@ -16,6 +16,7 @@ use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
 use tokio::sync::Notify;
 
 use crate::callbacks::{EventListener, Tokens, Wrap};
+use crate::diag::DiagLog;
 use crate::error::{CoreError, Result};
 use crate::mailfolder::AccountFolder;
 use crate::pin::pinned_config;
@@ -117,10 +118,11 @@ impl DeviceState {
 pub(crate) struct Events {
     tx: Sender<CoreEvent>,
     listener: Arc<Mutex<Option<Arc<dyn EventListener>>>>,
+    diag: Arc<DiagLog>,
 }
 
 impl Events {
-    fn new() -> Events {
+    fn new(diag: Arc<DiagLog>) -> Events {
         let (tx, rx) = std::sync::mpsc::channel::<CoreEvent>();
         let listener: Arc<Mutex<Option<Arc<dyn EventListener>>>> = Arc::default();
         let current = listener.clone();
@@ -135,7 +137,7 @@ impl Events {
                 }
             })
             .expect("event thread");
-        Events { tx, listener }
+        Events { tx, listener, diag }
     }
 
     pub(crate) fn set(&self, l: Option<Arc<dyn EventListener>>) {
@@ -143,6 +145,7 @@ impl Events {
     }
 
     pub(crate) fn emit(&self, e: CoreEvent) {
+        self.diag.event(&e);
         let _ = self.tx.send(e);
     }
 }
@@ -242,6 +245,11 @@ pub(crate) struct Shared {
     pub ai: crate::ai::AiState,
     pub organize: crate::organize::OrganizeState,
     pub rules: crate::rules::RulesState,
+    pub automation: crate::automation::AutomationState,
+    pub diag: Arc<DiagLog>,
+    /// Settings, rules and the lease for the demo account, which has no mailbox to keep them in.
+    #[cfg(feature = "dev-fixture")]
+    pub fixture: crate::fixture::FixtureState,
     /// Accounts with a job that changes their mail running: rules, the organizer's look,
     /// labels, moves and Undo, and bulk archive. One at a time, or two would apply the same
     /// action twice.
@@ -303,6 +311,7 @@ impl Shared {
             });
         }
         let wrapper = Arc::new(wrapper);
+        let diag = Arc::new(DiagLog::open(dir.join("diagnostic.jsonl"), clock.clone()));
         let device = DeviceState::load_or_create(dir, device_name, &wrapper)?;
         let in_conflict = device
             .replica
@@ -314,7 +323,7 @@ impl Shared {
             _lock: lock,
             wrapper,
             tokens,
-            events: Events::new(),
+            events: Events::new(diag.clone()),
             clock,
             handle,
             device: Mutex::new(device),
@@ -328,6 +337,10 @@ impl Shared {
             ai: Default::default(),
             organize: Default::default(),
             rules: Default::default(),
+            automation: Default::default(),
+            diag,
+            #[cfg(feature = "dev-fixture")]
+            fixture: Default::default(),
             jobs: Default::default(),
         });
         let mut found = Vec::new();

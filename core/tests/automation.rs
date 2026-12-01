@@ -1,0 +1,401 @@
+//! The automation pass, the demo mailbox, the cost estimates and the diagnostic log, through the
+//! facade. The demo account is a local account whose settings live in memory, so these tests
+//! need no mail server.
+
+mod common;
+
+use common::{open, Time};
+use lazymail_core::{
+    AccountSetup, AiEngineClass, AiItem, AiItemKind, AiTaskRequest, AutomationModel,
+    AutomationStop, Core, MailAddress, MailView, OutboxStatus, OutgoingMessage, PowerState,
+    ProviderKind, RuleAction, RuleConditions, RuleInfo, SettingsState,
+};
+use tempfile::TempDir;
+
+const DAY: u64 = 86_400;
+
+fn demo(dir: &TempDir, time: &Time, messages: u32) -> (Core, String) {
+    let core = open(dir.path(), "laptop", time);
+    // The machine running the tests may be on battery.
+    core.set_power_override(Some(PowerState::Mains));
+    let id = core
+        .add_account(AccountSetup {
+            address: "me@demo.test".into(),
+            name: "Me".into(),
+            provider: Some(ProviderKind::Local),
+            password: None,
+            server: None,
+            pinned_certificate: None,
+            use_graph: false,
+        })
+        .unwrap()
+        .account
+        .id;
+    assert_eq!(
+        core.seed_demo_mailbox(id.clone(), messages).unwrap(),
+        messages
+    );
+    (core, id)
+}
+
+fn all_messages(core: &Core, id: &str) -> Vec<lazymail_core::MessageSummary> {
+    core.folders(id.to_string())
+        .unwrap()
+        .into_iter()
+        .flat_map(|f| {
+            core.messages(id.to_string(), MailView::Folder { id: f.id }, 0, 5000)
+                .unwrap()
+        })
+        .collect()
+}
+
+fn local_organizer(core: &Core) {
+    core.ai_set_task_engine("organize".into(), Some("fixture-local".into()))
+        .unwrap();
+}
+
+#[test]
+fn the_demo_mailbox_has_folders_threads_attachments_and_html() {
+    let dir = TempDir::new().unwrap();
+    let (core, id) = demo(&dir, &Time::now(), 120);
+
+    let folders = core.folders(id.clone()).unwrap();
+    for role in ["inbox", "sent", "archive", "drafts", "trash"] {
+        assert!(
+            folders.iter().any(|f| f.role.as_deref() == Some(role)),
+            "{role}"
+        );
+    }
+    let all = all_messages(&core, &id);
+    assert_eq!(all.len(), 120);
+    let threads: std::collections::HashSet<_> = all.iter().map(|m| m.thread_id).collect();
+    assert!(threads.len() < all.len(), "some messages answer others");
+    assert!(all.iter().any(|m| !m.flags.seen));
+    assert!(all.iter().any(|m| m.flags.flagged));
+    assert!(all.iter().any(|m| m.has_attachments));
+
+    let html = all
+        .iter()
+        .map(|m| core.message(id.clone(), m.id).unwrap())
+        .find(|d| d.body_html.is_some())
+        .expect("an HTML message");
+    let body = html.body_html.as_deref().unwrap();
+    assert!(body.contains("cid:logo") && body.contains("https://images.example.test/"));
+    let logo = html
+        .attachments
+        .iter()
+        .find(|a| a.content_id.is_some())
+        .unwrap();
+    let png = core
+        .attachment(id.clone(), html.summary.id, logo.id)
+        .unwrap();
+    assert_eq!(&png[1..4], b"PNG");
+}
+
+#[test]
+fn the_demo_account_has_settings_a_lease_and_an_outbox_that_fails() {
+    let dir = TempDir::new().unwrap();
+    let (core, id) = demo(&dir, &Time::now(), 30);
+
+    assert_eq!(core.settings_state(), SettingsState::Ready);
+    core.set_setting("theme".into(), "dark".into()).unwrap();
+    assert_eq!(
+        core.setting("theme".into()).unwrap().as_deref(),
+        Some("dark")
+    );
+    assert!(core.hold_lease().unwrap());
+
+    let queued = core
+        .send(
+            id.clone(),
+            OutgoingMessage {
+                from: None,
+                to: vec![MailAddress {
+                    name: None,
+                    email: "pat@elsewhere.example.test".into(),
+                }],
+                cc: vec![],
+                bcc: vec![],
+                subject: "Tax return for Alice".into(),
+                text: Some("hello".into()),
+                html: None,
+                attachments: vec![],
+                in_reply_to: None,
+                references: vec![],
+            },
+        )
+        .unwrap();
+    assert_eq!(queued.status, OutboxStatus::Queued);
+    assert_eq!(core.run_outbox(id.clone()).unwrap().failed, 1);
+    let row = &core.outbox(id.clone()).unwrap()[0];
+    assert_eq!(row.status, OutboxStatus::Failed);
+    assert!(row
+        .last_error
+        .as_deref()
+        .unwrap()
+        .contains("no mail server"));
+
+    // The log says the Outbox failed and nothing of the mail.
+    let text = core.diagnostic_log_text().unwrap();
+    assert!(text.contains("1 failed"), "{text}");
+    for secret in ["Tax return", "Alice", "elsewhere.example.test"] {
+        assert!(!text.contains(secret), "{text}");
+    }
+}
+
+#[test]
+fn seeding_again_adds_mail_without_repeating_ids() {
+    let dir = TempDir::new().unwrap();
+    let (core, id) = demo(&dir, &Time::now(), 40);
+    assert_eq!(core.seed_demo_mailbox(id.clone(), 20).unwrap(), 20);
+    assert_eq!(all_messages(&core, &id).len(), 60);
+}
+
+fn flag_rule(from: &str) -> RuleInfo {
+    RuleInfo {
+        id: String::new(),
+        name: "Flag friends".into(),
+        enabled: true,
+        on_server: false,
+        conditions: RuleConditions {
+            from: vec![from.into()],
+            ..RuleConditions::default()
+        },
+        actions: vec![RuleAction::Flag],
+    }
+}
+
+#[test]
+fn a_pass_runs_the_rules_and_proposes_without_moving_anything() {
+    let dir = TempDir::new().unwrap();
+    let time = Time::now();
+    let (core, id) = demo(&dir, &time, 60);
+    local_organizer(&core);
+    core.rule_save(flag_rule("friends.example.test")).unwrap();
+    core.organize_look(id.clone()).unwrap();
+
+    // The first pass only marks where the Inbox stands.
+    let first = core.automation_pass(id.clone()).unwrap();
+    assert_eq!(first.stopped, None);
+    assert!(first.rules.as_ref().unwrap().first_run);
+    assert_eq!(first.model, Some(AutomationModel::Ran { pending: 0 }));
+
+    // New mail arrives a day later.
+    time.advance_secs(DAY);
+    core.seed_demo_mailbox(id.clone(), 30).unwrap();
+    let before: Vec<_> = all_messages(&core, &id)
+        .iter()
+        .map(|m| (m.id, m.folder_id))
+        .collect();
+    let second = core.automation_pass(id.clone()).unwrap();
+    let rules = second.rules.clone().unwrap();
+    assert!(rules.processed > 0 && rules.changed > 0, "{rules:?}");
+    let Some(AutomationModel::Ran { pending }) = second.model else {
+        panic!("{second:?}");
+    };
+    assert!(pending > 0);
+    assert_eq!(
+        core.organize_proposals(id.clone()).unwrap().len() as u32,
+        pending
+    );
+    let after: Vec<_> = all_messages(&core, &id)
+        .iter()
+        .map(|m| (m.id, m.folder_id))
+        .collect();
+    assert_eq!(before, after, "a proposal moves nothing");
+}
+
+#[test]
+fn on_battery_the_rules_run_and_the_model_does_not() {
+    let dir = TempDir::new().unwrap();
+    let time = Time::now();
+    let (core, id) = demo(&dir, &time, 60);
+    local_organizer(&core);
+    core.rule_save(flag_rule("friends.example.test")).unwrap();
+    core.organize_look(id.clone()).unwrap();
+    core.automation_pass(id.clone()).unwrap();
+    let calls = core.ai_log(0, 100).unwrap().len();
+
+    core.set_power_override(Some(PowerState::Battery));
+    assert_eq!(core.power_state(), PowerState::Battery);
+    time.advance_secs(DAY);
+    core.seed_demo_mailbox(id.clone(), 30).unwrap();
+    let report = core.automation_pass(id.clone()).unwrap();
+    assert_eq!(report.model, Some(AutomationModel::OnBattery));
+    assert!(report.rules.unwrap().changed > 0);
+    assert_eq!(
+        core.ai_log(0, 100).unwrap().len(),
+        calls,
+        "no request was made"
+    );
+
+    core.set_power_override(Some(PowerState::Mains));
+    time.advance_secs(DAY);
+    let report = core.automation_pass(id).unwrap();
+    assert!(matches!(report.model, Some(AutomationModel::Ran { .. })));
+}
+
+#[test]
+fn the_core_reads_the_power_state_itself() {
+    let dir = TempDir::new().unwrap();
+    let (core, _) = demo(&dir, &Time::now(), 1);
+    core.set_power_override(None);
+    let own = match lazymail_ai::power_source() {
+        lazymail_ai::PowerSource::Battery => PowerState::Battery,
+        lazymail_ai::PowerSource::Mains => PowerState::Mains,
+        lazymail_ai::PowerSource::Unknown => PowerState::Unknown,
+    };
+    assert_eq!(core.power_state(), own);
+}
+
+#[test]
+fn hosted_and_cloud_engines_are_not_used_in_the_background() {
+    let dir = TempDir::new().unwrap();
+    let time = Time::now();
+    let (core, id) = demo(&dir, &time, 40);
+    core.ai_set_account_allows_cloud(id.clone(), true).unwrap();
+
+    // Nothing chosen: the hosted engine is the default.
+    let report = core.automation_pass(id.clone()).unwrap();
+    assert_eq!(report.model, Some(AutomationModel::EngineNotLocal));
+
+    core.ai_set_task_engine("organize".into(), Some("fixture-cloud".into()))
+        .unwrap();
+    time.advance_secs(DAY);
+    let report = core.automation_pass(id).unwrap();
+    assert_eq!(report.model, Some(AutomationModel::EngineNotLocal));
+    assert!(core.ai_log(0, 10).unwrap().is_empty());
+}
+
+#[test]
+fn proposals_for_new_mail_can_be_turned_off() {
+    let dir = TempDir::new().unwrap();
+    let time = Time::now();
+    let (core, id) = demo(&dir, &time, 40);
+    local_organizer(&core);
+    assert!(core.organize_proposals_on().unwrap());
+    core.set_organize_proposals(false).unwrap();
+    assert!(!core.organize_proposals_on().unwrap());
+    let report = core.automation_pass(id.clone()).unwrap();
+    assert_eq!(report.model, Some(AutomationModel::ProposalsOff));
+    core.set_organize_proposals(true).unwrap();
+    assert!(core.organize_proposals_on().unwrap());
+}
+
+#[test]
+fn passes_close_together_are_one() {
+    let dir = TempDir::new().unwrap();
+    let time = Time::now();
+    let (core, id) = demo(&dir, &time, 20);
+    assert_eq!(core.automation_pass(id.clone()).unwrap().stopped, None);
+    let again = core.automation_pass(id.clone()).unwrap();
+    assert_eq!(
+        again.stopped,
+        Some(AutomationStop::Debounced {
+            retry_after_seconds: 30
+        })
+    );
+    time.advance_secs(10);
+    assert_eq!(
+        core.automation_pass(id.clone()).unwrap().stopped,
+        Some(AutomationStop::Debounced {
+            retry_after_seconds: 20
+        })
+    );
+    time.advance_secs(25);
+    assert_eq!(core.automation_pass(id).unwrap().stopped, None);
+}
+
+fn mail_item(id: &str) -> AiItem {
+    AiItem {
+        kind: AiItemKind::Mail,
+        account_id: Some(id.to_string()),
+        decrypted: false,
+        title: "Corner Shop <orders@shop.example.test>".into(),
+        text: "Your order has shipped.".into(),
+    }
+}
+
+fn request(id: &str, engine: &str) -> AiTaskRequest {
+    AiTaskRequest {
+        name: "sort".into(),
+        instructions: "Sort this mail.".into(),
+        items: vec![mail_item(id)],
+        schema_json: Some(
+            r#"{"type":"object","properties":{"senders":{"type":"array"}},"required":["senders"]}"#
+                .into(),
+        ),
+        size_limit: 5000,
+        max_output_tokens: 300,
+        engine_id: Some(engine.into()),
+    }
+}
+
+#[test]
+fn an_estimate_names_the_recipient_and_covers_the_cost_that_follows() {
+    let dir = TempDir::new().unwrap();
+    let (core, id) = demo(&dir, &Time::now(), 10);
+
+    // Nothing may leave for a cloud engine until the account allows it.
+    assert!(core.ai_estimate(request(&id, "fixture-cloud")).is_err());
+    core.ai_set_account_allows_cloud(id.clone(), true).unwrap();
+
+    let local = core.ai_estimate(request(&id, "fixture-local")).unwrap();
+    assert_eq!(local.class, AiEngineClass::Local);
+    assert_eq!(local.recipient, "");
+    assert_eq!(local.max_cost_usd, None);
+
+    let cloud = core.ai_estimate(request(&id, "fixture-cloud")).unwrap();
+    assert_eq!(cloud.class, AiEngineClass::Cloud);
+    assert_eq!(cloud.recipient, "Fixture cloud");
+    assert_eq!(cloud.items_sent, 1);
+    let most = cloud.max_cost_usd.unwrap();
+    assert!(most > 0.0);
+
+    // An estimate keeps nothing to run, and the real run costs no more than it said.
+    let plan = core.ai_prepare(request(&id, "fixture-cloud")).unwrap();
+    assert_eq!(plan.max_cost_usd, Some(most));
+    let answer = core.ai_run(plan.plan_id, None).unwrap();
+    assert!(answer.cost_usd.unwrap() <= most);
+}
+
+#[test]
+fn organize_shows_what_a_look_would_cost_before_it_runs() {
+    let dir = TempDir::new().unwrap();
+    let (core, id) = demo(&dir, &Time::now(), 60);
+    core.ai_set_account_allows_cloud(id.clone(), true).unwrap();
+    core.ai_set_task_engine("organize".into(), Some("fixture-cloud".into()))
+        .unwrap();
+
+    let estimate = core.organize_estimate(id.clone()).unwrap();
+    assert_eq!(estimate.class, AiEngineClass::Cloud);
+    assert_eq!(estimate.recipient, "Fixture cloud");
+    assert!(estimate.items_sent > 0);
+    let most = estimate.max_cost_usd.unwrap();
+
+    // The fixture calls the bulk senders mixed, so single emails follow the sender requests.
+    let report = core.organize_look(id.clone()).unwrap();
+    assert!(report.mixed > 0 && report.emails > 0, "{report:?}");
+    assert!(report.cost_usd.unwrap() <= most);
+    assert!(report.asked + report.emails <= estimate.items_sent);
+
+    // Once every sender has an answer there is nothing left to send.
+    let again = core.organize_estimate(id).unwrap();
+    assert_eq!(again.items_sent, 0);
+}
+
+#[test]
+fn the_log_forgets_after_fourteen_days() {
+    let dir = TempDir::new().unwrap();
+    let time = Time::now();
+    let (core, id) = demo(&dir, &time, 10);
+    assert!(core.ai_estimate(request(&id, "fixture-cloud")).is_err());
+    let lines = core.diagnostic_log();
+    assert!(lines.iter().any(|l| l.kind == "ai_error"), "{lines:?}");
+
+    time.advance_secs(15 * DAY);
+    core.hold_lease().unwrap();
+    assert!(core.diagnostic_log().iter().all(|l| l.kind != "ai_error"));
+    core.clear_diagnostic_log();
+    assert!(core.diagnostic_log().is_empty());
+}

@@ -237,6 +237,14 @@ impl Shared {
         Ok(self.org_result(&acc, r)?.into())
     }
 
+    pub(crate) async fn organize_estimate(&self, account_id: &str) -> Result<crate::AiEstimate> {
+        let acc = self.account(account_id)?;
+        let org = self.organizer(&acc)?;
+        let scope = self.org_scope(&acc)?;
+        let tasks = self.org_result(&acc, org.look_tasks(&scope))?;
+        self.ai_estimate_tasks(TASK, tasks).await
+    }
+
     pub(crate) fn organize_plan(&self, account_id: &str) -> Result<OrganizePlan> {
         let acc = self.account(account_id)?;
         let org = self.organizer(&acc)?;

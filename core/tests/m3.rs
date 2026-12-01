@@ -703,14 +703,10 @@ fn unsubscribing_archiving_and_the_digest_work_through_the_facade() {
     // The account does not allow the engine, so the newsletter is listed without a summary and
     // the model is never asked.
     let (start, end) = (1_672_704_000, 1_672_704_000 + 86_400);
+    // The machine running the tests may be on battery.
+    core.set_power_override(Some(PowerState::Mains));
     let built = core
-        .digest_build(
-            id.clone(),
-            "2023-01-03".into(),
-            start,
-            end,
-            PowerState::Mains,
-        )
+        .digest_build(id.clone(), "2023-01-03".into(), start, end)
         .unwrap();
     let DigestResult::Built { digest } = built else {
         panic!("{built:?}");
@@ -719,14 +715,8 @@ fn unsubscribing_archiving_and_the_digest_work_through_the_facade() {
     assert_eq!(digest.entries[0].summary, None);
     assert_eq!(env.model_calls(), 0);
     assert_eq!(
-        core.digest_build(
-            id.clone(),
-            "2023-01-03".into(),
-            start,
-            end,
-            PowerState::Mains
-        )
-        .unwrap(),
+        core.digest_build(id.clone(), "2023-01-03".into(), start, end,)
+            .unwrap(),
         DigestResult::Exists
     );
     assert_eq!(

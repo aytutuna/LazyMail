@@ -3,11 +3,12 @@ use std::time::SystemTime;
 
 use lazymail_accounts::{AuthFailure, Event, MailAccess};
 use lazymail_imap::Imap;
-use lazymail_smtp::{build, Address, Attachment, Auth, Draft, Outbox, SentBox};
+use lazymail_smtp::{build, Address, Attachment, Auth, Draft, Outbox, SendError, SentBox, Smtp};
 use lazymail_store::{Flags, OutboxState, Store};
 
 use crate::callbacks::Tokens;
-use crate::error::{invalid, not_found, Result};
+use crate::error::{invalid, not_found, CoreError, Result};
+use crate::facade::Core;
 use crate::shared::{AccountRt, Shared};
 use crate::types::{MailAddress, OutboxEntry, OutboxReport, OutgoingMessage};
 
@@ -169,11 +170,49 @@ impl Shared {
         Ok(())
     }
 
+    /// The largest message the account's mail server takes, for the warning before a message
+    /// with big attachments is sent. None when the server names no limit, and for accounts that
+    /// send through Graph or have no server.
+    pub(crate) async fn smtp_size_limit(&self, account_id: &str) -> Result<Option<u64>> {
+        let acc = self.account(account_id)?;
+        if acc.mode() != MailAccess::Imap {
+            return Ok(None);
+        }
+        let account = acc.account.lock().unwrap().clone();
+        let auth = if account.provider.uses_microsoft_sign_in() {
+            Auth::OAuth
+        } else if let Some(p) = acc.password() {
+            Auth::Password(p)
+        } else {
+            return Err(CoreError::SignIn {
+                detail: AuthFailure::AppPasswordRequired.message().to_string(),
+            });
+        };
+        let fail = |e: SendError| match e {
+            SendError::Auth(f) => CoreError::SignIn {
+                detail: f.message().to_string(),
+            },
+            SendError::Permanent(detail) => CoreError::Unsupported { detail },
+            SendError::Temporary(detail)
+            | SendError::Offline(detail)
+            | SendError::Unsure(detail) => CoreError::Network { detail },
+        };
+        let mut smtp = Smtp::new(&account, &auth, &self.tokens, acc.pinned.as_deref())
+            .await
+            .map_err(fail)?;
+        let limit = smtp.size_limit().await;
+        smtp.close().await;
+        limit.map_err(fail)
+    }
+
     /// Sends what is due and files the Sent copies.
     pub(crate) async fn run_outbox(&self, acc: &AccountRt) -> Result<OutboxReport> {
         let report = match acc.mode() {
             MailAccess::Imap => self.run_imap_outbox(acc).await?,
             MailAccess::Graph => self.run_graph_outbox(acc).await?,
+            #[cfg(feature = "dev-fixture")]
+            MailAccess::None => self.run_demo_outbox(acc)?,
+            #[cfg(not(feature = "dev-fixture"))]
             MailAccess::None => OutboxReport::default(),
         };
         self.emit_outbox(acc, report);
@@ -337,6 +376,16 @@ impl SentBox for NoSentBox {
 
     async fn append(&self, _: &[u8]) -> std::result::Result<(), String> {
         Err("no Sent folder".into())
+    }
+}
+
+#[uniffi::export]
+impl Core {
+    /// The largest message the account's mail server takes, in bytes, for a warning before a
+    /// message with big attachments goes out. None when the server names no limit; it is also
+    /// None for accounts that send through Graph or have no server.
+    pub fn smtp_size_limit(&self, account_id: String) -> Result<Option<u64>, CoreError> {
+        self.run(self.shared.smtp_size_limit(&account_id))
     }
 }
 

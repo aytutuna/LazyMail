@@ -1,4 +1,5 @@
 mod ai;
+mod automation;
 mod engine_check;
 mod organize;
 mod rules;
@@ -156,6 +157,9 @@ enum Command {
     /// Rules, rules on the server, unsubscribing, archiving and the digest
     #[command(subcommand)]
     Rules(rules::RulesCmd),
+    /// What runs after new mail, the diagnostic log and the mail server's size limit
+    #[command(subcommand)]
+    Automation(automation::AutomationCmd),
 }
 
 #[derive(Subcommand)]
@@ -530,6 +534,7 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
         Command::Ai(c) => ai::ai(&core, c),
         Command::Organize { account, action } => organize::organize(&core, account, action),
         Command::Rules(c) => rules::rules(&core, c),
+        Command::Automation(c) => automation::automation(&core, c),
         Command::EngineCheck { .. } | Command::CleanHtml => {
             unreachable!("handled before the core opens")
         }
