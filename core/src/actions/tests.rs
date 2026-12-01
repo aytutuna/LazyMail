@@ -489,7 +489,7 @@ fn emptying_a_gmail_folder_asks_about_what_the_server_holds() {
         select_n("[Gmail]/Trash", 9, 2),
         select_n("[Gmail]/Trash", 9, 2),
     ));
-    assert_eq!(r.core.empty_folder("g1".into(), trash, true).unwrap(), 1);
+    assert_eq!(r.core.empty_folder("g1".into(), trash, true).unwrap(), 2);
     replay.finish().unwrap();
     let left = r
         .acc
@@ -583,4 +583,246 @@ fn the_persons_actions_leave_alazys_settings_messages_alone() {
     // The label itself is not the person's to put on or take off.
     let e = refused(c.edit_label("g1".into(), plain, SETTINGS_FOLDER.into(), true));
     assert!(e.contains("not a label"), "{e}");
+}
+
+struct GraphTokens;
+
+impl TokenProvider for GraphTokens {
+    fn access_token(&self, _: String, _: String, _: TokenResource) -> Result<String, TokenFailure> {
+        Ok("tok".into())
+    }
+}
+
+/// A core with one Graph account whose mail is a local mock server.
+struct GraphRig {
+    _dir: tempfile::TempDir,
+    rt: tokio::runtime::Runtime,
+    server: wiremock::MockServer,
+    core: Core,
+    acc: Arc<AccountRt>,
+}
+
+fn graph_rig() -> GraphRig {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("data")).unwrap();
+    let core = Core::with_clock(
+        &dir.path().join("data"),
+        "test",
+        Box::new(DevKey::open(dir.path().join("dev.key")).unwrap()),
+        Box::new(GraphTokens),
+        system_clock(),
+    )
+    .unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let server = rt.block_on(wiremock::MockServer::start());
+    let account_dir = core.shared.dir.join("accounts").join("o1");
+    std::fs::create_dir_all(&account_dir).unwrap();
+    let mut account = Account::new("o1", Provider::Other, "me@outlook.example", "Me");
+    account.mail = lazymail_accounts::MailAccess::Graph;
+    let made = core
+        .shared
+        .make_account(&account_dir, account, None, None)
+        .unwrap();
+    let graph =
+        lazymail_graph::Graph::with_base_url("o1", core.shared.tokens.clone(), &server.uri());
+    let acc = Arc::new(AccountRt {
+        id: made.id.clone(),
+        dir: made.dir.clone(),
+        account: made.account.clone(),
+        signin: made.signin.clone(),
+        store: made.store.clone(),
+        pinned: None,
+        imap: Mutex::new(None),
+        graph: Arc::new(graph),
+        wake: made.wake.clone(),
+        stop: Mutex::new(lazymail_imap::Stop::new()),
+        thread: Mutex::new(None),
+    });
+    core.shared.accounts.lock().unwrap().push(acc.clone());
+    GraphRig {
+        _dir: dir,
+        rt,
+        server,
+        core,
+        acc,
+    }
+}
+
+impl GraphRig {
+    fn answer(&self, verb: &str, p: &str, body: serde_json::Value) {
+        use wiremock::matchers::{method, path};
+        self.rt.block_on(
+            wiremock::Mock::given(method(verb))
+                .and(path(p))
+                .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(body))
+                .mount(&self.server),
+        );
+    }
+
+    fn requests(&self) -> Vec<(String, String)> {
+        self.rt
+            .block_on(self.server.received_requests())
+            .unwrap()
+            .iter()
+            .map(|r| (r.method.to_string(), r.url.path().to_string()))
+            .collect()
+    }
+
+    /// Inbox and Trash folders and one message in the Inbox.
+    fn mailbox(&self) -> (i64, i64, i64) {
+        let s = self.acc.store.lock().unwrap();
+        let inbox = s
+            .upsert_remote_folder("inbox-id", "Inbox", Some("inbox"))
+            .unwrap();
+        let trash = s
+            .upsert_remote_folder("trash-id", "Deleted Items", Some("trash"))
+            .unwrap();
+        let id = s
+            .insert_message(&NewMessage {
+                folder_id: inbox.id,
+                graph_id: Some("m1".into()),
+                subject: "hello".into(),
+                message_id: Some("m1@example.com".into()),
+                body_text: Some("hello".into()),
+                ..Default::default()
+            })
+            .unwrap();
+        (id, inbox.id, trash.id)
+    }
+
+    fn folder_of(&self, id: i64) -> i64 {
+        self.acc
+            .store
+            .lock()
+            .unwrap()
+            .message(id)
+            .unwrap()
+            .unwrap()
+            .folder_id
+    }
+}
+
+#[test]
+fn a_graph_trash_is_undone_by_moving_the_message_back() {
+    let r = graph_rig();
+    let (id, inbox, trash) = r.mailbox();
+    r.answer(
+        "POST",
+        "/me/messages/m1/move",
+        serde_json::json!({ "id": "m1" }),
+    );
+
+    r.core.trash_message("o1".into(), id).unwrap();
+    assert_eq!(r.folder_of(id), trash);
+    assert_eq!(
+        r.core.undo_last("o1".into()).unwrap(),
+        Some(UndoResult::Restored)
+    );
+    assert_eq!(r.folder_of(id), inbox);
+    let moves: Vec<_> = r
+        .requests()
+        .into_iter()
+        .filter(|(m, _)| m == "POST")
+        .collect();
+    assert_eq!(moves.len(), 2);
+}
+
+#[test]
+fn a_graph_archive_makes_the_archive_folder() {
+    let r = graph_rig();
+    let (id, _, _) = r.mailbox();
+    r.answer(
+        "POST",
+        "/me/mailFolders",
+        serde_json::json!({ "id": "arch-id" }),
+    );
+    r.answer(
+        "POST",
+        "/me/messages/m1/move",
+        serde_json::json!({ "id": "m1" }),
+    );
+
+    r.core.archive_message("o1".into(), id).unwrap();
+    let s = r.acc.store.lock().unwrap();
+    let archive = s
+        .folders()
+        .unwrap()
+        .into_iter()
+        .find(|f| f.role.as_deref() == Some("archive"))
+        .expect("an Archive folder");
+    assert_eq!(archive.name, "Archive");
+    assert_eq!(s.message(id).unwrap().unwrap().folder_id, archive.id);
+}
+
+#[test]
+fn a_graph_folder_holding_mail_is_not_deleted_or_emptied_unasked() {
+    let r = graph_rig();
+    let (_, _, trash) = r.mailbox();
+    let projects = r
+        .acc
+        .store
+        .lock()
+        .unwrap()
+        .upsert_remote_folder("proj-id", "Projects", None)
+        .unwrap();
+    r.answer(
+        "GET",
+        "/me/mailFolders/proj-id",
+        serde_json::json!({ "totalItemCount": 4 }),
+    );
+    r.answer(
+        "GET",
+        "/me/mailFolders/trash-id",
+        serde_json::json!({ "totalItemCount": 2 }),
+    );
+
+    let e = refused(
+        r.core
+            .delete_folder("o1".into(), MailView::Folder { id: projects.id }, false),
+    );
+    assert!(e.contains("4 messages"), "{e}");
+    let e = refused(r.core.empty_folder("o1".into(), trash, false));
+    assert!(e.contains("2 messages"), "{e}");
+
+    let sent = r.requests();
+    assert!(
+        sent.iter()
+            .all(|(m, p)| m == "GET" && !p.contains("permanentDelete")),
+        "{sent:?}"
+    );
+    assert!(r
+        .acc
+        .store
+        .lock()
+        .unwrap()
+        .folder(projects.id)
+        .unwrap()
+        .is_some());
+}
+
+#[test]
+fn a_folder_cannot_be_renamed_into_itself_and_alazy_is_kept_in_any_case() {
+    let r = rig();
+    let (id, _, _) = message(&r.acc.store, &["Receipts"]);
+    let view = MailView::Label {
+        name: "Receipts".into(),
+    };
+    let e = refused(
+        r.core
+            .rename_folder("g1".into(), view.clone(), "Receipts/2024".into()),
+    );
+    assert!(e.contains("inside itself"), "{e}");
+    assert_eq!(r.labels(id), vec!["Receipts".to_string()]);
+
+    for name in ["alazy", "ALAZY"] {
+        let e = refused(r.core.create_folder("g1".into(), name.into()));
+        assert!(e.contains("settings"), "{e}");
+        let e = refused(r.core.edit_label("g1".into(), id, name.into(), true));
+        assert!(e.contains("not a label"), "{e}");
+        let e = refused(r.core.rename_folder("g1".into(), view.clone(), name.into()));
+        assert!(e.contains("settings"), "{e}");
+        let label = MailView::Label { name: name.into() };
+        let e = refused(r.core.delete_folder("g1".into(), label, false));
+        assert!(e.contains("settings"), "{e}");
+    }
 }

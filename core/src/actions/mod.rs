@@ -93,7 +93,7 @@ fn check_name(name: &str) -> Result<()> {
     if name.is_empty() || name != name.trim() || name.chars().any(char::is_control) {
         return Err(invalid("that is not a folder name"));
     }
-    if name == SETTINGS_FOLDER {
+    if name.eq_ignore_ascii_case(SETTINGS_FOLDER) {
         return Err(invalid("that name is kept for Alazy's own settings"));
     }
     Ok(())
@@ -329,7 +329,10 @@ impl Shared {
         label: &str,
         on: bool,
     ) -> Result<()> {
-        if label.is_empty() || label.starts_with('\\') || label == SETTINGS_FOLDER {
+        if label.is_empty()
+            || label.starts_with('\\')
+            || label.eq_ignore_ascii_case(SETTINGS_FOLDER)
+        {
             return Err(invalid("that is not a label the person can edit"));
         }
         let acc = self.account(account_id)?;
@@ -364,7 +367,7 @@ impl Shared {
                 Target::Label(name.clone())
             }
         };
-        if target.name() == SETTINGS_FOLDER {
+        if target.name().eq_ignore_ascii_case(SETTINGS_FOLDER) {
             return Err(invalid("that folder holds Alazy's own settings"));
         }
         Ok(target)
@@ -413,6 +416,10 @@ impl Shared {
         check_name(name)?;
         let acc = self.account(account_id)?;
         let target = self.target(&acc, view)?;
+        let old = target.name();
+        if name.starts_with(old) && name[old.len()..].starts_with(['/', '.']) {
+            return Err(invalid("a folder cannot be moved inside itself"));
+        }
         match (acc.mode(), &target) {
             (MailAccess::Imap, t) => {
                 on_imap(&acc, async |c| {
