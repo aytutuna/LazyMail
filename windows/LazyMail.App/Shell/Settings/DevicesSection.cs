@@ -20,7 +20,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         AutomationProperties.SetAutomationId(message, "DevicesState");
         into.Children.Add(message);
 
-        if (view.CanSetUp) into.Children.Add(Act("DevicesSetUp", async () => await Report(await Host.Read(c => c.SetupSettings()))));
+        if (view.CanSetUp) into.Children.Add(Act("DevicesSetUp", async () => await Report(await Save(c => c.SetupSettings()))));
         if (view.CanJoin) into.Children.Add(await JoinThisDevice());
         if (view.CanRecover) into.Children.Add(Recover());
         if (view.CanStartNewKey) into.Children.Add(Act("DevicesStartNewKey", StartNewKey));
@@ -47,12 +47,12 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         panel.Children.Add(Row(
             Act("DevicesAskJoin", async () =>
             {
-                await Host.Read(c => c.RequestJoin());
+                await Save(c => c.RequestJoin());
                 await Rebuild();
             }),
             Act("DevicesCheckAnswers", async () =>
             {
-                await Host.Read(c => c.PullSettings());
+                await Save(c => c.PullSettings());
                 await Rebuild();
             })));
         foreach (var offer in await Host.Read(c => c.JoinOffers()))
@@ -63,7 +63,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
             panel.Children.Add(typed);
             panel.Children.Add(Act("DevicesJoinFinish", async () =>
             {
-                await Host.Read(c => c.FinishJoin(offer.DeviceId, typed.Text.Trim()));
+                await Save(c => c.FinishJoin(offer.DeviceId, typed.Text.Trim()));
                 await Rebuild();
             }));
         }
@@ -84,7 +84,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
                 Act("DevicesRecoverButton", async () =>
                 {
                     var typed = code.Text.Trim();
-                    await Host.Read(c => c.Recover(typed));
+                    await Save(c => c.Recover(typed));
                     await Rebuild();
                 }),
             },
@@ -98,7 +98,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         var names = warning.Devices.Length == 0 ? Strings.Get("DevicesNoOthers") : string.Join(", ", warning.Devices);
         var text = string.Format(Strings.Get("DevicesNewKeyAsk"), names, warning.Changes);
         if (!await Ask("DevicesStartNewKey", text, "DevicesStartNewKey")) return;
-        await ShowRecoveryCode(await Host.Read(c => c.StartNewKey()));
+        await ShowRecoveryCode(await Save(c => c.StartNewKey()));
         await Rebuild();
     }
 
@@ -116,7 +116,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
                 Act("DevicesAllow", () => Allow(request), name: string.Format(Strings.Get("DevicesAllowNamed"), request.Name)),
                 Act("DevicesDeny", async () =>
                 {
-                    await Host.Read(c => c.DenyJoin(request.Nonce));
+                    await Save(c => c.DenyJoin(request.Nonce));
                     await Rebuild();
                 }, name: string.Format(Strings.Get("DevicesDenyNamed"), request.Name))));
         }
@@ -126,7 +126,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
     // Both screens show a 4-digit code and each is typed on the other.
     async Task Allow(JoinRequest request)
     {
-        await Host.Read(c => c.OfferJoin(request.Nonce));
+        await Save(c => c.OfferJoin(request.Nonce));
         var mine = await Host.Read(c => c.JoinCode(request.Nonce));
         var typed = new TextBox { Header = string.Format(Strings.Get("DevicesTypeCode"), request.Name), MinWidth = 160 };
         AutomationProperties.SetName(typed, string.Format(Strings.Get("DevicesTypeCode"), request.Name));
@@ -137,7 +137,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         };
         if (!await Dialog(Strings.Get("DevicesAllowTitle"), content, "DevicesAllow", "Cancel")) return;
         var entered = typed.Text.Trim();
-        await Host.Read(c => c.ApproveJoin(request.Nonce, entered));
+        await Save(c => c.ApproveJoin(request.Nonce, entered));
         await Rebuild();
     }
 
@@ -177,7 +177,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         if (losing.Length > 0) text += "\n\n" + string.Format(Strings.Get("DevicesRemoveLoses"), losing);
         if (!await Ask("DevicesRemove", text, "DevicesRemove")) return;
         var keep = Keep(all, device.Id);
-        var code = await Host.Read(c => c.RemoveDevice(device.Id, keep));
+        var code = await Save(c => c.RemoveDevice(device.Id, keep));
         await ShowRecoveryCode(code);
         await ShowSignOutLinks();
         await Rebuild();
@@ -190,7 +190,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         if (losing.Length > 0) text += "\n\n" + string.Format(Strings.Get("DevicesRemoveLoses"), losing);
         if (!await Ask("DevicesNewRecoveryCode", text, "DevicesNewRecoveryCode")) return;
         var keep = Keep(all, null);
-        await ShowRecoveryCode(await Host.Read(c => c.ReissueRecovery(keep)));
+        await ShowRecoveryCode(await Save(c => c.ReissueRecovery(keep)));
         await Rebuild();
     }
 
@@ -207,11 +207,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         var panel = new StackPanel { Spacing = 4, Children = { Line(Strings.Get("DevicesSignOutBody")) } };
         foreach (var (_, page) in pages)
         {
-            var uri = new Uri(page!);
-            var link = new HyperlinkButton { Content = uri.IdnHost, Padding = new Thickness(0) };
-            AutomationProperties.SetName(link, uri.IdnHost);
-            link.Click += async (_, _) => await LinkPrompt.AskAndOpen(Root, uri);
-            panel.Children.Add(link);
+            panel.Children.Add(InlineLink(new Uri(page!)));
         }
         await Dialog(Strings.Get("DevicesSignOutTitle"), panel, null, "Close");
     }
@@ -235,7 +231,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         panel.Children.Add(Note(Strings.Get("DevicesMainBody")));
         panel.Children.Add(Pick("DevicesMain", choices, main ?? "", async value =>
         {
-            await Host.Read(c => c.SetMainComputer(value.Length == 0 ? null : value));
+            await Save(c => c.SetMainComputer(value.Length == 0 ? null : value));
             await Rebuild();
         }));
         if (holder is not null)

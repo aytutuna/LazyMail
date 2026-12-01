@@ -21,6 +21,7 @@ abstract class SettingsSection : UserControl
     readonly StackPanel body = new() { Spacing = 12 };
     readonly InfoBar error = new() { Severity = InfoBarSeverity.Error, IsOpen = false };
     bool building;
+    bool again;
 
     protected SettingsSection(SettingsContext ctx, string titleKey)
     {
@@ -35,8 +36,11 @@ abstract class SettingsSection : UserControl
             Ctx.Host.Event += OnEvent;
             await Rebuild();
         };
-        Unloaded += (_, _) => Ctx.Host.Event -= OnEvent;
+        Unloaded += (_, _) => Detach();
     }
+
+    // The window calls this when it closes, in case WinUI does not raise Unloaded then.
+    public void Detach() => Ctx.Host.Event -= OnEvent;
 
     protected SettingsContext Ctx { get; }
     protected CoreHost Host => Ctx.Host;
@@ -52,24 +56,70 @@ abstract class SettingsSection : UserControl
 
     protected virtual Task Handle(CoreEvent e) => Wants(e) ? Rebuild() : Task.CompletedTask;
 
+    // A request that arrives while a rebuild runs is not lost: the rebuild runs once more when it ends.
     protected async Task Rebuild()
     {
-        if (building) return;
+        if (building)
+        {
+            again = true;
+            return;
+        }
         building = true;
         try
         {
-            var next = new StackPanel { Spacing = 12 };
-            await Fill(next);
-            body.Children.Clear();
-            body.Children.Add(next);
-        }
-        catch (CoreException e)
-        {
-            ShowError(e);
+            do
+            {
+                again = false;
+                try
+                {
+                    var typed = Typed(body);
+                    var next = new StackPanel { Spacing = 12 };
+                    await Fill(next);
+                    Restore(next, typed);
+                    body.Children.Clear();
+                    body.Children.Add(next);
+                }
+                catch (Exception e)
+                {
+                    ShowError(e);
+                }
+            } while (again);
         }
         finally
         {
             building = false;
+        }
+    }
+
+    static IEnumerable<UIElement> Controls(UIElement root)
+    {
+        yield return root;
+        if (root is not Panel panel) yield break;
+        foreach (var child in panel.Children)
+            foreach (var inner in Controls(child)) yield return inner;
+    }
+
+    // What the person has typed, by the control's name, so a redraw does not wipe a half-typed code.
+    static Dictionary<string, string> Typed(UIElement root)
+    {
+        var typed = new Dictionary<string, string>();
+        foreach (var control in Controls(root))
+        {
+            var name = AutomationProperties.GetName(control);
+            if (name.Length == 0) continue;
+            if (control is TextBox { Text.Length: > 0 } box) typed[name] = box.Text;
+            else if (control is PasswordBox { Password.Length: > 0 } password) typed[name] = password.Password;
+        }
+        return typed;
+    }
+
+    static void Restore(UIElement root, Dictionary<string, string> typed)
+    {
+        foreach (var control in Controls(root))
+        {
+            if (!typed.TryGetValue(AutomationProperties.GetName(control), out var text)) continue;
+            if (control is TextBox box) box.Text = text;
+            else if (control is PasswordBox password) password.Password = text;
         }
     }
 
@@ -164,10 +214,33 @@ abstract class SettingsSection : UserControl
         {
             await action();
         }
-        catch (CoreException e)
+        catch (Exception e)
         {
             ShowError(e);
         }
+    }
+
+    // The settings folder and the AI settings each take their writes one at a time, in the order asked.
+    const string SettingsQueue = "settings";
+    const string AiQueue = "ai";
+
+    protected Task Save(Action<Core> call) => Host.Write(SettingsQueue, call);
+
+    protected Task<T> Save<T>(Func<Core, T> call) => Host.Write(SettingsQueue, call);
+
+    protected Task SaveAi(Action<Core> call) => Host.Write(AiQueue, call);
+
+    // A link inside a dialog opens from the dialog itself: WinUI shows one dialog at a time, so the
+    // address is written out here instead of asked about in a second one.
+    protected static UIElement InlineLink(Uri uri)
+    {
+        var link = new HyperlinkButton { Content = uri.IdnHost, Padding = new Thickness(0) };
+        AutomationProperties.SetName(link, uri.IdnHost);
+        link.Click += async (_, _) =>
+        {
+            if (uri.Scheme == Uri.UriSchemeHttps) await Windows.System.Launcher.LaunchUriAsync(uri);
+        };
+        return new StackPanel { Children = { link, new TextBlock { Text = uri.AbsoluteUri, IsTextSelectionEnabled = true, TextWrapping = TextWrapping.Wrap } } };
     }
 
     protected Task Tell(string titleKey, string text) => Dialog(Strings.Get(titleKey), Line(text), null, "Close");

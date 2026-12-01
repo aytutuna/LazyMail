@@ -96,12 +96,7 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
         var panel = new StackPanel { Spacing = 4 };
         for (var i = 0; i < help.Steps.Length; i++) panel.Children.Add(Line($"{i + 1}. {help.Steps[i]}"));
         if (Uri.TryCreate(help.Url, UriKind.Absolute, out var uri))
-        {
-            var link = new HyperlinkButton { Content = uri.IdnHost, Padding = new Thickness(0) };
-            AutomationProperties.SetName(link, uri.IdnHost);
-            link.Click += async (_, _) => await LinkPrompt.AskAndOpen(Root, uri);
-            panel.Children.Add(link);
-        }
+            panel.Children.Add(InlineLink(uri));
         return panel;
     }
 
@@ -142,6 +137,7 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
             DefaultButton = ContentDialogButton.Primary,
         };
         Discovered? found = null;
+        AddedAccount? added = null;
         var confirmed = false;
         dialog.PrimaryButtonClick += async (_, args) =>
         {
@@ -185,11 +181,10 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
                     : null;
                 var setup = new AccountSetup(address.Text.Trim(), name.Text.Trim(), chosen, checkedPassword,
                     chosen == ProviderKind.Other ? found.Server : null, null, false);
-                var added = await Host.Read(c => c.AddAccount(setup));
+                added = await Host.Read(c => c.AddAccount(setup));
                 dialog.Hide();
-                await Report(added.Settings);
             }
-            catch (CoreException e)
+            catch (Exception e)
             {
                 status.Text = Say(e);
             }
@@ -199,6 +194,8 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
             }
         };
         await dialog.ShowAsync();
+        // The recovery code goes up only now, once this dialog has gone: WinUI refuses a second one.
+        if (added is not null) await Report(added.Settings);
         await Rebuild();
     }
 

@@ -50,5 +50,6 @@ sealed class SettingsWindow : Window
         Content = nav;
         Appearance.Register(this, local);
         nav.SelectedItem = nav.MenuItems[0];
+        Closed += (_, _) => (page.Child as SettingsSection)?.Detach();
     }
 }
