@@ -21,8 +21,7 @@ public partial class App : Application
     {
         var queue = DispatcherQueue.GetForCurrentThread();
         var settings = new LocalSettings(AppData.SettingsFile);
-        if (settings.Get(LocalKeys.Language, "") is { Length: > 0 } language)
-            Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = language;
+        Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = settings.Get(LocalKeys.Language, "");
         CoreHost host;
         try
         {
