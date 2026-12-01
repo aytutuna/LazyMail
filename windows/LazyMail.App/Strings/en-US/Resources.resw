@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="AppName" xml:space="preserve"><value>Alazy</value></data>
+  <data name="NavToday.Content" xml:space="preserve"><value>Today</value></data>
+  <data name="NavToday.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Today</value></data>
+  <data name="NavInbox.Content" xml:space="preserve"><value>Inbox</value></data>
+  <data name="NavInbox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Inbox</value></data>
+  <data name="NavOrganize.Content" xml:space="preserve"><value>Organize</value></data>
+  <data name="NavOrganize.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Organize</value></data>
+  <data name="SettingsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Settings</value></data>
+  <data name="SettingsButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Settings (Ctrl+,)</value></data>
+  <data name="SettingsTitle" xml:space="preserve"><value>Settings</value></data>
+  <data name="TodayTitle.Text" xml:space="preserve"><value>Today</value></data>
+  <data name="InboxTitle.Text" xml:space="preserve"><value>Inbox</value></data>
+  <data name="NoMessage.Text" xml:space="preserve"><value>No message selected</value></data>
+  <data name="OrganizeTitle.Text" xml:space="preserve"><value>Organize</value></data>
+  <data name="LostKeyTitle" xml:space="preserve"><value>Alazy cannot open your mail</value></data>
+  <data name="LostKeyBody.Text" xml:space="preserve"><value>The key that protects the mail stored on this PC is gone, so the stored mail cannot be read. Nothing has been changed or deleted. Sign in to the Windows account that created the key, or remove the Alazy folder in %LOCALAPPDATA% to start again from the mail servers.</value></data>
+  <data name="StartFailedTitle" xml:space="preserve"><value>Alazy cannot start</value></data>
+  <data name="StartFailedBody.Text" xml:space="preserve"><value>Alazy could not open the mail stored on this PC. Nothing has been changed or deleted. Close Alazy and start it again, and write to support@alazy.app if this keeps happening.</value></data>
+  <data name="LostKeyClose.Content" xml:space="preserve"><value>Close</value></data>
+  <data name="LinkPromptTitle" xml:space="preserve"><value>Open this link?</value></data>
+  <data name="LinkPromptHost" xml:space="preserve"><value>This link goes to {0}</value></data>
+  <data name="LinkPromptOpen" xml:space="preserve"><value>Open</value></data>
+  <data name="LinkPromptCancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="MailViewName" xml:space="preserve"><value>Message</value></data>
+  <data name="MailImagesBlocked" xml:space="preserve"><value>Images from the web are blocked ({0})</value></data>
+  <data name="MailAllowImages" xml:space="preserve"><value>Allow images</value></data>
+  <data name="MailLinks" xml:space="preserve"><value>Links ({0})</value></data>
+  <data name="MailLinkMismatch" xml:space="preserve"><value>The text shown names a different site than the address</value></data>
+  <data name="MailViewFailed" xml:space="preserve"><value>This message cannot be shown. Close Alazy and start it again.</value></data>
+</root>

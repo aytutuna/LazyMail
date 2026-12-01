@@ -1,0 +1,113 @@
+using System.Text.Json;
+
+namespace LazyMail;
+
+// What belongs to this PC only and is never synced: window, tray, login and first-run state.
+// The names are shared by the screens that read them.
+static class LocalKeys
+{
+    public const string WindowX = "window.x";
+    public const string WindowY = "window.y";
+    public const string WindowWidth = "window.width";
+    public const string WindowHeight = "window.height";
+    public const string WindowMaximized = "window.maximized";
+    public const string Tray = "tray";
+    public const string StartAtLogin = "startAtLogin";
+    public const string FirstRunDone = "firstRunDone";
+    public const string ReadingPaneBelow = "readingPaneBelow";
+}
+
+sealed class LocalSettings
+{
+    readonly string path;
+    readonly object gate = new();
+    Dictionary<string, JsonElement> values = [];
+    bool unread;
+
+    public LocalSettings(string path)
+    {
+        this.path = path;
+        Load();
+    }
+
+    public T Get<T>(string key, T fallback)
+    {
+        lock (gate)
+        {
+            if (!values.TryGetValue(key, out var element)) return fallback;
+            try
+            {
+                return element.Deserialize<T>() ?? fallback;
+            }
+            catch (JsonException)
+            {
+                return fallback;
+            }
+        }
+    }
+
+    public void Set<T>(string key, T value)
+    {
+        lock (gate)
+        {
+            values[key] = JsonSerializer.SerializeToElement(value);
+            if (unread) Reread();
+            if (!unread) Save();
+        }
+    }
+
+    // The file was locked when it was first read; what is on disk comes first, then what was set since.
+    void Reread()
+    {
+        var set = values;
+        values = [];
+        Load();
+        if (unread)
+        {
+            values = set;
+            return;
+        }
+        foreach (var (key, element) in set) values[key] = element;
+    }
+
+    void Load()
+    {
+        unread = false;
+        if (!File.Exists(path)) return;
+        try
+        {
+            values = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(File.ReadAllBytes(path)) ?? [];
+        }
+        catch (JsonException)
+        {
+            // Keep the unreadable file for a look and start again with the defaults.
+            try
+            {
+                File.Move(path, path + ".bad", true);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // A locked file: run with the defaults and write nothing until it can be read.
+            unread = true;
+        }
+    }
+
+    void Save()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(values));
+            File.Move(temp, path, true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            // The value stays in memory and goes out with the next save.
+        }
+    }
+}
