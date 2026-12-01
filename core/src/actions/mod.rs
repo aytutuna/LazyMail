@@ -568,11 +568,7 @@ impl Shared {
         let done: std::result::Result<usize, u32> = match acc.mode() {
             MailAccess::Imap => {
                 on_imap(&acc, async |c| {
-                    let held = c.message_count(&folder.name).await?;
-                    if held > 0 && !confirm {
-                        return Ok(Err(held));
-                    }
-                    Ok(Ok(c.empty_folder(&acc.store, folder_id).await?))
+                    c.empty_folder(&acc.store, folder_id, confirm).await
                 })
                 .await?
             }

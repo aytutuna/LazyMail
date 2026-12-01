@@ -211,7 +211,10 @@ async fn a_folder_is_made_renamed_emptied_and_deleted() {
         })
         .unwrap()
     };
-    assert_eq!(conn.empty_folder(&store, made.id).await.unwrap(), 1);
+    assert_eq!(
+        conn.empty_folder(&store, made.id, true).await.unwrap(),
+        Ok(1)
+    );
     assert!(store.lock().unwrap().message(id).unwrap().is_none());
     conn.delete_folder(&store, Some(made.id), "Old")
         .await
@@ -258,6 +261,91 @@ async fn a_refusal_that_is_not_about_the_folder_is_not_taken_for_an_empty_folder
     assert!(matches!(e, Error::Refused(_)), "{e:?}");
     // A folder that only holds other folders has no mail to ask about.
     assert_eq!(conn.message_count("Parent").await.unwrap(), 0);
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+/// A header fetch reply whose literal is `text`, with the lines as the transcript wants them.
+fn header_reply(uid: u32, text: &str) -> String {
+    let n = text.replace('\n', "\r\n").len();
+    let inner = text.strip_suffix('\n').unwrap_or(text);
+    let lines: Vec<String> = inner.split('\n').map(|l| format!("S: {l}")).collect();
+    format!(
+        "S: * {uid} FETCH (UID {uid} BODY[HEADER.FIELDS (MESSAGE-ID)] {{{n}}}\n{}\nS: )\n",
+        lines.join("\n")
+    )
+}
+
+fn plain_header(uid: u32) -> String {
+    header_reply(uid, &format!("Message-ID: <m{uid}@example.com>\n\n"))
+}
+
+#[tokio::test]
+async fn gmail_empties_a_big_trash_in_chunks_of_200_uids() {
+    let uids: Vec<u32> = (1..=250).map(|n| n * 2_000_003).collect();
+    let list = |u: &[u32]| u.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+    let mut script = format!(
+        "{}{}C: <tag> UID SEARCH ALL\nS: * SEARCH {}\nS: <tag> OK Success\n\
+         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n",
+        login(GMAIL_CAPS),
+        select("[Gmail]/Trash", 9, 250, 600_000_000, 10),
+        uids.iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>()
+            .join(" "),
+    );
+    for u in &uids {
+        script += &plain_header(*u);
+    }
+    script += "S: <tag> OK Success\n";
+    for chunk in uids.chunks(200) {
+        let set = list(chunk);
+        script += &format!(
+            "C: <tag> UID STORE {set} +FLAGS.SILENT (\\Deleted)\nS: <tag> OK Success\n\
+             C: <tag> UID EXPUNGE {set}\nS: <tag> OK Success\n"
+        );
+    }
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let (_dir, store) = store();
+    let trash = store
+        .lock()
+        .unwrap()
+        .upsert_folder("[Gmail]/Trash", Some("trash"))
+        .unwrap();
+    assert_eq!(
+        conn.empty_folder(&store, trash.id, true).await.unwrap(),
+        Ok(250)
+    );
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+#[tokio::test]
+async fn gmail_deletes_a_message_with_an_empty_header_and_leaves_one_that_was_not_returned() {
+    let script = format!(
+        "{}{}C: <tag> UID SEARCH ALL\nS: * SEARCH 5 6 7\nS: <tag> OK Success\n\
+         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
+         {}{}S: <tag> OK Success\n\
+         C: <tag> UID STORE 5 +FLAGS.SILENT (\\Deleted)\nS: <tag> OK Success\n\
+         C: <tag> UID EXPUNGE 5\nS: <tag> OK Success\n",
+        login(GMAIL_CAPS),
+        select("[Gmail]/Trash", 9, 3, 8, 10),
+        header_reply(5, "\n"),
+        header_reply(7, "Message-ID: <ab12@alazy.invalid>\n\n"),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let (_dir, store) = store();
+    let trash = store
+        .lock()
+        .unwrap()
+        .upsert_folder("[Gmail]/Trash", Some("trash"))
+        .unwrap();
+    assert_eq!(
+        conn.empty_folder(&store, trash.id, true).await.unwrap(),
+        Ok(1)
+    );
     drop(conn);
     replay.finish().unwrap();
 }

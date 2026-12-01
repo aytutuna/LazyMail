@@ -489,7 +489,7 @@ fn emptying_gmail_spam_keeps_the_settings_messages() {
         (spam.id, own, plain)
     };
     let replay = r.play(&format!(
-        "{}{}{}C: <tag> UID SEARCH ALL\n\
+        "{}{}C: <tag> UID SEARCH ALL\n\
          S: * SEARCH 3 41\n\
          S: <tag> OK Success\n\
          C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
@@ -500,7 +500,6 @@ fn emptying_gmail_spam_keeps_the_settings_messages() {
          C: <tag> UID EXPUNGE 41\n\
          S: <tag> OK Success\n{LOGOUT}",
         login(),
-        select_n("[Gmail]/Spam", 9, 2),
         select_n("[Gmail]/Spam", 9, 2),
         id_line(3, "ab12@alazy.invalid"),
         id_line(41, "spam1@example.com"),
@@ -524,28 +523,33 @@ fn emptying_a_gmail_folder_asks_about_what_the_server_holds() {
         .move_message(id, trash, Some(41))
         .unwrap();
 
+    let search = "C: <tag> UID SEARCH ALL\n\
+         S: * SEARCH 41 42\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n";
     let replay = r.play(&format!(
-        "{}{}{LOGOUT}",
+        "{}{}{search}{}{}S: <tag> OK Success\n{LOGOUT}",
         login(),
         select_n("[Gmail]/Trash", 9, 2),
+        id_line(41, "a@example.com"),
+        id_line(42, "b@example.com"),
     ));
     let e = refused(r.core.empty_folder("g1".into(), trash, false));
     assert!(e.contains("2 messages"), "{e}");
     replay.finish().unwrap();
 
     let replay = r.play(&format!(
-        "{}{}{}C: <tag> UID SEARCH ALL\n\
+        "{}{}C: <tag> UID SEARCH ALL\n\
          S: * SEARCH 41 42\n\
          S: <tag> OK Success\n\
          C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
          {}{}\
          S: <tag> OK Success\n\
-         C: <tag> UID STORE 41,42 +FLAGS.SILENT (\\Deleted)\n\
+         C: <tag> UID STORE 41:42 +FLAGS.SILENT (\\Deleted)\n\
          S: <tag> OK Success\n\
-         C: <tag> UID EXPUNGE 41,42\n\
+         C: <tag> UID EXPUNGE 41:42\n\
          S: <tag> OK Success\n{LOGOUT}",
         login(),
-        select_n("[Gmail]/Trash", 9, 2),
         select_n("[Gmail]/Trash", 9, 2),
         id_line(41, "a@example.com"),
         id_line(42, "b@example.com"),
@@ -1107,6 +1111,27 @@ fn a_gmail_trash_undo_that_fails_on_a_label_can_be_tried_again() {
     let labels = r.labels(id);
     assert!(labels.contains(&"\\Inbox".to_string()) && labels.contains(&"Receipts".to_string()));
     assert!(r.entries().is_empty());
+}
+
+#[test]
+fn emptying_a_gmail_folder_of_only_settings_messages_needs_no_confirm() {
+    let mut r = rig();
+    let trash = {
+        let s = r.acc.store.lock().unwrap();
+        s.upsert_folder("[Gmail]/Trash", Some("trash")).unwrap().id
+    };
+    let replay = r.play(&format!(
+        "{}{}C: <tag> UID SEARCH ALL\n\
+         S: * SEARCH 3\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
+         {}S: <tag> OK Success\n{LOGOUT}",
+        login(),
+        select_n("[Gmail]/Trash", 9, 1),
+        id_line(3, "ab12@alazy.invalid"),
+    ));
+    assert_eq!(r.core.empty_folder("g1".into(), trash, false).unwrap(), 0);
+    replay.finish().unwrap();
 }
 
 #[test]

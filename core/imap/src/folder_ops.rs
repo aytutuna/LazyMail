@@ -4,7 +4,7 @@ use lazymail_store::{Folder, Store};
 use mail_parser::MessageParser;
 
 use crate::blobs::is_settings_id;
-use crate::conn::{quote, Connection, RemoteFolder};
+use crate::conn::{quote, uid_set, Connection, RemoteFolder};
 use crate::error::{Error, Result};
 use crate::folders::role_of;
 use crate::utf7;
@@ -103,10 +103,16 @@ impl Connection {
         Ok(())
     }
 
-    /// Deletes every message in the folder for good and drops them from the store. Returns how
-    /// many the server held. On Gmail the settings messages are left, since a filter can put
-    /// them in Spam.
-    pub async fn empty_folder(&mut self, store: &Mutex<Store>, folder_id: i64) -> Result<usize> {
+    /// Deletes every message in the folder for good and drops them from the store. Without
+    /// `confirm` nothing is deleted when the folder holds mail, and the count is returned as
+    /// the error side; otherwise the number the server held. On Gmail the settings messages are
+    /// neither counted nor deleted, since a filter can put them in Spam.
+    pub async fn empty_folder(
+        &mut self,
+        store: &Mutex<Store>,
+        folder_id: i64,
+        confirm: bool,
+    ) -> Result<std::result::Result<usize, u32>> {
         let (name, ids) = {
             let s = store.lock().unwrap();
             let f = s
@@ -121,24 +127,33 @@ impl Connection {
             }
             (f.name, ids)
         };
-        let selected = self.select(&name).await?;
         let gone = if self.is_gmail() {
+            self.select(&name).await?;
             let uids = self.uids_but_settings().await?;
+            if !uids.is_empty() && !confirm {
+                return Ok(Err(uids.len() as u32));
+            }
             if !uids.is_empty() {
                 if !self.caps.uidplus {
                     return Err(Error::Refused("the server cannot expunge only some".into()));
                 }
-                let set = uids
-                    .iter()
-                    .map(u32::to_string)
-                    .collect::<Vec<_>>()
-                    .join(",");
-                self.exec(&format!(r"UID STORE {set} +FLAGS.SILENT (\Deleted)"))
-                    .await?;
-                self.exec(&format!("UID EXPUNGE {set}")).await?;
+                // Sparse UIDs make a long set, and servers refuse lines past a few KB.
+                for chunk in uids.chunks(200) {
+                    let set = uid_set(chunk);
+                    self.exec(&format!(r"UID STORE {set} +FLAGS.SILENT (\Deleted)"))
+                        .await?;
+                    self.exec(&format!("UID EXPUNGE {set}")).await?;
+                }
             }
             uids.len()
         } else {
+            if !confirm {
+                let held = self.message_count(&name).await?;
+                if held > 0 {
+                    return Ok(Err(held));
+                }
+            }
+            let selected = self.select(&name).await?;
             if selected.exists > 0 {
                 self.exec(r"STORE 1:* +FLAGS.SILENT (\Deleted)").await?;
                 self.exec("EXPUNGE").await?;
@@ -149,12 +164,12 @@ impl Connection {
         for id in &ids {
             s.delete_message(*id)?;
         }
-        Ok(gone)
+        Ok(Ok(gone))
     }
 
     /// UIDs of the selected folder that are not settings messages. The ids are read, not
     /// searched for, since Gmail matches header searches on whole words only. A message whose
-    /// header could not be read is left alone.
+    /// header was not returned is left alone; an empty one has no Message-ID and is not settings.
     async fn uids_but_settings(&mut self) -> Result<Vec<u32>> {
         let all = self.uid_search("ALL").await?;
         if all.is_empty() {
@@ -166,15 +181,11 @@ impl Connection {
         let mut got = reply.fetched_for(&all);
         Ok(all
             .into_iter()
-            .filter(|uid| {
-                got.remove(uid)
-                    .and_then(|f| f.header)
-                    .and_then(|h| {
-                        MessageParser::default()
-                            .parse(&h)
-                            .map(|m| !m.message_id().is_some_and(is_settings_id))
-                    })
-                    .unwrap_or(false)
+            .filter(|uid| match got.remove(uid).and_then(|f| f.header) {
+                Some(h) => !MessageParser::default()
+                    .parse(&h)
+                    .is_some_and(|m| m.message_id().is_some_and(is_settings_id)),
+                None => false,
             })
             .collect())
     }
