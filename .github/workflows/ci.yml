@@ -127,6 +127,31 @@ jobs:
         shell: pwsh
         run: |
           "GGML_DIR=$(./windows/find-ggml.ps1 -Root "$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\build")\" >> $env:GITHUB_ENV
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the web part
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Test the shell
+        run: dotnet test windows/LazyMail.Tests -c Release
+      - name: Build the web view check
+        run: dotnet build windows/LazyMail.WebCheck -c Release -p:Platform=x64
+      - name: Run the web view check with fresh profiles
+        # Every email view must fetch nothing the person did not allow; any leak fails the job.
+        shell: powershell
+        run: ./windows/webcheck.ps1 -Exe (Resolve-Path 'windows/LazyMail.WebCheck/bin/x64/Release/net10.0-windows10.0.19041.0/win-x64/LazyMail.WebCheck.exe') -Out (Join-Path $env:RUNNER_TEMP 'webcheck') -Runs 5
+      - name: Keep the web view check results
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: webcheck-results
+          path: ${{ runner.temp }}/webcheck
+          retention-days: 3
       - name: Publish x64
         run: dotnet publish windows/LazyMail.App -c Release -r win-x64 -p:Platform=x64 -p:CoreDir=${{ env.CARGO_TARGET_DIR }}\x86_64-pc-windows-msvc\release\ -p:GgmlDir=$env:GGML_DIR -o "$env:RUNNER_TEMP/publish-x64"
       - name: Check that only the Vulkan backend imports the Vulkan loader
