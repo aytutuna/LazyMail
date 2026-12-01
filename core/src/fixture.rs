@@ -308,4 +308,24 @@ impl Core {
     pub fn set_demo_settings_state(&self, state: Option<SettingsState>) {
         *self.shared.fixture.state.lock().unwrap() = state;
     }
+
+    /// Makes `account_id`, a local account with the same address as the other core's demo
+    /// account, the sync account of this core on the other's settings folder and with no key,
+    /// so this core is a second device that has to join or recover.
+    pub fn join_demo_settings_of(
+        &self,
+        account_id: String,
+        other: std::sync::Arc<Core>,
+    ) -> Result<(), CoreError> {
+        let folder = other
+            .shared
+            .fixture
+            .folder
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| invalid("the other core has no demo settings folder"))?;
+        *self.shared.fixture.folder.lock().unwrap() = Some(folder);
+        self.shared.set_sync_account(Some(account_id))
+    }
 }
