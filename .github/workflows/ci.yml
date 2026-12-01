@@ -221,7 +221,7 @@ jobs:
         run: uniffi-bindgen-cs --library $env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/lazymail_core.dll --out-dir "$env:RUNNER_TEMP/fixture-binding"
       - name: Publish the fixture app
         # Only a test build compiles the binding above and the code behind FIXTURE; it is never uploaded.
-        run: dotnet publish windows/LazyMail.App -c Release -r win-x64 -p:Platform=x64 "-p:CoreDir=$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\" "-p:GgmlDir=$env:GGML_DIR" "-p:FixtureBinding=$env:RUNNER_TEMP\fixture-binding" --no-incremental -o "$env:RUNNER_TEMP/publish-fixture"
+        run: dotnet publish windows/LazyMail.App -c Release -r win-x64 -p:Platform=x64 "-p:CoreDir=$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\" "-p:GgmlDir=$env:GGML_DIR" "-p:FixtureBinding=$env:RUNNER_TEMP\fixture-binding" "-p:IntermediateOutputPath=obj\fixture\" -o "$env:RUNNER_TEMP/publish-fixture"
       - name: Run the Organize page on the fixture
         shell: powershell
         run: ./windows/organize-ui.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe')
