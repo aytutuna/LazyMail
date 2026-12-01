@@ -2075,3 +2075,14 @@ fn a_sukun_and_a_waqf_sign_both_stay_on_one_letter() {
         "<p>\u{645}\u{6e1}\u{6d6}\u{645}\u{6e1}\u{6d6}</p>"
     );
 }
+
+#[test]
+fn a_dropped_remote_img_src_is_still_counted() {
+    let html = format!(
+        "<img src=\"http://a.example/?q={}\">",
+        "&amp;".repeat(5_000)
+    );
+    for c in both(&html) {
+        assert_eq!(c.remote_images, 1);
+    }
+}
