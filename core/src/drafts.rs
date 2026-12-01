@@ -249,6 +249,91 @@ mod tests {
     }
 
     #[test]
+    fn a_gmail_draft_is_the_mail_under_the_draft_label_and_a_second_version_is_marked() {
+        use lazymail_accounts::{Account, Provider};
+        use lazymail_sync::system_clock;
+
+        use crate::callbacks::{TokenFailure, TokenProvider, TokenResource};
+        use crate::{Core, DevKey};
+
+        struct NoTokens;
+
+        impl TokenProvider for NoTokens {
+            fn access_token(
+                &self,
+                _: String,
+                _: String,
+                _: TokenResource,
+            ) -> Result<String, TokenFailure> {
+                Err(TokenFailure::InteractionRequired)
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("data")).unwrap();
+        let core = Core::with_clock(
+            &dir.path().join("data"),
+            "test",
+            Box::new(DevKey::open(dir.path().join("dev.key")).unwrap()),
+            Box::new(NoTokens),
+            system_clock(),
+        )
+        .unwrap();
+        let account_dir = core.shared.dir.join("accounts").join("a1");
+        std::fs::create_dir_all(&account_dir).unwrap();
+        let acc = core
+            .shared
+            .make_account(
+                &account_dir,
+                Account::new("a1", Provider::Gmail, "me@example.com", "Me"),
+                None,
+                None,
+            )
+            .unwrap();
+        core.shared.accounts.lock().unwrap().push(acc.clone());
+
+        let id = "0123456789abcdef0123456789abcdef";
+        {
+            let store = acc.store.lock().unwrap();
+            let all = store
+                .upsert_folder("[Gmail]/All Mail", Some("all"))
+                .unwrap();
+            let put = |message_id: String, date: i64, labels: &[&str]| {
+                store
+                    .insert_message(&NewMessage {
+                        folder_id: all.id,
+                        gm_msgid: Some(date),
+                        message_id: Some(message_id),
+                        subject: "Plan".into(),
+                        date,
+                        labels: labels.iter().map(|l| l.to_string()).collect(),
+                        headers: Some("Bcc: <c@example.com>".into()),
+                        ..NewMessage::default()
+                    })
+                    .unwrap();
+            };
+            put(
+                format!("draft.{id}.1111111111111111@example.com"),
+                100,
+                &[r"\Draft"],
+            );
+            put(
+                format!("draft.{id}.2222222222222222@example.com"),
+                200,
+                &[r"\Draft"],
+            );
+            put("sent-mail@example.com".into(), 300, &[r"\Sent"]);
+        }
+
+        let drafts = core.drafts("a1".into()).unwrap();
+        assert_eq!(drafts.len(), 2, "{drafts:?}");
+        assert_eq!(drafts[0].draft_id.as_deref(), Some(id));
+        assert!(!drafts[0].older_version && drafts[1].older_version);
+        assert_eq!(drafts[0].summary.date, 200);
+        assert_eq!(drafts[0].bcc, "<c@example.com>");
+    }
+
+    #[test]
     fn a_folded_header_is_read_whole() {
         let h = "Subject: a\r\nBcc: <a@x.test>,\r\n <b@x.test>\r\nTo: c@x.test";
         assert_eq!(header_value(h, "bcc"), "<a@x.test>, <b@x.test>");

@@ -274,7 +274,10 @@ mod tests {
         assert!(build(&d).is_err());
         let b = build_unfinished(&d).unwrap();
         let t = text(&b);
-        assert!(t.contains("Subject: Hello\r\n") && !t.contains("\r\nTo:"), "{t}");
+        assert!(
+            t.contains("Subject: Hello\r\n") && !t.contains("\r\nTo:"),
+            "{t}"
+        );
         d.from = None;
         assert!(build_unfinished(&d).is_err());
     }
