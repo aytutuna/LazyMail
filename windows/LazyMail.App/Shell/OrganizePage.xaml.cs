@@ -170,7 +170,7 @@ public sealed partial class OrganizePage : Page
         foreach (var folder in plan.Folders)
         {
             var name = folder.Name;
-            var text = string.Format(Strings.Get(folder.Moves ? "PlanRow" : "PlanRowUnsure"), name, folder.Senders, folder.Messages);
+            var text = string.Format(Strings.Get(folder.Moves ? "PlanRow" : "PlanRowUnsure"), name, Count("Senders", folder.Senders), Count("Messages", folder.Messages));
             if (!folder.Moves)
             {
                 PlanRows.Children.Add(Row(Text(text)));
@@ -210,15 +210,24 @@ public sealed partial class OrganizePage : Page
     {
         var id = accountId;
         var senders = await host.Read(core => core.OrganizeProtected(id));
+        var added = (await host.Read(core => core.OrganizeSettings(id))).ProtectedAdd;
         ProtectedExpander.Header = string.Format(Strings.Get("ProtectedHeader"), senders.Length);
         ProtectedRows.Children.Clear();
+        foreach (var entry in added)
+        {
+            var own = entry;
+            ProtectedRows.Children.Add(Row(
+                Text(string.Format(Strings.Get("AddedRow"), own)),
+                Small(Strings.Get("Unprotect"), string.Format(Strings.Get("UnprotectName"), own), () => Unprotect(own))));
+        }
         foreach (var s in senders.Take(ShownSenders))
         {
             var address = s.Address;
+            var entry = OrganizeFlow.UnprotectEntry(address, s.Reason, added);
             var who = s.Name == "" ? address : $"{s.Name} <{address}>";
             ProtectedRows.Children.Add(Row(
-                Text(string.Format(Strings.Get("ProtectedRow"), who, Strings.Get("Reason" + s.Reason), s.Count)),
-                Small(Strings.Get("Unprotect"), string.Format(Strings.Get("UnprotectName"), address), () => Unprotect(address))));
+                Text(string.Format(Strings.Get("ProtectedRow"), who, Strings.Get("Reason" + s.Reason), Count("Messages", s.Count))),
+                Small(Strings.Get("Unprotect"), string.Format(Strings.Get("UnprotectName"), address), () => Unprotect(entry))));
         }
         if (senders.Length > ShownSenders)
             ProtectedRows.Children.Add(Text(string.Format(Strings.Get("AndMore"), senders.Length - ShownSenders)));
@@ -244,7 +253,7 @@ public sealed partial class OrganizePage : Page
             var button = new DropDownButton { Content = Strings.Get("SortInto"), Flyout = menu };
             AutomationProperties.SetName(button, string.Format(Strings.Get("SortIntoName"), address));
             UnsureRows.Children.Add(Row(
-                Text(string.Format(Strings.Get("UnsureRow"), address, s.Count, string.Join("; ", s.Subjects.Take(2)))),
+                Text(string.Format(Strings.Get("UnsureRow"), address, Count("Messages", s.Count), string.Join("; ", s.Subjects.Take(2)))),
                 button));
         }
         if (senders.Length > ShownSenders)
@@ -308,6 +317,7 @@ public sealed partial class OrganizePage : Page
         if (EngineNotice.Needed(kind, seenKey is not null && settings.Get(seenKey, false)) == NoticeStep.Go) return true;
 
         AiEstimate estimate;
+        var allowedHere = false;
         try
         {
             estimate = await Estimate(id, propose);
@@ -317,12 +327,18 @@ public sealed partial class OrganizePage : Page
             var who = engine is null || kind == AiEngineClass.Hosted ? Strings.Get("RecipientHosted") : engine.Label;
             if (!await Confirm(Strings.Get("ConsentTitle"), string.Format(Strings.Get("ConsentBody"), address, who), Strings.Get("ConsentAllow")))
                 return false;
-            await host.Write(id, core =>
+            await SetAllowsCloud(id, true);
+            try
             {
-                core.AiSetAccountAllowsCloud(id, true);
-                return 0;
-            });
-            estimate = await Estimate(id, propose);
+                estimate = await Estimate(id, propose);
+            }
+            catch
+            {
+                await SetAllowsCloud(id, false);
+                throw;
+            }
+            // Cancelling the cost dialog takes the permission back.
+            allowedHere = true;
         }
         // Nothing leaves the computer when no new mail needs the model.
         if (propose && estimate.ItemsSent == 0) return true;
@@ -330,16 +346,27 @@ public sealed partial class OrganizePage : Page
             ? estimate.Recipient
             : estimate.Class == AiEngineClass.Cloud ? estimate.Engine : string.Format(Strings.Get("RecipientHostedModel"), estimate.Model);
         var cost = EngineNotice.Cost(estimate.MaxCostUsd);
-        var body = !propose || estimate.Class == AiEngineClass.Cloud
-            ? string.Format(Strings.Get("CostBody"), recipient, estimate.ItemsSent, address, cost is null ? Strings.Get("CostUnknown") : string.Format(Strings.Get("CostUpTo"), cost))
-            : string.Format(Strings.Get("NoticeBody"), recipient, address);
-        if (!await Confirm(Strings.Get("CostTitle"), body, Strings.Get("CostStart"))) return false;
+        var body = string.Format(Strings.Get("CostBody"), recipient, Count("Emails", estimate.ItemsSent), address,
+            cost is null ? Strings.Get("CostUnknown") : string.Format(Strings.Get("CostUpTo"), cost));
+        if (!await Confirm(Strings.Get("CostTitle"), body, Strings.Get("CostStart")))
+        {
+            if (allowedHere) await SetAllowsCloud(id, false);
+            return false;
+        }
         if (seenKey is not null) settings.Set(seenKey, true);
         return true;
     }
 
+    Task SetAllowsCloud(string id, bool allowed) => host.Write(id, core =>
+    {
+        core.AiSetAccountAllowsCloud(id, allowed);
+        return 0;
+    });
+
     Task<AiEstimate> Estimate(string id, bool propose) =>
         host.Read(core => propose ? core.OrganizeEstimatePropose(id) : core.OrganizeEstimate(id));
+
+    static string Count(string noun, long n) => n == 1 ? Strings.Get(noun + "One") : string.Format(Strings.Get(noun), n);
 
     // Plan
 
@@ -401,6 +428,14 @@ public sealed partial class OrganizePage : Page
         });
     }
 
+    async void OnUnprotect(object sender, RoutedEventArgs e)
+    {
+        var entry = NewProtected.Text.Trim();
+        if (entry == "") return;
+        await Unprotect(entry);
+        NewProtected.Text = "";
+    }
+
     Task Unprotect(string entry) => Run(async () =>
     {
         var id = accountId;
@@ -415,9 +450,10 @@ public sealed partial class OrganizePage : Page
     async void OnLabel(object sender, RoutedEventArgs e) => await Run(async () =>
     {
         var id = accountId;
+        var through = plan?.Through ?? 0;
         var report = await host.Write(id, core => core.OrganizeApplyLabels(id));
         LabelResult.Text = string.Format(Strings.Get(report.Local ? "LabelsDoneLocal" : "LabelsDone"), report.Labelled, report.Already, report.Skipped);
-        if (!report.Stopped) flow.LabelsDone();
+        if (!report.Stopped) flow.LabelsDone(through);
         await RefreshPlan();
     }, canStop: true);
 
@@ -469,8 +505,9 @@ public sealed partial class OrganizePage : Page
         await Run(async () =>
         {
             var id = accountId;
-            // The plan the person saw: mail that arrived since gets proposals instead.
-            var run = await host.Write(id, core => core.OrganizeQueueMoves(id, seen.Through));
+            // The plan the labels went on: mail that arrived since has no label and gets proposals.
+            var through = flow.LabelledThrough;
+            var run = await host.Write(id, core => core.OrganizeQueueMoves(id, through));
             if (run is null)
                 MoveResult.Text = Strings.Get("NothingToMove");
             else

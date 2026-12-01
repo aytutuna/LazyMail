@@ -56,8 +56,8 @@
   <data name="ProblemSignedOut" xml:space="preserve"><value>Sign in to your Alazy account to use hosted AI, or pick another engine.</value></data>
   <data name="PlanHeading.Text" xml:space="preserve"><value>2. The plan</value></data>
   <data name="PlanIntro.Text" xml:space="preserve"><value>The folders your mail would be sorted into, with what each would get. Change the folders here before anything moves.</value></data>
-  <data name="PlanRow" xml:space="preserve"><value>{0}: {1} senders, {2} messages</value></data>
-  <data name="PlanRowUnsure" xml:space="preserve"><value>{0}: {1} senders, {2} messages, which stay where they are</value></data>
+  <data name="PlanRow" xml:space="preserve"><value>{0}: {1}, {2}</value></data>
+  <data name="PlanRowUnsure" xml:space="preserve"><value>{0}: {1}, {2}, which stay where they are</value></data>
   <data name="PlanTotals" xml:space="preserve"><value>Protected and left alone: {0}. Flagged and left alone: {1}. Not decided yet: {2}.</value></data>
   <data name="RenameFolder" xml:space="preserve"><value>Rename</value></data>
   <data name="RemoveFolder" xml:space="preserve"><value>Remove</value></data>
@@ -73,7 +73,7 @@
   <data name="ProtectedHeading.Text" xml:space="preserve"><value>3. Mail that never moves</value></data>
   <data name="ProtectedIntro.Text" xml:space="preserve"><value>Banks, payments, government, schools and people you have written to are protected, and so is anything flagged. Add or take off addresses and domains here.</value></data>
   <data name="ProtectedHeader" xml:space="preserve"><value>Protected senders ({0})</value></data>
-  <data name="ProtectedRow" xml:space="preserve"><value>{0}: {1}, {2} messages</value></data>
+  <data name="ProtectedRow" xml:space="preserve"><value>{0}: {1}, {2}</value></data>
   <data name="ReasonBank" xml:space="preserve"><value>bank</value></data>
   <data name="ReasonPayments" xml:space="preserve"><value>payments</value></data>
   <data name="ReasonGovernment" xml:space="preserve"><value>government</value></data>
@@ -86,6 +86,8 @@
   <data name="NewProtected.PlaceholderText" xml:space="preserve"><value>Address or domain</value></data>
   <data name="NewProtected.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Address or domain to protect</value></data>
   <data name="ProtectButton.Content" xml:space="preserve"><value>Protect</value></data>
+  <data name="UnprotectButton.Content" xml:space="preserve"><value>Stop protecting</value></data>
+  <data name="AddedRow" xml:space="preserve"><value>{0}: added by you</value></data>
   <data name="LabelsHeading.Text" xml:space="preserve"><value>4. Labels first</value></data>
   <data name="LabelsIntro.Text" xml:space="preserve"><value>Every message gets its folder's name as a label before anything moves, so you can check the sorting in your mailbox first. Look at a few from one folder and correct what is wrong.</value></data>
   <data name="LabelButton.Content" xml:space="preserve"><value>Label my mail</value></data>
@@ -118,7 +120,7 @@
   <data name="UnsureHeading.Text" xml:space="preserve"><value>6. Not sure</value></data>
   <data name="UnsureIntro.Text" xml:space="preserve"><value>Senders Alazy could not place stay in the Inbox. Pick a folder once for a sender and its mail follows.</value></data>
   <data name="UnsureHeader" xml:space="preserve"><value>Senders not sorted ({0})</value></data>
-  <data name="UnsureRow" xml:space="preserve"><value>{0}, {1} messages: {2}</value></data>
+  <data name="UnsureRow" xml:space="preserve"><value>{0}, {1}: {2}</value></data>
   <data name="NewMailHeading.Text" xml:space="preserve"><value>7. New mail</value></data>
   <data name="NewMailIntro.Text" xml:space="preserve"><value>Mail that arrives after a sorting gets a proposed folder here. Nothing moves until you confirm: all of it, some of it or none.</value></data>
   <data name="CheckNewButton.Content" xml:space="preserve"><value>Check new mail</value></data>
@@ -134,8 +136,13 @@
   <data name="ConsentBody" xml:space="preserve"><value>To sort the mail of {0}, Alazy would send the sender, subject and the start of the emails to {1}. Nothing is sent unless you allow it here.</value></data>
   <data name="ConsentAllow" xml:space="preserve"><value>Allow</value></data>
   <data name="CostTitle" xml:space="preserve"><value>Send mail for sorting?</value></data>
-  <data name="CostBody" xml:space="preserve"><value>{0} would receive the sender, subject and the start of up to {1} emails from {2}. {3} Nothing is sent until you start.</value></data>
-  <data name="NoticeBody" xml:space="preserve"><value>{0} would receive the sender, subject and the start of the new emails of {1}. Nothing is sent until you start.</value></data>
+  <data name="CostBody" xml:space="preserve"><value>{0} would receive the sender, subject and the start of up to {1} from {2}. {3} Nothing is sent until you start.</value></data>
+  <data name="Senders" xml:space="preserve"><value>{0} senders</value></data>
+  <data name="SendersOne" xml:space="preserve"><value>1 sender</value></data>
+  <data name="Messages" xml:space="preserve"><value>{0} messages</value></data>
+  <data name="MessagesOne" xml:space="preserve"><value>1 message</value></data>
+  <data name="Emails" xml:space="preserve"><value>{0} emails</value></data>
+  <data name="EmailsOne" xml:space="preserve"><value>1 email</value></data>
   <data name="CostUpTo" xml:space="preserve"><value>It can cost up to {0}.</value></data>
   <data name="CostUnknown" xml:space="preserve"><value>The price of this model is not known.</value></data>
   <data name="CostStart" xml:space="preserve"><value>Start</value></data>

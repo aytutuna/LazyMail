@@ -97,6 +97,10 @@
                             x:Uid="ProtectButton"
                             ap:AutomationProperties.AutomationId="OrganizeProtect"
                             Click="OnProtect" />
+                        <Button
+                            x:Uid="UnprotectButton"
+                            ap:AutomationProperties.AutomationId="OrganizeUnprotect"
+                            Click="OnUnprotect" />
                     </StackPanel>
                 </StackPanel>
     

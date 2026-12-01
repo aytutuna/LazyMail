@@ -11,7 +11,14 @@ sealed class OrganizeFlow
 {
     public bool LabelsApplied { get; private set; }
 
-    public void LabelsDone() => LabelsApplied = true;
+    // The plan the labels were put on; mail that arrived later has none and is not moved.
+    public long LabelledThrough { get; private set; }
+
+    public void LabelsDone(long through)
+    {
+        LabelsApplied = true;
+        LabelledThrough = through;
+    }
 
     public void PlanChanged() => LabelsApplied = false;
 
@@ -22,6 +29,18 @@ sealed class OrganizeFlow
     public bool CanLabel(OrganizePlan plan) => ToMove(plan) > 0;
 
     public bool CanMove(OrganizePlan plan) => LabelsApplied && ToMove(plan) > 0;
+
+    // What to take off the list for a sender: one the person added is covered by their own entry,
+    // which can be a whole domain, and the core checks that list before any removal.
+    public static string UnprotectEntry(string address, ProtectedReason reason, IEnumerable<string> added)
+    {
+        var address_ = address.Trim().ToLowerInvariant();
+        if (reason != ProtectedReason.Added) return address_;
+        var domain = address_[(address_.LastIndexOf('@') + 1)..];
+        return added.FirstOrDefault(e => e.Contains('@')
+            ? e == address_
+            : domain == e || domain.EndsWith("." + e, StringComparison.Ordinal)) ?? address_;
+    }
 
     public static IReadOnlyList<UndoRun> UndoRuns(IEnumerable<OrganizeUndoBatch> batches) =>
         batches

@@ -67,11 +67,35 @@ public class OrganizeTests
         Assert.Equal(6u, OrganizeFlow.ToMove(plan));
         Assert.True(flow.CanLabel(plan));
         Assert.False(flow.CanMove(plan));
-        flow.LabelsDone();
+        flow.LabelsDone(7);
         Assert.True(flow.CanMove(plan));
         flow.PlanChanged();
         Assert.False(flow.CanMove(plan));
         Assert.False(flow.CanMove(Plan(Folder("Bills", 4, 4))));
+    }
+
+    [Fact]
+    public void Moves_go_only_through_the_plan_the_labels_were_put_on()
+    {
+        var flow = new OrganizeFlow();
+        flow.LabelsDone(7);
+        // Mail arrives after Label: the refreshed plan is newer, the move still stops at 7.
+        var newer = new OrganizePlan([Folder("Bills", 12, 4)], 0, 0, 0, 9);
+        Assert.True(flow.CanMove(newer));
+        Assert.Equal(7, flow.LabelledThrough);
+        flow.PlanChanged();
+        flow.LabelsDone(9);
+        Assert.Equal(9, flow.LabelledThrough);
+    }
+
+    [Fact]
+    public void An_added_domain_is_what_stops_protecting_a_sender_it_covers()
+    {
+        string[] added = ["clinic.example", "dr@home.test"];
+        Assert.Equal("clinic.example", OrganizeFlow.UnprotectEntry("Nurse@Mail.Clinic.example", ProtectedReason.Added, added));
+        Assert.Equal("dr@home.test", OrganizeFlow.UnprotectEntry("dr@home.test", ProtectedReason.Added, added));
+        Assert.Equal("service@chase.com", OrganizeFlow.UnprotectEntry("service@chase.com", ProtectedReason.Bank, added));
+        Assert.Equal("x@other.test", OrganizeFlow.UnprotectEntry("x@other.test", ProtectedReason.Added, added));
     }
 
     [Fact]
@@ -136,6 +160,9 @@ public class OrganizeTests
         Assert.Single(waits);
         Assert.Equal(TimeSpan.FromSeconds(21), waits[0].Item1);
         Assert.Equal(2, calls);
+        waits[0].Item2();
+        await Task.Delay(50);
+        Assert.Equal(3, calls);
     }
 
     [Fact]
