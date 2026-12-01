@@ -72,7 +72,7 @@ pub(super) fn login(caps: &str) -> String {
 }
 
 // A literal as transcript lines: the length goes in the prefix, the text follows line by line.
-fn literal(text: &str) -> (usize, String) {
+pub(super) fn literal(text: &str) -> (usize, String) {
     let body = text.replace('\n', "\r\n");
     let inner = text.strip_suffix('\n').unwrap_or(text);
     let lines: Vec<String> = inner.split('\n').map(|l| format!("S: {l}")).collect();
