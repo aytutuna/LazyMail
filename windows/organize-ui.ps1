@@ -268,8 +268,11 @@ try {
     if (Text-Of $window 'OrganizeLookResult') { throw 'a look ran after the cost was refused' }
     if ((Text-Like $window '^Protected and left alone').Current.Name -ne $undecided) { throw 'the plan changed without a look' }
 
-    # The person's own cloud key shows its cost before every request.
+    # Cancelling the cost took the permission back, so the notice comes again; after that the
+    # person's own cloud key shows its cost before every request.
     Press-Id $window 'OrganizeLook'
+    Dialog-Text $window '^To sort the mail of me@demo.test' | Out-Null
+    Press $window 'Allow'
     Dialog-Text $window 'would receive the sender, subject and the start of up to' | Out-Null
     Press $window 'Start'
     Wait-Until { (Text-Of $window 'OrganizeLookResult') -match 'senders sorted' } 'the look to finish' | Out-Null
