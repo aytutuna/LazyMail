@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::io;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use html5ever::driver::{parse_fragment, ParseOpts};
 use html5ever::interface::tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
@@ -22,9 +23,17 @@ pub(super) const MAX_DEPTH: usize = 256;
 /// Nesting at which the parse stops: the parser searches its stack of open elements again and
 /// again, so a stack of thousands makes the work grow with its square.
 const MAX_OPEN: usize = 1_024;
-const MAX_ELEMENTS: usize = 50_000;
-/// Formatting elements still open are compared with each new one and rebuilt in every block.
-const MAX_FORMATTING: usize = 10_000;
+const MAX_ELEMENTS: usize = 100_000;
+/// Every new formatting element is compared with the open ones, their attributes cloned and
+/// sorted each time, so open formatting elements nest only this far.
+const MAX_FORMATTING_OPEN: usize = 128;
+/// What those comparisons cost together, in attributes handled, over the whole document.
+const MAX_FORMATTING_WORK: usize = 2_000_000;
+/// Attributes one element keeps when the tree is written out.
+const MAX_ATTRS: usize = 256;
+/// Parsing stops after this long, whatever it was busy with: the tokenizer slows down on some
+/// input (many attributes in one tag, long runs of references) before the sink sees anything.
+const MAX_TIME: Duration = Duration::from_secs(2);
 /// Attribute and text bytes together.
 const MAX_BYTES: usize = 8 << 20;
 /// Each stray end tag costs a walk over the open elements.
@@ -57,18 +66,18 @@ struct Node {
     parent: Option<usize>,
     children: Vec<usize>,
     open: usize,
+    /// Formatting elements from the root down to this node, and their attributes plus one each.
+    formatting: usize,
+    work: usize,
 }
 
 struct Dom {
     nodes: Vec<Node>,
     elements: usize,
-    formatting: usize,
+    work: usize,
     bytes: usize,
     errors: usize,
     over: bool,
-    cap_marks: bool,
-    /// Marks since the last base letter, across text nodes and element boundaries.
-    run: u32,
 }
 
 pub(super) struct Handle {
@@ -89,6 +98,8 @@ fn node(kind: Kind) -> Node {
         parent: None,
         children: Vec::new(),
         open: 0,
+        formatting: 0,
+        work: 0,
     }
 }
 
@@ -182,8 +193,23 @@ impl Dom {
         if self.over && matches!(self.nodes[child].kind, Kind::Element { .. }) {
             return;
         }
+        let (mut formatting, mut work) = (self.nodes[parent].formatting, self.nodes[parent].work);
+        if let Kind::Element { name, attrs, .. } = &self.nodes[child].kind {
+            if FORMATTING.contains(&&*name.local) {
+                let own = attrs.len() + 1;
+                self.work += work + own;
+                formatting += 1;
+                work += own;
+                if formatting > MAX_FORMATTING_OPEN || self.work > MAX_FORMATTING_WORK {
+                    self.over = true;
+                    return;
+                }
+            }
+        }
         let at = self.position(parent, before);
         self.nodes[child].open = open;
+        self.nodes[child].formatting = formatting;
+        self.nodes[child].work = work;
         self.nodes[child].parent = Some(parent);
         self.nodes[parent].children.insert(at, child);
     }
@@ -192,21 +218,6 @@ impl Dom {
         if self.over {
             return;
         }
-        if self.cap_marks {
-            // The sanitizer drops these with their text, which would join the marks around them.
-            if let Kind::Element { name, .. } = &self.nodes[parent].kind {
-                if matches!(&*name.local, "script" | "style" | "title") {
-                    return;
-                }
-            }
-        }
-        let capped;
-        let text = if self.cap_marks {
-            capped = cap_marks(&mut self.run, text);
-            &capped
-        } else {
-            text
-        };
         self.bytes += text.len();
         if self.bytes > MAX_BYTES {
             self.over = true;
@@ -261,14 +272,11 @@ impl TreeSink for Sink {
     fn create_element(&self, name: QualName, attrs: Vec<Attribute>, flags: ElementFlags) -> Ref {
         let mut d = self.dom.borrow_mut();
         d.elements += 1;
-        if FORMATTING.contains(&&*name.local) {
-            d.formatting += 1;
-        }
         d.bytes += attrs
             .iter()
             .map(|a| a.name.local.len() + a.value.len())
             .sum::<usize>();
-        if d.elements > MAX_ELEMENTS || d.formatting > MAX_FORMATTING || d.bytes > MAX_BYTES {
+        if d.elements > MAX_ELEMENTS || d.bytes > MAX_BYTES {
             d.over = true;
         }
         let template = flags.template.then(|| d.add(Kind::Document));
@@ -378,9 +386,45 @@ impl TreeSink for Sink {
     }
 }
 
+/// The serializer looks for the next `<` or `>` through all the rest of a text each time it meets
+/// an `&` or a no-break space, so a long text without them takes time with the square of its
+/// length, both here and in the sanitizer's parse of what is written. Text goes out in pieces of
+/// this many bytes, with an empty comment (which the sanitizer drops) between them.
+const PIECE: usize = 512;
+
+/// Elements whose text is not markup: a comment inside would show.
+const LITERAL: [&str; 9] = [
+    "iframe",
+    "noembed",
+    "noframes",
+    "noscript",
+    "plaintext",
+    "script",
+    "style",
+    "textarea",
+    "title",
+];
+
+fn write_pieces<S: Serializer>(out: &mut S, text: &str, literal: bool) -> io::Result<()> {
+    let mut rest = text;
+    while !rest.is_empty() {
+        let mut end = PIECE.min(rest.len());
+        while !rest.is_char_boundary(end) {
+            end += 1;
+        }
+        out.write_text(&rest[..end])?;
+        rest = &rest[end..];
+        if !rest.is_empty() && !literal {
+            out.write_comment("")?;
+        }
+    }
+    Ok(())
+}
+
 /// The tree as markup, its elements deeper than `MAX_DEPTH` without their own tags.
 struct Written<'a> {
     dom: &'a Dom,
+    marks: bool,
     flattened: Cell<bool>,
 }
 
@@ -396,6 +440,10 @@ impl Serialize for Written<'_> {
         let Some(&root) = nodes[0].children.first() else {
             return Ok(());
         };
+        // Counted here, in document order and only for what is written: the parser's own order
+        // differs (foster parenting, template content) and the sanitizer drops these elements
+        // with their text, which would join the marks around them.
+        let mut run = 0;
         let mut ops: Vec<Op> = nodes[root]
             .children
             .iter()
@@ -406,17 +454,44 @@ impl Serialize for Written<'_> {
             match op {
                 Op::Close(name) => out.end_elem(name)?,
                 Op::Open(id, depth) => match &nodes[id].kind {
-                    Kind::Text(t) => out.write_text(t)?,
+                    Kind::Text(t) => {
+                        let literal = nodes[id].parent.is_some_and(|p| match &nodes[p].kind {
+                            Kind::Element { name, .. } => LITERAL.contains(&&*name.local),
+                            _ => false,
+                        });
+                        if self.marks {
+                            write_pieces(out, &cap_marks(&mut run, t), literal)?;
+                        } else {
+                            write_pieces(out, t, literal)?;
+                        }
+                    }
                     Kind::Element { name, attrs, .. } => {
                         let kept = depth < MAX_DEPTH;
                         if kept {
+                            if attrs.len() > MAX_ATTRS {
+                                self.flattened.set(true);
+                            }
+                            let values: Vec<Cow<str>> = attrs
+                                .iter()
+                                .take(MAX_ATTRS)
+                                .map(|a| {
+                                    if self.marks {
+                                        Cow::Owned(cap_marks(&mut 0, &a.value))
+                                    } else {
+                                        Cow::Borrowed(&a.value[..])
+                                    }
+                                })
+                                .collect();
                             out.start_elem(
                                 name.clone(),
-                                attrs.iter().map(|a| (&a.name, &a.value[..])),
+                                attrs.iter().zip(&values).map(|(a, v)| (&a.name, &v[..])),
                             )?;
                             ops.push(Op::Close(name.clone()));
                         } else {
                             self.flattened.set(true);
+                        }
+                        if self.marks && matches!(&*name.local, "script" | "style" | "title") {
+                            continue;
                         }
                         let below = depth + usize::from(kept);
                         ops.extend(nodes[id].children.iter().rev().map(|&c| Op::Open(c, below)));
@@ -435,12 +510,10 @@ pub(super) fn bound(html: &str, marks: bool) -> (String, bool) {
     let dom = Rc::new(RefCell::new(Dom {
         nodes: vec![node(Kind::Document)],
         elements: 0,
-        formatting: 0,
+        work: 0,
         bytes: 0,
         errors: 0,
         over: false,
-        cap_marks: marks,
-        run: 0,
     }));
     let sink = Sink {
         dom: dom.clone(),
@@ -456,8 +529,8 @@ pub(super) fn bound(html: &str, marks: bool) -> (String, bool) {
         vec![],
         false,
     );
-    let mut rest = html;
-    while !rest.is_empty() && !dom.borrow().over {
+    let (mut rest, start) = (html, Instant::now());
+    while !rest.is_empty() && !dom.borrow().over && start.elapsed() < MAX_TIME {
         let mut end = CHUNK.min(rest.len());
         while !rest.is_char_boundary(end) {
             end += 1;
@@ -470,6 +543,7 @@ pub(super) fn bound(html: &str, marks: bool) -> (String, bool) {
     let d = dom.borrow();
     let written = Written {
         dom: &d,
+        marks,
         flattened: Cell::new(false),
     };
     let mut out = Vec::new();
