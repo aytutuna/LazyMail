@@ -1,3 +1,4 @@
+using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -22,14 +23,20 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         Title = Strings.Get("AppName");
         Version.Text = LazymailCoreMethods.CoreVersion();
-        Nav.KeyboardAccelerators.Add(OpenSettingsAccelerator());
+        Root.KeyboardAccelerators.Add(OpenSettingsAccelerator());
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(TitleBar);
+        AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
+        AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+        Root.ActualThemeChanged += (_, _) => MatchCaptionButtons();
+        MatchCaptionButtons();
         RestoreLayout();
         Closed += (_, _) =>
         {
             SaveLayout();
             settingsWindow?.Close();
         };
-        Nav.SelectedItem = Nav.MenuItems[0];
+        Rail.SelectedIndex = 0;
     }
 
     KeyboardAccelerator OpenSettingsAccelerator()
@@ -44,6 +51,10 @@ public sealed partial class MainWindow : Window
         return accelerator;
     }
 
+    // The caption buttons follow the system theme unless told, which shows when the app forces its own.
+    void MatchCaptionButtons() =>
+        AppWindow.TitleBar.ButtonForegroundColor = Root.ActualTheme == ElementTheme.Dark ? Colors.White : Colors.Black;
+
     internal void BringForward()
     {
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
@@ -51,9 +62,9 @@ public sealed partial class MainWindow : Window
         Activate();
     }
 
-    void OnNavigate(NavigationView sender, NavigationViewSelectionChangedEventArgs e)
+    void OnNavigate(object sender, SelectionChangedEventArgs e)
     {
-        var page = (e.SelectedItem as NavigationViewItem)?.Tag switch
+        var page = (Rail.SelectedItem as ListViewItem)?.Tag switch
         {
             "Today" => typeof(TodayPage),
             "Inbox" => typeof(InboxPage),

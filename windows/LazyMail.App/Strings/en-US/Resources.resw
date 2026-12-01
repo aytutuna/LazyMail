@@ -5,16 +5,22 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
   <data name="AppName" xml:space="preserve"><value>Alazy</value></data>
-  <data name="NavToday.Content" xml:space="preserve"><value>Today</value></data>
+  <data name="NavTodayLabel.Text" xml:space="preserve"><value>Today</value></data>
   <data name="NavToday.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Today</value></data>
-  <data name="NavInbox.Content" xml:space="preserve"><value>Inbox</value></data>
+  <data name="NavInboxLabel.Text" xml:space="preserve"><value>Inbox</value></data>
   <data name="NavInbox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Inbox</value></data>
-  <data name="NavOrganize.Content" xml:space="preserve"><value>Organize</value></data>
+  <data name="NavOrganizeLabel.Text" xml:space="preserve"><value>Organize</value></data>
   <data name="NavOrganize.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Organize</value></data>
+  <data name="NavSettingsLabel.Text" xml:space="preserve"><value>Settings</value></data>
+  <data name="AppNameLabel.Text" xml:space="preserve"><value>Alazy</value></data>
+  <data name="Rail.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Main</value></data>
   <data name="SettingsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Settings</value></data>
   <data name="SettingsButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Settings (Ctrl+,)</value></data>
   <data name="SettingsTitle" xml:space="preserve"><value>Settings</value></data>
-  <data name="TodayTitle.Text" xml:space="preserve"><value>Today</value></data>
+  <data name="GreetingMorning" xml:space="preserve"><value>Good morning</value></data>
+  <data name="GreetingAfternoon" xml:space="preserve"><value>Good afternoon</value></data>
+  <data name="GreetingEvening" xml:space="preserve"><value>Good evening</value></data>
+  <data name="TodayEmpty.Text" xml:space="preserve"><value>Nothing to show yet.</value></data>
   <data name="InboxTitle.Text" xml:space="preserve"><value>Inbox</value></data>
   <data name="NoMessage.Text" xml:space="preserve"><value>No message selected</value></data>
   <data name="OrganizeTitle.Text" xml:space="preserve"><value>Organize</value></data>

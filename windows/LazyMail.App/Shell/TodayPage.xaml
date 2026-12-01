@@ -2,5 +2,14 @@
     x:Class="LazyMail.TodayPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <TextBlock x:Uid="TodayTitle" Margin="24" Style="{StaticResource TitleTextBlockStyle}" />
+    <Border Style="{StaticResource AlazyCard}" Padding="{StaticResource AlazyPagePadding}">
+        <StackPanel Spacing="2" VerticalAlignment="Top">
+            <TextBlock x:Name="Greeting" Style="{StaticResource AlazyTitle}" />
+            <TextBlock x:Name="Date" Style="{StaticResource AlazyCaption}" />
+            <TextBlock
+                x:Uid="TodayEmpty"
+                Margin="0,18,0,0"
+                Style="{StaticResource AlazyBody}" />
+        </StackPanel>
+    </Border>
 </Page>
