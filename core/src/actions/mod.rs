@@ -507,8 +507,12 @@ impl Shared {
             (MailAccess::Imap, t) => {
                 on_imap(&acc, async |c| {
                     let held = c.message_count(t.name()).await?;
-                    if held > 0 && !confirm {
-                        return Ok(Some((held, 0)));
+                    let inside = match t {
+                        Target::Folder(_) => c.folders_inside(t.name()).await?,
+                        Target::Label(_) => 0,
+                    };
+                    if (held > 0 || inside > 0) && !confirm {
+                        return Ok(Some((held, inside)));
                     }
                     c.delete_folder(&acc.store, t.folder_id(), t.name()).await?;
                     Ok(None)

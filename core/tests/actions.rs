@@ -407,6 +407,15 @@ fn folders_are_made_renamed_and_deleted_and_a_folder_with_mail_asks_first() {
     }
     invalid(core.create_folder(id.clone(), " padded ".into()));
 
+    // A folder holding only another folder asks too: some servers delete the whole subtree.
+    let inner = core
+        .create_folder(id.clone(), "ZWork/Inner".into())
+        .unwrap();
+    let asked = invalid(core.delete_folder(id.clone(), made.view.clone(), false));
+    assert!(asked.contains("1 folders"), "{asked}");
+    assert!(s.lists("ZWork/Inner"));
+    core.delete_folder(id.clone(), inner.view, true).unwrap();
+
     core.move_message(id.clone(), filed, made_id).unwrap();
     let asked = invalid(core.delete_folder(id.clone(), made.view.clone(), false));
     assert!(asked.contains("1 messages"), "{asked}");
