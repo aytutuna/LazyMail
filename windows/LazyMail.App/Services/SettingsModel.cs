@@ -47,6 +47,17 @@ static class Notify
         wanted.Where(w => !synced.ContainsKey(w.Key)).ToDictionary(w => w.Key, w => w.Value);
 }
 
+// Writes a setting where it belongs: the synced ones to the settings folder, the rest to this PC.
+sealed class SettingsWriter(LocalSettings local, Func<string, string, Task> toSynced)
+{
+    public Task Write(string key, string value)
+    {
+        if (SyncedKeys.IsSynced(key)) return toSynced(key, value);
+        local.Set(key, value);
+        return Task.CompletedTask;
+    }
+}
+
 static class SettingValue
 {
     public static bool Bool(string? value, bool fallback) =>
@@ -69,7 +80,7 @@ readonly record struct DevicesView(
     {
         SettingsState.NoSyncAccount => new("DevicesNoSyncAccount", false, false, false, false, false, false),
         SettingsState.NoKey => new("DevicesNoKey", false, true, true, true, true, false),
-        SettingsState.NeedsRejoin => new("DevicesNeedsRejoin", false, false, true, true, false, false),
+        SettingsState.NeedsRejoin => new("DevicesNeedsRejoin", false, false, true, true, true, false),
         SettingsState.KeyConflict => new("DevicesKeyConflict", true, false, false, true, true, false),
         _ => new("DevicesReady", true, false, false, false, false, true),
     };
@@ -77,7 +88,7 @@ readonly record struct DevicesView(
 
 // Letting a new device in takes two steps a while apart: the offer goes out first, and the code can be
 // read out only after the new device has pulled the offer and answered it.
-sealed class JoinProgress(Func<string, Task> offer, Func<string, Task<string?>> code)
+sealed class JoinProgress(Func<string, Task> offer, Func<string, Task<string?>> code, Func<Task<IEnumerable<string>>> listed)
 {
     readonly List<string> waiting = [];
 
@@ -113,8 +124,9 @@ sealed class JoinProgress(Func<string, Task> offer, Func<string, Task<string?>> 
             }
             catch (CoreException e) when (e is CoreException.NotFound or CoreException.Invalid or CoreException.Sync)
             {
-                // The core reports a request that has left the folder as a Sync error ("no such join request").
-                waiting.Remove(nonce);
+                // The core reports a request that has left the folder as a Sync error ("no such join
+                // request"), but a dropped connection comes as one too: only the list can tell them apart.
+                if (await Gone(nonce)) waiting.Remove(nonce);
                 continue;
             }
             if (shown is null) continue;
@@ -122,5 +134,17 @@ sealed class JoinProgress(Func<string, Task> offer, Func<string, Task<string?>> 
             found.Add((nonce, shown));
         }
         return found;
+    }
+
+    async Task<bool> Gone(string nonce)
+    {
+        try
+        {
+            return !(await listed()).Contains(nonce);
+        }
+        catch (CoreException)
+        {
+            return false;
+        }
     }
 }

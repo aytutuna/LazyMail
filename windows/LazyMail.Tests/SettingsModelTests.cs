@@ -80,7 +80,8 @@ public class SettingsModelTests
     public async Task ARequestThatHasGoneDoesNotStopTheOthers()
     {
         var join = new JoinProgress(_ => Task.CompletedTask, nonce =>
-            nonce == "gone" ? throw new CoreException.Sync("no such join request") : Task.FromResult<string?>("1234"));
+            nonce == "gone" ? throw new CoreException.Sync("no such join request") : Task.FromResult<string?>("1234"),
+            () => Task.FromResult<IEnumerable<string>>(["here"]));
         await join.Allow("gone");
         await join.Allow("here");
 
@@ -88,10 +89,54 @@ public class SettingsModelTests
         Assert.False(join.Waiting("gone"));
     }
 
+    static Task<IEnumerable<string>> Listed() => Task.FromResult<IEnumerable<string>>(["a", "b", "n1"]);
+
+    [Fact]
+    public async Task ARequestStaysWaitingWhenTheCheckFailsForAnotherReason()
+    {
+        var join = new JoinProgress(
+            _ => Task.CompletedTask,
+            _ => throw new CoreException.Sync("connection dropped"),
+            () => throw new CoreException.Sync("connection dropped"));
+        await join.Allow("n1");
+        Assert.Empty(await join.Answered());
+        Assert.True(join.Waiting("n1"));
+
+        var listed = new JoinProgress(_ => Task.CompletedTask, _ => throw new CoreException.Sync("connection dropped"), Listed);
+        await listed.Allow("n1");
+        Assert.Empty(await listed.Answered());
+        Assert.True(listed.Waiting("n1"));
+    }
+
+    [Fact]
+    public async Task EachSettingGoesToTheStoreIsSyncedPicksForIt()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "alazy-settings-" + Guid.NewGuid() + ".json");
+        try
+        {
+            var local = new LocalSettings(file);
+            var sent = new List<(string, string)>();
+            var writer = new SettingsWriter(local, (k, v) => { sent.Add((k, v)); return Task.CompletedTask; });
+            var synced = new[] { SyncedKeys.Conversations, SyncedKeys.MarkRead, SyncedKeys.WriteFormat, SyncedKeys.PastePlain, SyncedKeys.NotifyRules, SyncedKeys.NotifyAccount("a@x.com") };
+            foreach (var key in synced) await writer.Write(key, "v");
+            Assert.Equal(synced, sent.Select(s => s.Item1));
+            foreach (var key in synced) Assert.Equal("none", local.Get(key, "none"));
+
+            sent.Clear();
+            foreach (var key in LocalKeyNames()) await writer.Write(key, "v");
+            Assert.Empty(sent);
+            foreach (var key in LocalKeyNames()) Assert.Equal("v", local.Get(key, ""));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
     [Fact]
     public async Task RequestsNoLongerListedAreForgottenAndALostCodeCanBePutBack()
     {
-        var join = new JoinProgress(_ => Task.CompletedTask, _ => Task.FromResult<string?>("1234"));
+        var join = new JoinProgress(_ => Task.CompletedTask, _ => Task.FromResult<string?>("1234"), Listed);
         await join.Allow("a");
         await join.Allow("b");
         join.Retain(["b"]);
@@ -122,7 +167,8 @@ public class SettingsModelTests
         var answered = false;
         var join = new JoinProgress(
             nonce => { steps.Add("offer " + nonce); return Task.CompletedTask; },
-            nonce => { steps.Add("code " + nonce); return Task.FromResult(answered ? "4821" : null); });
+            nonce => { steps.Add("code " + nonce); return Task.FromResult(answered ? "4821" : null); },
+            Listed);
 
         await join.Allow("n1");
         Assert.True(join.Waiting("n1"));
@@ -142,7 +188,7 @@ public class SettingsModelTests
     [Fact]
     public async Task ADeniedRequestStopsWaiting()
     {
-        var join = new JoinProgress(_ => Task.CompletedTask, _ => Task.FromResult<string?>("1234"));
+        var join = new JoinProgress(_ => Task.CompletedTask, _ => Task.FromResult<string?>("1234"), Listed);
         await join.Allow("n1");
         join.Forget("n1");
         Assert.False(join.Waiting("n1"));
@@ -175,11 +221,11 @@ public class SettingsModelTests
     }
 
     [Fact]
-    public void AfterAKeyChangeADeviceCanJoinAgainOrRecover()
+    public void AfterAKeyChangeADeviceCanJoinAgainRecoverOrStartANewKey()
     {
         var view = DevicesView.For(SettingsState.NeedsRejoin);
-        Assert.True(view.CanJoin && view.CanRecover);
-        Assert.False(view.CanStartNewKey || view.CanChangeDevices);
+        Assert.True(view.CanJoin && view.CanRecover && view.CanStartNewKey);
+        Assert.False(view.CanChangeDevices);
     }
 
     [Fact]

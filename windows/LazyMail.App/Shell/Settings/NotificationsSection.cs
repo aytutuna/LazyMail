@@ -13,7 +13,6 @@ sealed class NotificationsSection(SettingsContext ctx) : SettingsSection(ctx, "S
         var values = await SyncedValues();
         var synced = values is not null;
         string? Get(string key) => values?.GetValueOrDefault(key);
-        Task Put(string key, string value) => Save(c => c.SetSetting(key, value));
 
         if (!synced) into.Children.Add(Note(Strings.Get("MailNotSynced")));
         into.Children.Add(Note(Strings.Get("NotifyBody")));

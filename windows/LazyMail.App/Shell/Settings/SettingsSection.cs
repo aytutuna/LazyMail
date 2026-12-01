@@ -232,6 +232,10 @@ abstract class SettingsSection : UserControl
 
     protected Task<T> Save<T>(Func<Core, T> call) => Host.Write(SettingsQueue, call);
 
+    // A setting by key: kept in the settings folder when it is one that syncs, on this PC otherwise.
+    protected Task Put(string key, string value) =>
+        new SettingsWriter(Ctx.Local, (k, v) => Save(c => c.SetSetting(k, v))).Write(key, value);
+
     protected Task SaveAi(Action<Core> call) => Host.Write(AiQueue, call);
 
     // A link inside a dialog opens from the dialog itself: WinUI shows one dialog at a time, so the
@@ -255,7 +259,8 @@ abstract class SettingsSection : UserControl
         return await Dialog(Strings.Get(titleKey), content, yesKey, "Cancel");
     }
 
-    protected async Task<bool> Dialog(string title, UIElement content, string? primaryKey, string closeKey)
+    // With `code`, the primary button stays off until four digits are typed in it.
+    protected async Task<bool> Dialog(string title, UIElement content, string? primaryKey, string closeKey, TextBox? code = null)
     {
         var dialog = new ContentDialog
         {
@@ -267,6 +272,11 @@ abstract class SettingsSection : UserControl
             DefaultButton = ContentDialogButton.Close,
         };
         if (primaryKey is not null) dialog.PrimaryButtonText = Strings.Get(primaryKey);
+        if (code is not null)
+        {
+            dialog.IsPrimaryButtonEnabled = false;
+            code.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = code.Text.Trim().Length == 4 && code.Text.Trim().All(char.IsAsciiDigit);
+        }
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 

@@ -23,7 +23,8 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
 
     JoinProgress Join => Ctx.Join ??= new(
         nonce => Save(c => c.OfferJoin(nonce)),
-        nonce => Host.Read(c => c.JoinCode(nonce)));
+        nonce => Host.Read(c => c.JoinCode(nonce)),
+        async () => (await Host.Read(c => c.JoinRequests())).Select(r => r.Nonce));
 
     protected override async Task Fill(StackPanel into)
     {
@@ -125,7 +126,17 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
     async Task<UIElement> Requests()
     {
         var panel = new StackPanel { Spacing = 8 };
-        var requests = await Host.Read(c => c.JoinRequests());
+        JoinRequest[] requests;
+        try
+        {
+            requests = await Host.Read(c => c.JoinRequests());
+        }
+        catch (CoreException)
+        {
+            // Offline, say: the rest of the page still shows.
+            panel.Children.Add(Note(Strings.Get("DevicesRequestsFailed")));
+            return panel;
+        }
         if (requests.Length == 0) return panel;
         panel.Children.Add(Heading("DevicesRequests"));
         foreach (var request in requests)
@@ -179,28 +190,26 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
                 var (nonce, mine) = answered[i];
                 var request = requests.FirstOrDefault(r => r.Nonce == nonce);
                 if (request is null) continue;
-                var typed = new TextBox { Header = string.Format(Strings.Get("DevicesTypeCode"), request.Name), MinWidth = 160 };
+                var typed = new TextBox { Header = string.Format(Strings.Get("DevicesTypeCode"), request.Name), MinWidth = 160, MaxLength = 4 };
                 AutomationProperties.SetName(typed, string.Format(Strings.Get("DevicesTypeCode"), request.Name));
                 var content = new StackPanel
                 {
                     Spacing = 8,
                     Children = { Line(string.Format(Strings.Get("DevicesReadOut"), request.Name, mine)), typed },
                 };
-                bool allowed;
                 try
                 {
-                    allowed = await Dialog(Strings.Get("DevicesAllowTitle"), content, "DevicesAllow", "Cancel");
+                    if (await Dialog(Strings.Get("DevicesAllowTitle"), content, "DevicesAllow", "Cancel", typed))
+                    {
+                        var entered = typed.Text.Trim();
+                        await Save(c => c.ApproveJoin(nonce, entered));
+                    }
                 }
                 catch
                 {
-                    // Another dialog is open; the code comes up again on the next change.
+                    // Another dialog is open, or the approval failed; the codes come up again on the next change.
                     foreach (var (left, _) in answered.Skip(i)) Join.Restore(left);
                     throw;
-                }
-                if (allowed)
-                {
-                    var entered = typed.Text.Trim();
-                    await Save(c => c.ApproveJoin(nonce, entered));
                 }
             }
             await Rebuild();
