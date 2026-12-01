@@ -236,3 +236,28 @@ async fn the_count_is_what_the_server_selects_and_a_folder_that_cannot_be_select
     drop(conn);
     replay.finish().unwrap();
 }
+
+#[tokio::test]
+async fn a_refusal_that_is_not_about_the_folder_is_not_taken_for_an_empty_folder() {
+    let script = format!(
+        "{}C: <tag> SELECT \"Trash\"\n\
+         S: <tag> NO [INUSE] Mailbox is locked by another session\n\
+         C: <tag> LIST \"\" \"*\"\n\
+         S: * LIST (\\HasNoChildren) \".\" \"Trash\"\n\
+         S: <tag> OK Success\n\
+         C: <tag> SELECT \"Parent\"\n\
+         S: <tag> NO Mailbox is not selectable\n\
+         C: <tag> LIST \"\" \"*\"\n\
+         S: * LIST (\\HasChildren \\Noselect) \".\" \"Parent\"\n\
+         S: <tag> OK Success\n",
+        login("IMAP4rev1"),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Other, false).await.unwrap();
+    let e = conn.message_count("Trash").await.unwrap_err();
+    assert!(matches!(e, Error::Refused(_)), "{e:?}");
+    // A folder that only holds other folders has no mail to ask about.
+    assert_eq!(conn.message_count("Parent").await.unwrap(), 0);
+    drop(conn);
+    replay.finish().unwrap();
+}

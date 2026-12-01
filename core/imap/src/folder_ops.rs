@@ -55,12 +55,27 @@ impl Connection {
         Ok(())
     }
 
-    /// How many messages the server holds in the folder or under the Gmail label. A name that
-    /// cannot be selected, such as a folder that only holds other folders, holds none.
+    /// How many messages the server holds in the folder or under the Gmail label. A folder that
+    /// does not exist or cannot be selected, such as one that only holds other folders, holds
+    /// none; any other refusal (in use, unavailable, over a limit) says nothing about the count.
     pub async fn message_count(&mut self, name: &str) -> Result<u32> {
         match self.select(name).await {
             Ok(s) => Ok(s.exists),
-            Err(Error::Refused(_)) => Ok(0),
+            Err(Error::Refused(text)) => {
+                if text.to_ascii_uppercase().contains("[NONEXISTENT]") {
+                    return Ok(0);
+                }
+                let noselect = self
+                    .list_folders()
+                    .await?
+                    .iter()
+                    .any(|f| f.name == name && f.has("\\noselect"));
+                if noselect {
+                    Ok(0)
+                } else {
+                    Err(Error::Refused(text))
+                }
+            }
             Err(e) => Err(e),
         }
     }
@@ -86,7 +101,8 @@ impl Connection {
         Ok(())
     }
 
-    /// Deletes every message in the folder for good and drops them from the store.
+    /// Deletes every message in the folder for good and drops them from the store. Returns how
+    /// many the server held.
     pub async fn empty_folder(&mut self, store: &Mutex<Store>, folder_id: i64) -> Result<usize> {
         let (name, ids) = {
             let s = store.lock().unwrap();
@@ -104,7 +120,7 @@ impl Connection {
         for id in &ids {
             s.delete_message(*id)?;
         }
-        Ok(ids.len())
+        Ok(selected.exists as usize)
     }
 
     /// Deletes a message for good. An expunge from Gmail's All Mail does not end a message, one
