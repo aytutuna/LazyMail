@@ -48,6 +48,8 @@ const CHUNK: usize = 64;
 /// belong to a script (Hebrew points, Tibetan subjoined letters, Indic vowel signs).
 const MAX_MARKS: u32 = 4;
 const MAX_GENERIC_MARKS: u32 = 2;
+/// Arabic annotation marks reach far above or below the line, and real text puts one on a letter.
+const MAX_ARABIC_MARKS: u32 = 1;
 /// An attribute value that holds `&`, a quote, `<`, `>` or a character from U+0080 to U+00BF
 /// costs the sanitizer's writer time with the square of its length, and a rebuilt formatting
 /// element repeats it, so such a value is cut here: links and srcset by dropping them, since a cut
@@ -154,16 +156,31 @@ fn generic_mark(c: char) -> bool {
     )
 }
 
+/// The Arabic annotation marks (Quranic signs, extended harakat) that stack tall.
+fn arabic_mark(c: char) -> bool {
+    matches!(
+        c,
+        '\u{610}'..='\u{61a}'
+            | '\u{6d6}'..='\u{6dc}'
+            | '\u{6df}'..='\u{6e4}'
+            | '\u{6e7}'..='\u{6e8}'
+            | '\u{6ea}'..='\u{6ed}'
+            | '\u{8d3}'..='\u{8ff}'
+    )
+}
+
 /// The marks a base letter has so far, all of them and the generic ones.
 #[derive(Clone, Copy, Default)]
 struct Run {
     total: u32,
     generic: u32,
+    arabic: u32,
     spacing: u32,
 }
 
 /// The text with each base letter's marks cut to `MAX_MARKS` in all and `MAX_GENERIC_MARKS` of
-/// the generic ones, counted as the letter is written out in parts, so a precomposed letter counts
+/// written out in parts, so a precomposed letter counts its own diacritics. `run` carries on into
+/// the next text.
 /// its own diacritics. `run` carries on into the next text.
 fn cap_marks(run: &mut Run, text: &str) -> String {
     let nfd = DecomposingNormalizer::new_nfd();
@@ -184,6 +201,7 @@ fn cap_marks(run: &mut Run, text: &str) -> String {
                 if is_mark(d) {
                     marks.total += 1;
                     marks.generic += u32::from(generic_mark(d));
+                    marks.arabic += u32::from(arabic_mark(d));
                 } else if spacing_mark(d) {
                     marks.spacing += 1;
                 } else {
@@ -196,10 +214,12 @@ fn cap_marks(run: &mut Run, text: &str) -> String {
                 out.push(c);
             } else if run.total + marks.total <= MAX_MARKS
                 && run.generic + marks.generic <= MAX_GENERIC_MARKS
+                && run.arabic + marks.arabic <= MAX_ARABIC_MARKS
                 && run.spacing + marks.spacing <= MAX_MARKS
             {
                 run.total += marks.total;
                 run.generic += marks.generic;
+                run.arabic += marks.arabic;
                 run.spacing += marks.spacing;
                 out.push(c);
             }

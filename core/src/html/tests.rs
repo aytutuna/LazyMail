@@ -1873,3 +1873,13 @@ fn a_style_value_written_by_the_css_pass_is_not_cut_again() {
     let c = fragment(&html);
     assert!(!c.shortened, "{}", c.html);
 }
+
+#[test]
+fn tall_arabic_marks_stack_one_to_a_letter() {
+    for mark in ['\u{6d7}', '\u{616}', '\u{8d4}', '\u{6ed}', '\u{6d9}'] {
+        let html = format!("<p>\u{628}{}</p>", mark.to_string().repeat(4));
+        assert_eq!(fragment(&html).html.matches(mark).count(), 1, "{mark:?}");
+    }
+    let word = "<p>\u{671}\u{644}\u{652}\u{62d}\u{64e}\u{642}\u{64f}\u{651}\u{6d7}</p>";
+    assert_eq!(fragment(word).html, word);
+}
