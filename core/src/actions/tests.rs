@@ -45,13 +45,13 @@ fn select_n(name: &str, validity: u32, exists: u32) -> String {
 }
 
 /// The server's reply to a header fetch for one message.
-fn id_line(uid: u32, id: &str) -> String {
+fn id_line(uid: u32, id: &str, labels: &str) -> String {
     let n = format!("Message-ID: <{id}>\r\n\r\n").len();
     format!(
         "S: * {uid} FETCH (UID {uid} BODY[HEADER.FIELDS (MESSAGE-ID)] {{{n}}}\n\
          S: Message-ID: <{id}>\n\
          S: \n\
-         S: )\n"
+         S:  X-GM-LABELS ({labels}))\n"
     )
 }
 
@@ -486,13 +486,14 @@ fn emptying_gmail_spam_keeps_the_settings_messages() {
         };
         let own = s.insert_message(&new(3, "ab12@alazy.invalid")).unwrap();
         let plain = s.insert_message(&new(41, "spam1@example.com")).unwrap();
+        s.set_labels(own, &["Alazy".to_string()]).unwrap();
         (spam.id, own, plain)
     };
     let replay = r.play(&format!(
         "{}{}C: <tag> UID SEARCH ALL\n\
          S: * SEARCH 3 41\n\
          S: <tag> OK Success\n\
-         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
+         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)] X-GM-LABELS)\n\
          {}{}\
          S: <tag> OK Success\n\
          C: <tag> UID STORE 41 +FLAGS.SILENT (\\Deleted)\n\
@@ -501,8 +502,8 @@ fn emptying_gmail_spam_keeps_the_settings_messages() {
          S: <tag> OK Success\n{LOGOUT}",
         login(),
         select_n("[Gmail]/Spam", 9, 2),
-        id_line(3, "ab12@alazy.invalid"),
-        id_line(41, "spam1@example.com"),
+        id_line(3, "ab12@alazy.invalid", "Alazy"),
+        id_line(41, "spam1@example.com", "Spam"),
     ));
     assert_eq!(r.core.empty_folder("g1".into(), spam, true).unwrap(), 1);
     replay.finish().unwrap();
@@ -526,13 +527,13 @@ fn emptying_a_gmail_folder_asks_about_what_the_server_holds() {
     let search = "C: <tag> UID SEARCH ALL\n\
          S: * SEARCH 41 42\n\
          S: <tag> OK Success\n\
-         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n";
+         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)] X-GM-LABELS)\n";
     let replay = r.play(&format!(
         "{}{}{search}{}{}S: <tag> OK Success\n{LOGOUT}",
         login(),
         select_n("[Gmail]/Trash", 9, 2),
-        id_line(41, "a@example.com"),
-        id_line(42, "b@example.com"),
+        id_line(41, "a@example.com", "Spam"),
+        id_line(42, "b@example.com", "Spam"),
     ));
     let e = refused(r.core.empty_folder("g1".into(), trash, false));
     assert!(e.contains("2 messages"), "{e}");
@@ -542,7 +543,7 @@ fn emptying_a_gmail_folder_asks_about_what_the_server_holds() {
         "{}{}C: <tag> UID SEARCH ALL\n\
          S: * SEARCH 41 42\n\
          S: <tag> OK Success\n\
-         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
+         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)] X-GM-LABELS)\n\
          {}{}\
          S: <tag> OK Success\n\
          C: <tag> UID STORE 41:42 +FLAGS.SILENT (\\Deleted)\n\
@@ -551,8 +552,8 @@ fn emptying_a_gmail_folder_asks_about_what_the_server_holds() {
          S: <tag> OK Success\n{LOGOUT}",
         login(),
         select_n("[Gmail]/Trash", 9, 2),
-        id_line(41, "a@example.com"),
-        id_line(42, "b@example.com"),
+        id_line(41, "a@example.com", "Spam"),
+        id_line(42, "b@example.com", "Spam"),
     ));
     assert_eq!(r.core.empty_folder("g1".into(), trash, true).unwrap(), 2);
     replay.finish().unwrap();
@@ -1124,11 +1125,11 @@ fn emptying_a_gmail_folder_of_only_settings_messages_needs_no_confirm() {
         "{}{}C: <tag> UID SEARCH ALL\n\
          S: * SEARCH 3\n\
          S: <tag> OK Success\n\
-         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
+         C: <tag> UID FETCH 1:* (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)] X-GM-LABELS)\n\
          {}S: <tag> OK Success\n{LOGOUT}",
         login(),
         select_n("[Gmail]/Trash", 9, 1),
-        id_line(3, "ab12@alazy.invalid"),
+        id_line(3, "ab12@alazy.invalid", "Alazy"),
     ));
     assert_eq!(r.core.empty_folder("g1".into(), trash, false).unwrap(), 0);
     replay.finish().unwrap();
