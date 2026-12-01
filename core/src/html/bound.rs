@@ -5,16 +5,14 @@
 //! out and the sanitizer reads that, so its own parse is linear in a bounded input.
 
 use std::borrow::Cow;
-use std::cell::{Cell, RefCell};
-use std::io;
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use html5ever::driver::{parse_fragment, ParseOpts};
 use html5ever::interface::tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
-use html5ever::serialize::{serialize, Serialize, SerializeOpts, Serializer, TraversalScope};
 use html5ever::tendril::{StrTendril, TendrilSink};
-use html5ever::{local_name, ns, Attribute, QualName};
+use html5ever::{local_name, ns, Attribute, LocalName, QualName};
 use icu_normalizer::DecomposingNormalizer;
 use unicode_general_category::{get_general_category, GeneralCategory};
 
@@ -25,15 +23,17 @@ pub(super) const MAX_DEPTH: usize = 256;
 const MAX_OPEN: usize = 1_024;
 const MAX_ELEMENTS: usize = 100_000;
 /// Every new formatting element is compared with the open ones, their attributes cloned and
-/// sorted each time, so open formatting elements nest only this far.
-const MAX_FORMATTING_OPEN: usize = 128;
-/// What those comparisons cost together, in attributes handled, over the whole document.
+/// sorted each time. What those comparisons cost together, in attributes handled, over the whole
+/// document.
 const MAX_FORMATTING_WORK: usize = 2_000_000;
 /// Attributes one element keeps when the tree is written out.
 const MAX_ATTRS: usize = 256;
 /// Parsing stops after this long, whatever it was busy with: the tokenizer slows down on some
-/// input (many attributes in one tag, long runs of references) before the sink sees anything.
-const MAX_TIME: Duration = Duration::from_secs(2);
+/// input (many attributes in one tag) before the sink sees anything. Debug builds run about ten
+/// times slower.
+const MAX_TIME: Duration = Duration::from_millis(if cfg!(debug_assertions) { 5_000 } else { 500 });
+/// What is written out, escapes and rebuilt formatting elements included.
+const MAX_OUT: usize = 2 * MAX_BYTES;
 /// Attribute and text bytes together.
 const MAX_BYTES: usize = 8 << 20;
 /// Each stray end tag costs a walk over the open elements.
@@ -41,8 +41,16 @@ const MAX_ERRORS: usize = 20_000;
 /// The input goes to the parser in pieces this long, and stops after the piece in which a limit
 /// was passed, which keeps what a single piece can still build small.
 const CHUNK: usize = 64;
-/// Combining marks one base letter keeps in a fragment.
-const MAX_MARKS: u32 = 2;
+/// Combining marks one base letter keeps in a fragment, and how many of them may be the generic
+/// diacriticals that stack on any letter; the rest belong to a script (Hebrew points, Arabic
+/// harakat, Tibetan subjoined letters, Indic vowel signs).
+const MAX_MARKS: u32 = 4;
+const MAX_GENERIC_MARKS: u32 = 2;
+/// An attribute value that holds `&` or a character from U+0080 to U+00BF costs the sanitizer's
+/// writer time with the square of its length, so such a value is cut here: links by dropping
+/// them, since a cut address is another address, the rest by shortening.
+const MAX_VALUE: usize = 2_048;
+const MAX_LINK: usize = 8_192;
 
 const FORMATTING: [&str; 14] = [
     "a", "b", "big", "code", "em", "font", "i", "nobr", "s", "small", "strike", "strong", "tt", "u",
@@ -66,8 +74,7 @@ struct Node {
     parent: Option<usize>,
     children: Vec<usize>,
     open: usize,
-    /// Formatting elements from the root down to this node, and their attributes plus one each.
-    formatting: usize,
+    /// Attributes plus one of the formatting elements from the root down to this node.
     work: usize,
 }
 
@@ -98,7 +105,6 @@ fn node(kind: Kind) -> Node {
         parent: None,
         children: Vec::new(),
         open: 0,
-        formatting: 0,
         work: 0,
     }
 }
@@ -122,34 +128,60 @@ fn invisible(c: char) -> bool {
         || get_general_category(c) == GeneralCategory::Format
 }
 
-/// The text with each base letter's marks cut to `MAX_MARKS` in all, counted as the letter is
-/// written out in parts, so a precomposed letter counts its own diacritics. `run` carries on into
-/// the next text.
-fn cap_marks(run: &mut u32, text: &str) -> String {
+/// Marks that stack on any letter.
+fn generic_mark(c: char) -> bool {
+    matches!(
+        c,
+        '\u{300}'..='\u{36f}'
+            | '\u{1ab0}'..='\u{1aff}'
+            | '\u{1dc0}'..='\u{1dff}'
+            | '\u{20d0}'..='\u{20ff}'
+            | '\u{fe20}'..='\u{fe2f}'
+    )
+}
+
+/// The marks a base letter has so far, all of them and the generic ones.
+#[derive(Clone, Copy, Default)]
+struct Run {
+    total: u32,
+    generic: u32,
+}
+
+/// The text with each base letter's marks cut to `MAX_MARKS` in all and `MAX_GENERIC_MARKS` of
+/// the generic ones, counted as the letter is written out in parts, so a precomposed letter counts
+/// its own diacritics. `run` carries on into the next text.
+fn cap_marks(run: &mut Run, text: &str) -> String {
     let nfd = DecomposingNormalizer::new_nfd();
     let mut out = String::with_capacity(text.len());
     let mut buf = [0; 4];
     for c in text.chars() {
         if c.is_ascii() {
-            *run = 0;
+            *run = Run::default();
             out.push(c);
         } else if invisible(c) {
             out.push(c);
+        } else if c < '\u{c0}' {
+            *run = Run::default();
+            out.push(c);
         } else {
-            let (mut base, mut marks) = (false, 0);
+            let (mut base, mut marks) = (false, Run::default());
             for d in nfd.normalize(c.encode_utf8(&mut buf)).chars() {
                 if is_mark(d) {
-                    marks += 1;
+                    marks.total += 1;
+                    marks.generic += u32::from(generic_mark(d));
                 } else {
                     base = true;
-                    marks = 0;
+                    marks = Run::default();
                 }
             }
             if base {
                 *run = marks;
                 out.push(c);
-            } else if *run + marks <= MAX_MARKS {
-                *run += marks;
+            } else if run.total + marks.total <= MAX_MARKS
+                && run.generic + marks.generic <= MAX_GENERIC_MARKS
+            {
+                run.total += marks.total;
+                run.generic += marks.generic;
                 out.push(c);
             }
         }
@@ -193,14 +225,13 @@ impl Dom {
         if self.over && matches!(self.nodes[child].kind, Kind::Element { .. }) {
             return;
         }
-        let (mut formatting, mut work) = (self.nodes[parent].formatting, self.nodes[parent].work);
+        let mut work = self.nodes[parent].work;
         if let Kind::Element { name, attrs, .. } = &self.nodes[child].kind {
             if FORMATTING.contains(&&*name.local) {
                 let own = attrs.len() + 1;
                 self.work += work + own;
-                formatting += 1;
                 work += own;
-                if formatting > MAX_FORMATTING_OPEN || self.work > MAX_FORMATTING_WORK {
+                if self.work > MAX_FORMATTING_WORK {
                     self.over = true;
                     return;
                 }
@@ -208,7 +239,6 @@ impl Dom {
         }
         let at = self.position(parent, before);
         self.nodes[child].open = open;
-        self.nodes[child].formatting = formatting;
         self.nodes[child].work = work;
         self.nodes[child].parent = Some(parent);
         self.nodes[parent].children.insert(at, child);
@@ -386,127 +416,301 @@ impl TreeSink for Sink {
     }
 }
 
-/// The serializer looks for the next `<` or `>` through all the rest of a text each time it meets
-/// an `&` or a no-break space, so a long text without them takes time with the square of its
-/// length, both here and in the sanitizer's parse of what is written. Text goes out in pieces of
-/// this many bytes, with an empty comment (which the sanitizer drops) between them.
+/// The sanitizer's writer looks for the next `"`, `<` or `>` through all the rest of a text each
+/// time it meets an `&` or a no-break space, so a long text without them takes time with the
+/// square of its length. Text goes out in pieces of this many bytes, with an empty comment (which
+/// the sanitizer drops) between them.
 const PIECE: usize = 512;
 
-/// Elements whose text is not markup: a comment inside would show.
-const LITERAL: [&str; 9] = [
-    "iframe",
-    "noembed",
-    "noframes",
-    "noscript",
-    "plaintext",
-    "script",
-    "style",
-    "textarea",
-    "title",
-];
-
-fn write_pieces<S: Serializer>(out: &mut S, text: &str, literal: bool) -> io::Result<()> {
-    let mut rest = text;
-    while !rest.is_empty() {
-        let mut end = PIECE.min(rest.len());
-        while !rest.is_char_boundary(end) {
-            end += 1;
-        }
-        out.write_text(&rest[..end])?;
-        rest = &rest[end..];
-        if !rest.is_empty() && !literal {
-            out.write_comment("")?;
-        }
-    }
-    Ok(())
+/// Elements the sanitizer drops with all they hold.
+fn dropped(local: &str, fragment: bool) -> bool {
+    matches!(local, "script" | "title") || (fragment && local == "style")
 }
 
-/// The tree as markup, its elements deeper than `MAX_DEPTH` without their own tags.
-struct Written<'a> {
-    dom: &'a Dom,
-    marks: bool,
-    flattened: Cell<bool>,
+/// Elements whose tags the sanitizer drops and whose text it keeps. The text goes out as ordinary
+/// text, in pieces, instead of as the raw text the parser read.
+fn unwrapped(local: &str) -> bool {
+    matches!(
+        local,
+        "iframe" | "noembed" | "noframes" | "noscript" | "plaintext" | "textarea" | "xmp"
+    )
+}
+
+fn void(local: &str) -> bool {
+    matches!(
+        local,
+        "area"
+            | "base"
+            | "basefont"
+            | "bgsound"
+            | "br"
+            | "col"
+            | "embed"
+            | "frame"
+            | "hr"
+            | "img"
+            | "input"
+            | "keygen"
+            | "link"
+            | "meta"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+    )
+}
+
+/// Elements that take no text of their own: the parser moves text found in them out in front of
+/// the table, where it would join the text that stands there.
+fn table_part(local: &str) -> bool {
+    matches!(
+        local,
+        "table" | "tbody" | "thead" | "tfoot" | "tr" | "colgroup"
+    )
+}
+
+/// The same escapes as the browser-style serializer, written in one pass.
+fn escape(out: &mut String, s: &str, attr: bool) {
+    let mut from = 0;
+    for (i, c) in s.char_indices() {
+        let replacement = match c {
+            '&' => "&amp;",
+            '<' => "&lt;",
+            '>' => "&gt;",
+            '\u{a0}' => "&nbsp;",
+            '"' if attr => "&quot;",
+            _ => continue,
+        };
+        out.push_str(&s[from..i]);
+        out.push_str(replacement);
+        from = i + c.len_utf8();
+    }
+    out.push_str(&s[from..]);
+}
+
+fn costly(c: char) -> bool {
+    c == '&' || ('\u{80}'..='\u{bf}').contains(&c)
+}
+
+#[derive(Clone, Copy)]
+struct Place {
+    depth: usize,
+    /// The nearest tag written above is a table, a section of one or a row.
+    table: bool,
 }
 
 enum Op {
-    Open(usize, usize),
-    Close(QualName),
+    Open(usize, Place),
+    Close(LocalName),
 }
 
-impl Serialize for Written<'_> {
-    fn serialize<S: Serializer>(&self, out: &mut S, _scope: TraversalScope) -> io::Result<()> {
-        let nodes = &self.dom.nodes;
-        // The fragment's content sits under the root element the fragment parser makes.
-        let Some(&root) = nodes[0].children.first() else {
-            return Ok(());
-        };
-        // Counted here, in document order and only for what is written: the parser's own order
-        // differs (foster parenting, template content) and the sanitizer drops these elements
-        // with their text, which would join the marks around them.
-        let mut run = 0;
-        let mut ops: Vec<Op> = nodes[root]
-            .children
-            .iter()
-            .rev()
-            .map(|&c| Op::Open(c, 0))
-            .collect();
-        while let Some(op) = ops.pop() {
-            match op {
-                Op::Close(name) => out.end_elem(name)?,
-                Op::Open(id, depth) => match &nodes[id].kind {
-                    Kind::Text(t) => {
-                        let literal = nodes[id].parent.is_some_and(|p| match &nodes[p].kind {
-                            Kind::Element { name, .. } => LITERAL.contains(&&*name.local),
-                            _ => false,
-                        });
-                        if self.marks {
-                            write_pieces(out, &cap_marks(&mut run, t), literal)?;
-                        } else {
-                            write_pieces(out, t, literal)?;
-                        }
-                    }
-                    Kind::Element { name, attrs, .. } => {
-                        let kept = depth < MAX_DEPTH;
-                        if kept {
-                            if attrs.len() > MAX_ATTRS {
-                                self.flattened.set(true);
-                            }
-                            let values: Vec<Cow<str>> = attrs
-                                .iter()
-                                .take(MAX_ATTRS)
-                                .map(|a| {
-                                    if self.marks {
-                                        Cow::Owned(cap_marks(&mut 0, &a.value))
-                                    } else {
-                                        Cow::Borrowed(&a.value[..])
-                                    }
-                                })
-                                .collect();
-                            out.start_elem(
-                                name.clone(),
-                                attrs.iter().zip(&values).map(|(a, v)| (&a.name, &v[..])),
-                            )?;
-                            ops.push(Op::Close(name.clone()));
-                        } else {
-                            self.flattened.set(true);
-                        }
-                        if self.marks && matches!(&*name.local, "script" | "style" | "title") {
-                            continue;
-                        }
-                        let below = depth + usize::from(kept);
-                        ops.extend(nodes[id].children.iter().rev().map(|&c| Op::Open(c, below)));
-                    }
-                    _ => {}
-                },
+#[derive(Clone, Copy)]
+struct Opts {
+    /// Text in pieces with comments between, for the sanitizer to read.
+    pieces: bool,
+    /// What the sanitizer drops with its content in a fragment is not written.
+    fragment: bool,
+    /// Text and the alt and title values keep few combining marks.
+    marks: bool,
+}
+
+struct Writer {
+    opts: Opts,
+    out: String,
+    /// Text written since the last tag or comment.
+    run_len: usize,
+    cut: bool,
+}
+
+impl Writer {
+    fn text(&mut self, text: &str) {
+        let mut rest = text;
+        while !rest.is_empty() {
+            let room = if self.opts.pieces {
+                if self.run_len >= PIECE {
+                    self.out.push_str("<!---->");
+                    self.run_len = 0;
+                }
+                PIECE - self.run_len
+            } else {
+                rest.len()
+            };
+            let mut end = room.min(rest.len());
+            while !rest.is_char_boundary(end) {
+                end += 1;
             }
+            escape(&mut self.out, &rest[..end], false);
+            self.run_len += end;
+            rest = &rest[end..];
         }
-        Ok(())
+    }
+
+    /// The value as it is written, or nothing when the attribute goes.
+    fn value<'a>(&mut self, name: &QualName, value: &'a str) -> Option<Cow<'a, str>> {
+        let link = matches!(&*name.local, "href" | "src");
+        let cap = if link { MAX_LINK } else { MAX_VALUE };
+        let mut value = Cow::Borrowed(value);
+        if value.len() > cap && value.chars().any(costly) {
+            self.cut = true;
+            if link {
+                return None;
+            }
+            let mut end = cap;
+            while !value.is_char_boundary(end) {
+                end -= 1;
+            }
+            value = Cow::Owned(value[..end].to_string());
+        }
+        if self.opts.marks && name.ns == ns!() && matches!(&*name.local, "alt" | "title") {
+            value = Cow::Owned(cap_marks(&mut Run::default(), &value));
+        }
+        Some(value)
+    }
+
+    fn start(&mut self, name: &QualName, attrs: &[Attribute]) {
+        self.out.push('<');
+        self.out.push_str(&name.local);
+        if attrs.len() > MAX_ATTRS {
+            self.cut = true;
+        }
+        for a in attrs.iter().take(MAX_ATTRS) {
+            let Some(value) = self.value(&a.name, &a.value) else {
+                continue;
+            };
+            self.out.push(' ');
+            match a.name.ns {
+                ns!() => {}
+                ns!(xml) => self.out.push_str("xml:"),
+                ns!(xmlns) => {
+                    if a.name.local != local_name!("xmlns") {
+                        self.out.push_str("xmlns:");
+                    }
+                }
+                ns!(xlink) => self.out.push_str("xlink:"),
+                _ => self.out.push_str("unknown_namespace:"),
+            }
+            self.out.push_str(&a.name.local);
+            self.out.push_str("=\"");
+            escape(&mut self.out, &value, true);
+            self.out.push('"');
+        }
+        self.out.push('>');
+        self.run_len = 0;
     }
 }
 
-/// `html` parsed once within the limits and written back out, and whether something was cut or
-/// flattened. With `marks` set, text keeps at most two combining marks per base letter.
-pub(super) fn bound(html: &str, marks: bool) -> (String, bool) {
+/// The tree as markup, its elements deeper than `MAX_DEPTH` without their own tags, and whether
+/// something was left out.
+fn write(dom: &Dom, opts: Opts) -> (String, bool) {
+    let nodes = &dom.nodes;
+    // The fragment's content sits under the root element the fragment parser makes.
+    let Some(&root) = nodes[0].children.first() else {
+        return (String::new(), false);
+    };
+    let mut w = Writer {
+        opts,
+        out: String::new(),
+        run_len: 0,
+        cut: false,
+    };
+    // Counted here, in document order and only for what is written.
+    let mut run = Run::default();
+    let top = Place {
+        depth: 0,
+        table: false,
+    };
+    let mut ops: Vec<Op> = nodes[root]
+        .children
+        .iter()
+        .rev()
+        .map(|&c| Op::Open(c, top))
+        .collect();
+    let mut full = false;
+    while let Some(op) = ops.pop() {
+        let (id, at) = match op {
+            Op::Close(name) => {
+                w.out.push_str("</");
+                w.out.push_str(&name);
+                w.out.push('>');
+                w.run_len = 0;
+                continue;
+            }
+            Op::Open(id, at) => (id, at),
+        };
+        if full || w.out.len() > MAX_OUT {
+            full = true;
+            w.cut = true;
+            continue;
+        }
+        match &nodes[id].kind {
+            Kind::Text(t) => {
+                if at.table && !t.bytes().all(|b| b.is_ascii_whitespace()) {
+                    w.cut = true;
+                    continue;
+                }
+                let raw = !opts.fragment
+                    && nodes[id].parent.is_some_and(|p| match &nodes[p].kind {
+                        Kind::Element { name, .. } => {
+                            name.ns == ns!(html) && name.local == local_name!("style")
+                        }
+                        _ => false,
+                    });
+                if raw {
+                    w.out.push_str(t);
+                    w.run_len = 0;
+                } else if opts.marks {
+                    let capped = cap_marks(&mut run, t);
+                    w.text(&capped);
+                } else {
+                    w.text(t);
+                }
+            }
+            Kind::Element { name, attrs, .. } => {
+                let local = &*name.local;
+                if dropped(local, opts.fragment) {
+                    continue;
+                }
+                let html = name.ns == ns!(html);
+                let mut below = at;
+                if html && unwrapped(local) {
+                    // No tag of its own; its text stands where the element did.
+                } else if at.depth < MAX_DEPTH {
+                    w.start(name, attrs);
+                    if html && void(local) {
+                        continue;
+                    }
+                    ops.push(Op::Close(name.local.clone()));
+                    below = Place {
+                        depth: at.depth + 1,
+                        table: html && table_part(local),
+                    };
+                } else {
+                    w.cut = true;
+                }
+                ops.extend(nodes[id].children.iter().rev().map(|&c| Op::Open(c, below)));
+            }
+            _ => {}
+        }
+    }
+    (w.out, w.cut)
+}
+
+/// The time one call may spend, shared by everything it does.
+pub(super) struct Budget(Instant);
+
+impl Budget {
+    pub(super) fn new() -> Budget {
+        Budget(Instant::now())
+    }
+
+    fn spent(&self) -> bool {
+        self.0.elapsed() >= MAX_TIME
+    }
+}
+
+/// `html` parsed once, within the limits (and the time, when there is a budget), and written
+/// back out; and whether something was cut or flattened.
+fn run(html: &str, budget: Option<&Budget>, opts: Opts) -> (String, bool) {
     let dom = Rc::new(RefCell::new(Dom {
         nodes: vec![node(Kind::Document)],
         elements: 0,
@@ -529,8 +733,8 @@ pub(super) fn bound(html: &str, marks: bool) -> (String, bool) {
         vec![],
         false,
     );
-    let (mut rest, start) = (html, Instant::now());
-    while !rest.is_empty() && !dom.borrow().over && start.elapsed() < MAX_TIME {
+    let mut rest = html;
+    while !rest.is_empty() && !dom.borrow().over && !budget.is_some_and(Budget::spent) {
         let mut end = CHUNK.min(rest.len());
         while !rest.is_char_boundary(end) {
             end += 1;
@@ -541,16 +745,29 @@ pub(super) fn bound(html: &str, marks: bool) -> (String, bool) {
     let cut = !rest.is_empty();
     parser.finish();
     let d = dom.borrow();
-    let written = Written {
-        dom: &d,
-        marks,
-        flattened: Cell::new(false),
+    let (out, written_cut) = write(&d, opts);
+    (out, cut || d.over || written_cut)
+}
+
+/// The first parse, for the sanitizer to read: text in pieces, and no tag the sanitizer would
+/// move text around.
+pub(super) fn bound(html: &str, budget: &Budget, fragment: bool) -> (String, bool) {
+    let opts = Opts {
+        pieces: true,
+        fragment,
+        marks: false,
     };
-    let mut out = Vec::new();
-    serialize(&mut out, &written, SerializeOpts::default()).expect("writing to memory");
-    let shortened = cut || d.over || written.flattened.get();
-    (
-        String::from_utf8(out).expect("the serializer writes UTF-8"),
-        shortened,
-    )
+    run(html, Some(budget), opts)
+}
+
+/// What the sanitizer wrote for a fragment, parsed once more and written out as the tree the
+/// editor will show: combining marks are counted on this tree, so nothing moves them afterwards.
+/// The input is already bounded and sanitized, so only the parser's own limits apply.
+pub(super) fn finish(html: &str) -> (String, bool) {
+    let opts = Opts {
+        pieces: false,
+        fragment: true,
+        marks: true,
+    };
+    run(html, None, opts)
 }

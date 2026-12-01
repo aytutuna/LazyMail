@@ -1401,7 +1401,7 @@ fn marks_are_counted_in_document_order_across_elements() {
         assert_eq!(marks_in(&c.html), 2, "{gap}: {}", c.html);
     }
     let tibetan = format!("a{}", "&#xf90;&#xf91;<span></span>".repeat(20));
-    assert_eq!(marks_in(&fragment(&tibetan).html), 2);
+    assert_eq!(marks_in(&fragment(&tibetan).html), 4);
     // A new base letter starts a new count, in another element too.
     let c = fragment("<p>a&#x301;&#x302;&#x303;<b>e&#x301;&#x302;&#x303;</b></p>");
     assert_eq!(marks_in(&c.html), 4, "{}", c.html);
@@ -1532,5 +1532,167 @@ fn ordinary_long_reports_and_digests_are_not_cut() {
             assert!(!c.shortened);
             assert!(c.html.contains("END-MARKER"));
         }
+    }
+}
+
+fn longest_marks(html: &str) -> usize {
+    let (mut best, mut now) = (0, 0);
+    for c in html.chars() {
+        now = if ('\u{300}'..'\u{370}').contains(&c) {
+            now + 1
+        } else {
+            0
+        };
+        best = best.max(now);
+    }
+    best
+}
+
+#[test]
+fn escaping_is_linear_in_attribute_values_and_clones() {
+    let amps = "&".repeat(1_040_000);
+    let nbsp = "\u{a0}".repeat(500_000);
+    let clones = |n: usize| {
+        format!(
+            "<p><b title=\"{}\"></p>{}",
+            "&".repeat(n),
+            "<p>x</p>".repeat(405)
+        )
+    };
+    for html in [
+        format!("<img alt=\"{amps}\">"),
+        format!("<img alt=\"{nbsp}\">"),
+        clones(20_000),
+        clones(200_000),
+    ] {
+        for c in timed(5, &html) {
+            assert!(c.shortened || c.html.len() < 4_000_000);
+            assert!(c.html.len() < 6_000_000, "{}", c.html.len());
+        }
+    }
+    let c = email(&clones(20_000));
+    assert!(c.html.len() < 6_000_000, "{}", c.html.len());
+}
+
+#[test]
+fn text_of_literal_elements_is_cut_in_pieces() {
+    let amps = "&".repeat(400_000);
+    for tag in [
+        "textarea",
+        "iframe",
+        "noembed",
+        "noframes",
+        "noscript",
+        "plaintext",
+        "xmp",
+    ] {
+        let html = format!("<{tag}>{amps}</{tag}>");
+        timed(5, &html);
+    }
+    let c = email(&format!("<xmp>{}</xmp>", "a".repeat(2000)));
+    assert!(!c.html.contains("&lt;!--"), "{}", c.html);
+    assert_eq!(c.html.matches('a').count(), 2000);
+    // Each element's text is short and they follow one another.
+    let many = "<textarea>&</textarea>".repeat(20_000);
+    timed(5, &many);
+}
+
+#[test]
+fn a_long_value_without_ampersands_stays_whole() {
+    let alt = "x".repeat(100_000);
+    let c = email(&format!("<img alt=\"{alt}\">"));
+    assert!(c.html.contains(&alt));
+    assert!(!c.shortened);
+    let href = format!("https://a.example/?q={}", "y".repeat(50_000));
+    let c = email(&format!("<a href=\"{href}\">l</a>"));
+    assert_eq!(c.links[0].url, href);
+    let c = email(&format!(
+        "<a href=\"https://a.example/?{}\">l</a>",
+        "a=b&".repeat(5_000)
+    ));
+    assert!(c.links.is_empty() && c.shortened);
+}
+
+#[test]
+fn unclosed_formatting_elements_in_sloppy_mail_are_kept_whole() {
+    let fonts: String = (0..200)
+        .map(|i| format!("<font face=\"Arial\" size=\"2\">line {i}<br>"))
+        .collect();
+    let spans: String = (0..150)
+        .map(|i| format!("<span style=\"color:red\"><font color=#333>row {i}<br>"))
+        .collect();
+    let bold: String = (0..200)
+        .map(|i| format!("<b>Name:</b> x<br><b>Item {i}<br>"))
+        .collect();
+    for (n, body) in [fonts, spans, bold].into_iter().enumerate() {
+        let html = format!("<div>{body}</div><p>END-MARKER</p>");
+        for c in both(&html) {
+            // 150 pairs nest deeper than the tree is written.
+            assert!(n == 1 || !c.shortened);
+            assert!(c.html.contains("END-MARKER"));
+        }
+        assert!(to_text(&html).contains("END-MARKER"));
+    }
+}
+
+#[test]
+fn marks_that_belong_to_a_script_keep_up_to_four() {
+    let tibetan = "<p>\u{f56}\u{f66}\u{f92}\u{fb2}\u{f74}\u{f56}\u{f66}</p>";
+    assert_eq!(fragment(tibetan).html, tibetan);
+    let hebrew = "<p>\u{5d1}\u{5bc}\u{5b0}\u{5d0}\u{5b8}\u{596}\u{5e9}\u{5c1}\u{5b4}\u{591}</p>";
+    assert_eq!(fragment(hebrew).html, hebrew);
+    let arabic = "<p>\u{643}\u{64e}\u{62a}\u{64e}\u{628}\u{64e}</p>";
+    assert_eq!(fragment(arabic).html, arabic);
+    let tower = format!("<p>\u{5d1}{}</p>", "\u{5b0}\u{5b8}".repeat(20));
+    assert_eq!(fragment(&tower).html.chars().count(), "<p></p>".len() + 5);
+    // The generic diacriticals stay at two, in the same run.
+    let mixed = format!("<p>\u{5d1}{}</p>", "\u{301}\u{302}\u{303}\u{5b0}".repeat(5));
+    assert_eq!(longest_marks(&fragment(&mixed).html), 2);
+}
+
+#[test]
+fn link_addresses_keep_their_combining_marks() {
+    let href = "https://a.example/\u{301}\u{302}\u{303}\u{304}?q=\u{301}";
+    let c = fragment(&format!("<a href=\"{href}\">l</a>"));
+    assert_eq!(c.links.len(), 1);
+    assert_eq!(
+        c.links[0].url,
+        email(&format!("<a href=\"{href}\">l</a>")).links[0].url
+    );
+}
+
+#[test]
+fn text_flattened_into_a_table_cannot_move_marks_onto_the_line_before_it() {
+    for depth in [250, 252, 253, 254, 255, 300] {
+        let html = format!(
+            "<span>a\u{301}\u{302}</span>{}<table>{}</table>",
+            "<span>".repeat(depth),
+            "<caption>b</caption><tr><td>\u{301}\u{302}</td></tr>".repeat(40)
+        );
+        let c = fragment(&html);
+        assert!(longest_marks(&c.html) <= 2, "{depth}: {}", c.html);
+    }
+}
+
+#[test]
+fn a_fragment_written_again_is_the_same_string() {
+    let foster = format!(
+        "<span>a\u{301}</span>{}<table>{}</table>",
+        "<span>".repeat(253),
+        "<caption>b</caption><tr><td>\u{301}\u{302}</td></tr>".repeat(40)
+    );
+    let inputs = [
+        foster,
+        "<p>a&#x301;&#x302;&#x303;<b>e&#x301;</b></p><table><tr><td>x</td></tr></table>".into(),
+        "<ul><li>one<li>two</ul><pre>x\n\ny</pre><textarea>&amp;<b></textarea><br>".into(),
+        "a<table>b<tr>c<td>d</table><font>e<font>f".into(),
+        "<img alt=\"a\u{301}\u{302}\u{303}\" src=\"data:image/png;base64,AAAA\"><p>&nbsp;x&lt;</p>"
+            .into(),
+    ];
+    for html in inputs {
+        let once = fragment(&html).html;
+        let (twice, _) = super::bound::finish(&once);
+        assert_eq!(once, twice);
+        assert_eq!(fragment(&once).html, once);
     }
 }
