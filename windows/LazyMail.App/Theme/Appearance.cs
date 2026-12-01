@@ -38,7 +38,6 @@ static class Appearance
                 if (!merged.ThemeDictionaries.TryGetValue(theme, out var found) || found is not ResourceDictionary colors || !colors.ContainsKey("AlazyAccent")) continue;
                 foreach (var key in Shade) ((SolidColorBrush)colors[key]).Color = ToColor(shade);
                 ((SolidColorBrush)colors["AlazyAccentWash"]).Color = ToColor(wash);
-                ((SolidColorBrush)colors["AlazyAccentMark"]).Color = ToColor(accent.Light);
             }
         }
     }

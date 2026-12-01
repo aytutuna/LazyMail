@@ -1,13 +1,13 @@
 namespace LazyMail;
 
 // An accent colour in its light and dark shade, each with the wash used behind selected items and
-// proposal blocks. Every shade reaches 4.5:1 on the pane and on its wash.
+// proposal blocks. Every shade reaches 4.5:1 on the pane, the background, the selection and its wash.
 sealed record Accent(string Key, Rgb Light, Rgb LightWash, Rgb Dark, Rgb DarkWash)
 {
     public const string SystemKey = "system";
 
-    public static readonly Accent Green = new("green", Rgb.Parse("#4B7A0B"), Rgb.Parse("#EEF4E3"), Rgb.Parse("#A3D15C"), Rgb.Parse("#2A3A1A"));
-    public static readonly Accent Plum = new("plum", Rgb.Parse("#B0268F"), Rgb.Parse("#F8E8F3"), Rgb.Parse("#E060C0"), Rgb.Parse("#37222F"));
+    public static readonly Accent Green = new("green", Rgb.Parse("#46730A"), Rgb.Parse("#EEF4E3"), Rgb.Parse("#A3D15C"), Rgb.Parse("#2A3A1A"));
+    public static readonly Accent Plum = new("plum", Rgb.Parse("#B0268F"), Rgb.Parse("#F8E8F3"), Rgb.Parse("#E975CA"), Rgb.Parse("#37222F"));
     public static readonly Accent Blue = new("blue", Rgb.Parse("#0067C0"), Rgb.Parse("#E2EEF9"), Rgb.Parse("#4CC2FF"), Rgb.Parse("#1F3547"));
 
     public static IReadOnlyList<Accent> Fixed { get; } = [Green, Plum, Blue];
@@ -17,7 +17,7 @@ sealed record Accent(string Key, Rgb Light, Rgb LightWash, Rgb Dark, Rgb DarkWas
         key == SystemKey && system is not null ? system : Fixed.FirstOrDefault(a => a.Key == key) ?? Green;
 
     // forLight runs from the user's colour towards darker shades, forDark towards lighter ones; the first
-    // shade of each that reads on the pane and on its wash is used. Null when a theme has none, and the
+    // shade of each that reads on the pane, the background, the selection and its wash is used. Null when a theme has none, and the
     // picker then leaves the system accent out.
     public static Accent? FromSystem(IEnumerable<Rgb> forLight, IEnumerable<Rgb> forDark)
     {
@@ -39,5 +39,6 @@ sealed record Accent(string Key, Rgb Light, Rgb LightWash, Rgb Dark, Rgb DarkWas
     }
 
     public static bool Reads(Rgb shade, Rgb wash, Neutrals on) =>
-        Rgb.Contrast(shade, on.Pane) >= 4.5 && Rgb.Contrast(shade, wash) >= 4.5;
+        Rgb.Contrast(shade, on.Pane) >= 4.5 && Rgb.Contrast(shade, on.Background) >= 4.5 &&
+        Rgb.Contrast(shade, on.Selected) >= 4.5 && Rgb.Contrast(shade, wash) >= 4.5;
 }

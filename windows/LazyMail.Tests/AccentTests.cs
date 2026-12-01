@@ -1,3 +1,5 @@
+using System.Xml.Linq;
+
 namespace LazyMail.Tests;
 
 public class AccentTests
@@ -19,6 +21,7 @@ public class AccentTests
         {
             Assert.True(Rgb.Contrast(shade(accent), palette.Pane) >= 4.5, $"{key} on the {name} pane");
             Assert.True(Rgb.Contrast(shade(accent), palette.Background) >= 4.5, $"{key} on the {name} background");
+            Assert.True(Rgb.Contrast(shade(accent), palette.Selected) >= 4.5, $"{key} on the {name} selection");
             Assert.True(Rgb.Contrast(shade(accent), wash(accent)) >= 4.5, $"{key} on its {name} wash");
         }
     }
@@ -82,15 +85,50 @@ public class AccentTests
         }
     }
 
+    static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
+    static readonly XNamespace Ui = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
+
+    static Dictionary<string, Dictionary<string, XElement>> LoadThemes()
+    {
+        var doc = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "Colors.xaml"));
+        return doc.Root!.Element(Ui + "ResourceDictionary.ThemeDictionaries")!.Elements(Ui + "ResourceDictionary")
+            .ToDictionary(d => (string)d.Attribute(X + "Key")!, d => d.Elements().ToDictionary(e => (string)e.Attribute(X + "Key")!));
+    }
+
     [Fact]
     public void ColorsXamlHoldsTheSameValues()
     {
-        var xaml = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Colors.xaml"));
-        foreach (var neutrals in new[] { Neutrals.Light, Neutrals.Dark })
-            foreach (var c in new[] { neutrals.Background, neutrals.Pane, neutrals.Line, neutrals.Text, neutrals.TextSecondary,
-                         neutrals.OnAccent, neutrals.Selected, neutrals.NoticeBackground, neutrals.NoticeText })
-                Assert.Contains($"\"{c}\"", xaml, StringComparison.OrdinalIgnoreCase);
-        foreach (var c in new[] { Accent.Green.Light, Accent.Green.LightWash, Accent.Green.Dark, Accent.Green.DarkWash })
-            Assert.Contains($"\"{c}\"", xaml, StringComparison.OrdinalIgnoreCase);
+        var themes = LoadThemes();
+        foreach (var (name, n, shade, wash, mark) in new[]
+        {
+            ("Light", Neutrals.Light, Accent.Green.Light, Accent.Green.LightWash, Rgb.Parse("#4B7A0B")),
+            ("Dark", Neutrals.Dark, Accent.Green.Dark, Accent.Green.DarkWash, Rgb.Parse("#A3D15C")),
+        })
+        {
+            var expected = new Dictionary<string, Rgb>
+            {
+                ["AlazyBackground"] = n.Background, ["AlazyPane"] = n.Pane, ["AlazyLine"] = n.Line, ["AlazyText"] = n.Text,
+                ["AlazyTextSecondary"] = n.TextSecondary, ["AlazyOnAccent"] = n.OnAccent, ["AlazySelected"] = n.Selected,
+                ["AlazyNoticeBackground"] = n.NoticeBackground, ["AlazyNoticeText"] = n.NoticeText,
+                ["AlazyAccent"] = shade, ["AlazyAccentWash"] = wash, ["AlazyAccentMark"] = mark,
+                ["AccentFillColorDefaultBrush"] = shade, ["AccentFillColorSecondaryBrush"] = shade, ["AccentFillColorTertiaryBrush"] = shade,
+                ["AccentTextFillColorPrimaryBrush"] = shade, ["AccentTextFillColorSecondaryBrush"] = shade, ["AccentTextFillColorTertiaryBrush"] = shade,
+            };
+            foreach (var (key, color) in expected)
+                Assert.Equal(color, Rgb.Parse((string)themes[name][key].Attribute("Color")!));
+        }
+    }
+
+    [Fact]
+    public void EveryThemeHoldsTheSameKeys()
+    {
+        var themes = LoadThemes();
+        Assert.Equal(new[] { "Dark", "HighContrast", "Light" }, themes.Keys.Order());
+        Assert.Equal(themes["Light"].Keys.Order(), themes["Dark"].Keys.Order());
+        // A contrast theme brings WinUI's own resources for the control aliases, so only our keys are there.
+        var own = (string k) => k.StartsWith("Alazy");
+        Assert.Equal(themes["Light"].Keys.Where(own).Order(), themes["HighContrast"].Keys.Order());
+        foreach (var element in themes["HighContrast"].Values)
+            Assert.StartsWith("{ThemeResource SystemColor", (string)element.Attribute("Color")!);
     }
 }
