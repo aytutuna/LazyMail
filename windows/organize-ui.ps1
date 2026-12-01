@@ -165,7 +165,7 @@ try {
     Wait-Until { $window.FindFirst($Descendants, (Condition $AE::ControlTypeProperty $ControlType::ComboBox)) } 'a sample row' 30 | Out-Null
 
     Press-Id $window 'OrganizeMove'
-    Dialog-Text $window '^\d+ messages move into \d+ folders' | Out-Null
+    Dialog-Text $window '^\d+ messages will move into \d+ folders' | Out-Null
     Press $window 'Move'
     Wait-Until { $t = Text-Of $window 'OrganizeMoveResult'; if ($t -match '^Moved (\d+)') { $t } } 'the moves' | Out-Null
     Write-Host "moves: $(Text-Of $window 'OrganizeMoveResult')"
@@ -231,7 +231,7 @@ try {
     if ($inbox1 -le $inbox0) { throw "the new mail is not in the Inbox: it went from $inbox0 to $inbox1" }
 
     Press-Id $window 'OrganizeMove'
-    Dialog-Text $window '^\d+ messages move into \d+ folders' | Out-Null
+    Dialog-Text $window '^\d+ messages will move into \d+ folders' | Out-Null
     Press $window 'Move'
     $moved = Wait-Until { $t = Text-Of $window 'OrganizeMoveResult'; if ($t -match '^Moved (\d+)') { [int]$Matches[1] } } 'the moves'
     if ($moved -ne $planned) { throw "$moved messages moved, not the $planned the labels were put on" }

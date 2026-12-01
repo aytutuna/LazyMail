@@ -189,7 +189,7 @@ public sealed partial class OrganizePage : Page
         SampleLabel.SelectedItem = chosen is not null && Categories.Contains(chosen) ? chosen : Categories.FirstOrDefault();
 
         var left = RefreshUnfinished();
-        MoveSummary.Text = string.Format(Strings.Get("MoveSummary"), MoveCount());
+        MoveSummary.Text = string.Format(Strings.Get("MoveSummary"), Count("Messages", MoveCount()));
         await left;
         UpdateEnabled();
     }
@@ -205,7 +205,7 @@ public sealed partial class OrganizePage : Page
         var runs = await host.Read(core => core.OrganizeUnfinishedRuns(id));
         var waiting = runs.Sum(r => (long)r.Pending);
         ContinueButton.Visibility = waiting > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (waiting > 0) MoveResult.Text = string.Format(Strings.Get("MovesWaiting"), waiting);
+        if (waiting > 0) MoveResult.Text = string.Format(Strings.Get("MovesWaiting"), Count("Messages", waiting));
     }
 
     async Task RefreshProtected()
@@ -272,7 +272,7 @@ public sealed partial class OrganizePage : Page
             var r = run.Run;
             var when = DateTimeOffset.FromUnixTimeSeconds(run.Created).ToLocalTime().ToString("g");
             UndoRows.Children.Add(Row(
-                Text(string.Format(Strings.Get("UndoRow"), run.Moves, run.Labels, when)),
+                Text(string.Format(Strings.Get("UndoRow"), Count("Moves", run.Moves), Count("Labels", run.Labels), when)),
                 Small(Strings.Get("UndoOne"), string.Format(Strings.Get("UndoOneName"), when), () => Undo(r))));
         }
         UpdateEnabled();
@@ -456,7 +456,7 @@ public sealed partial class OrganizePage : Page
         var through = plan?.Through ?? 0;
         var toMove = FlowToMove();
         var report = await host.Write(id, core => core.OrganizeApplyLabels(id));
-        LabelResult.Text = string.Format(Strings.Get(report.Local ? "LabelsDoneLocal" : "LabelsDone"), report.Labelled, report.Already, report.Skipped);
+        LabelResult.Text = string.Format(Strings.Get(report.Local ? "LabelsDoneLocal" : "LabelsDone"), Count("Messages", report.Labelled), report.Already, report.Skipped);
         if (!report.Stopped) flow.LabelsDone(through, toMove);
         await RefreshPlan();
     }, canStop: true);
@@ -504,7 +504,7 @@ public sealed partial class OrganizePage : Page
         if (plan is null) return;
         var seen = plan;
         var folders = seen.Folders.Count(f => f.Moves && f.Messages > f.InPlace);
-        if (!await Confirm(Strings.Get("MoveTitle"), string.Format(Strings.Get("MoveBody"), MoveCount(), folders), Strings.Get("MoveButtonShort")))
+        if (!await Confirm(Strings.Get("MoveTitle"), string.Format(Strings.Get("MoveBody"), Count("Messages", MoveCount()), Count("Folders", folders)), Strings.Get("MoveButtonShort")))
             return;
         await Run(async () =>
         {
@@ -543,7 +543,7 @@ public sealed partial class OrganizePage : Page
             pending = report.Pending;
             if (report.Stopped || pending == 0 || report.Moved + report.Skipped + report.Failed == 0) break;
         }
-        MoveResult.Text = string.Format(Strings.Get("MovesDone"), moved, skipped, failed, pending);
+        MoveResult.Text = string.Format(Strings.Get("MovesDone"), Count("Messages", moved), Count("Messages", skipped), Count("Messages", failed), Count("Messages", pending));
     }
 
     async void OnUndoAll(object sender, RoutedEventArgs e)

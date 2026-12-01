@@ -91,8 +91,8 @@
   <data name="LabelsHeading.Text" xml:space="preserve"><value>4. Labels first</value></data>
   <data name="LabelsIntro.Text" xml:space="preserve"><value>Every message gets its folder's name as a label before anything moves, so you can check the sorting in your mailbox first. Look at a few from one folder and correct what is wrong.</value></data>
   <data name="LabelButton.Content" xml:space="preserve"><value>Label my mail</value></data>
-  <data name="LabelsDone" xml:space="preserve"><value>Labelled {0} messages. {1} had the label already and {2} were skipped.</value></data>
-  <data name="LabelsDoneLocal" xml:space="preserve"><value>Labelled {0} messages. Your mail server keeps no labels of this kind, so Alazy keeps them and syncs them with your settings. {1} had the label already and {2} were skipped.</value></data>
+  <data name="LabelsDone" xml:space="preserve"><value>Labelled {0}. {1} had the label already; {2} skipped.</value></data>
+  <data name="LabelsDoneLocal" xml:space="preserve"><value>Labelled {0}. Your mail server keeps no labels of this kind, so Alazy keeps them and syncs them with your settings. {1} had the label already; {2} skipped.</value></data>
   <data name="SampleLabel.PlaceholderText" xml:space="preserve"><value>Folder</value></data>
   <data name="SampleLabel.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Folder to check</value></data>
   <data name="SampleButton.Content" xml:space="preserve"><value>Show a few</value></data>
@@ -101,19 +101,19 @@
   <data name="SortIntoName" xml:space="preserve"><value>Sort {0} into</value></data>
   <data name="MoveHeading.Text" xml:space="preserve"><value>5. Move the mail</value></data>
   <data name="MoveIntro.Text" xml:space="preserve"><value>Moves go in batches and continue if they are stopped. You can put everything back for 30 days.</value></data>
-  <data name="MoveSummary" xml:space="preserve"><value>{0} messages would move.</value></data>
+  <data name="MoveSummary" xml:space="preserve"><value>{0} would move.</value></data>
   <data name="MoveButton.Content" xml:space="preserve"><value>Move mail</value></data>
   <data name="MoveButtonShort" xml:space="preserve"><value>Move</value></data>
   <data name="ContinueButton.Content" xml:space="preserve"><value>Continue moving</value></data>
   <data name="UndoAllButton.Content" xml:space="preserve"><value>Put everything back</value></data>
   <data name="MoveTitle" xml:space="preserve"><value>Move your mail?</value></data>
-  <data name="MoveBody" xml:space="preserve"><value>{0} messages move into {1} folders. Flagged and protected mail stays. You can put it all back for 30 days.</value></data>
+  <data name="MoveBody" xml:space="preserve"><value>{0} will move into {1}. Flagged and protected mail stays. You can put it all back for 30 days.</value></data>
   <data name="NothingToMove" xml:space="preserve"><value>There is nothing to move.</value></data>
-  <data name="MovesWaiting" xml:space="preserve"><value>{0} moves are still waiting.</value></data>
-  <data name="MovesDone" xml:space="preserve"><value>Moved {0}. Left alone {1} because they changed or are gone. Refused by the server {2}. Still waiting {3}.</value></data>
+  <data name="MovesWaiting" xml:space="preserve"><value>{0} still waiting to move.</value></data>
+  <data name="MovesDone" xml:space="preserve"><value>Moved {0}. Left alone {1}, changed or gone since. Refused by the server: {2}. Still waiting: {3}.</value></data>
   <data name="UndoAllTitle" xml:space="preserve"><value>Put everything back?</value></data>
   <data name="UndoAllBody" xml:space="preserve"><value>Every move and label the organizer made in the last 30 days is undone, except mail you have changed since.</value></data>
-  <data name="UndoRow" xml:space="preserve"><value>{0} moves and {1} labels, {2}</value></data>
+  <data name="UndoRow" xml:space="preserve"><value>{0} and {1}, {2}</value></data>
   <data name="UndoOne" xml:space="preserve"><value>Put back</value></data>
   <data name="UndoOneName" xml:space="preserve"><value>Put back the changes of {0}</value></data>
   <data name="UndoDone" xml:space="preserve"><value>Put back {0}. Left as they are {1} because they were changed since.</value></data>
@@ -147,3 +147,9 @@
   <data name="CostUnknown" xml:space="preserve"><value>The price of this model is not known.</value></data>
   <data name="CostStart" xml:space="preserve"><value>Start</value></data>
 </root>
+  <data name="Moves" xml:space="preserve"><value>{0} moves</value></data>
+  <data name="MovesOne" xml:space="preserve"><value>1 move</value></data>
+  <data name="Labels" xml:space="preserve"><value>{0} labels</value></data>
+  <data name="LabelsOne" xml:space="preserve"><value>1 label</value></data>
+  <data name="Folders" xml:space="preserve"><value>{0} folders</value></data>
+  <data name="FoldersOne" xml:space="preserve"><value>1 folder</value></data>
