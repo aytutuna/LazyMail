@@ -594,8 +594,11 @@ impl Writer {
         let cap = if link { MAX_LINK } else { MAX_VALUE };
         let mut value = Cow::Borrowed(value);
         // The final pass writes style values that css.rs already bounded.
-        let bounded = self.opts.marks && &*name.local == "style";
-        if value.len() > cap && !bounded && value.chars().any(costly) {
+        // Escapes in a style value decode into costly characters later, so a backslash counts too.
+        let style = &*name.local == "style";
+        let bounded = self.opts.marks && style;
+        if value.len() > cap && !bounded && value.chars().any(|c| costly(c) || (style && c == '\\'))
+        {
             self.cut = true;
             if link {
                 // The sanitizer drops srcset, so what it would count is left as a stand-in.
