@@ -1139,6 +1139,8 @@ fn only_an_existing_folder_counts_as_already_there() {
     assert!(is_already_exists("[ALREADYEXISTS] Mailbox exists"));
     assert!(is_already_exists("Folder already exists"));
     assert!(!is_already_exists("[NONEXISTENT] Unknown parent"));
+    assert!(!is_already_exists("Mailbox doesn't exist"));
+    assert!(!is_already_exists("parent does not exist"));
 }
 
 #[test]

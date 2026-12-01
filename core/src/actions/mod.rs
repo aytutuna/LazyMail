@@ -103,7 +103,7 @@ fn adopt_archive(store: &Store) -> Result<Option<i64>> {
 /// The server's refusal to make a folder that is already there ([NONEXISTENT] is the opposite).
 fn is_already_exists(text: &str) -> bool {
     let t = text.to_lowercase();
-    t.contains("alreadyexists") || (t.contains("exist") && !t.contains("nonexist"))
+    t.contains("[alreadyexists]") || t.contains("already exist")
 }
 async fn on_imap<T>(
     acc: &AccountRt,
