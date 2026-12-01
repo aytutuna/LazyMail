@@ -214,8 +214,9 @@ impl Core {
     }
 
     /// What a look at the mail would send and cost on the engine chosen for Organize, so the
-    /// person sees who receives it before the first hosted or cloud request. It counts the first
-    /// pass, one request for every 25 senders without a decision.
+    /// person sees who receives it before the first hosted or cloud request. It counts the sender
+    /// requests, one for every 25 senders without a decision, and as the worst case the single
+    /// emails of every sender that could come back mixed.
     pub fn organize_estimate(&self, account_id: String) -> Result<crate::AiEstimate, CoreError> {
         self.run(self.shared.organize_estimate(&account_id))
     }
