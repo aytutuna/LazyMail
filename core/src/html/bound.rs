@@ -123,7 +123,8 @@ fn is_mark(c: char) -> bool {
     )
 }
 
-/// Spacing marks draw beside the letter, so they neither stack nor count.
+/// Spacing marks mostly draw beside the letter, but a few (Batak U+1BEE) stack, so they are counted
+/// on their own and neither count with the other marks nor end a run.
 fn spacing_mark(c: char) -> bool {
     get_general_category(c) == GeneralCategory::SpacingMark
 }
@@ -141,9 +142,8 @@ fn generic_mark(c: char) -> bool {
         c,
         '\u{300}'..='\u{36f}'
             | '\u{483}'..='\u{489}'
-            | '\u{64b}'..='\u{65f}'
-            | '\u{670}'
-            | '\u{6d6}'..='\u{6ed}'
+            | '\u{64b}'..='\u{652}'
+            | '\u{656}'..='\u{65f}'
             | '\u{e31}'
             | '\u{e34}'..='\u{e3a}'
             | '\u{e47}'..='\u{e4e}'
@@ -159,6 +159,7 @@ fn generic_mark(c: char) -> bool {
 struct Run {
     total: u32,
     generic: u32,
+    spacing: u32,
 }
 
 /// The text with each base letter's marks cut to `MAX_MARKS` in all and `MAX_GENERIC_MARKS` of
@@ -184,7 +185,7 @@ fn cap_marks(run: &mut Run, text: &str) -> String {
                     marks.total += 1;
                     marks.generic += u32::from(generic_mark(d));
                 } else if spacing_mark(d) {
-                    // Counts for nothing and ends nothing.
+                    marks.spacing += 1;
                 } else {
                     base = true;
                     marks = Run::default();
@@ -195,9 +196,11 @@ fn cap_marks(run: &mut Run, text: &str) -> String {
                 out.push(c);
             } else if run.total + marks.total <= MAX_MARKS
                 && run.generic + marks.generic <= MAX_GENERIC_MARKS
+                && run.spacing + marks.spacing <= MAX_MARKS
             {
                 run.total += marks.total;
                 run.generic += marks.generic;
+                run.spacing += marks.spacing;
                 out.push(c);
             }
         }
@@ -560,17 +563,25 @@ impl Writer {
             self.run_len += end;
             rest = &rest[end..];
         }
+        if !rest.is_empty() {
+            self.cut = true;
+        }
     }
 
     /// The value as it is written, or nothing when the attribute goes.
-    fn value<'a>(&mut self, name: &QualName, value: &'a str) -> Option<Cow<'a, str>> {
+    fn value<'a>(&mut self, tag: &str, name: &QualName, value: &'a str) -> Option<Cow<'a, str>> {
         let link = matches!(&*name.local, "href" | "src" | "srcset");
         let cap = if link { MAX_LINK } else { MAX_VALUE };
         let mut value = Cow::Borrowed(value);
-        if value.len() > cap && value.chars().any(costly) {
+        // The final pass writes style values that css.rs already bounded.
+        let bounded = self.opts.marks && &*name.local == "style";
+        if value.len() > cap && !bounded && value.chars().any(costly) {
             self.cut = true;
             if link {
-                return None;
+                // The sanitizer drops srcset, so what it would count is left as a stand-in.
+                let remote =
+                    tag == "img" && &*name.local == "srcset" && super::srcset_remote(&value);
+                return remote.then_some(Cow::Borrowed("http://dropped.invalid/"));
             }
             let mut end = cap;
             while !value.is_char_boundary(end) {
@@ -595,7 +606,7 @@ impl Writer {
                 self.cut = true;
                 break;
             }
-            let Some(value) = self.value(&a.name, &a.value) else {
+            let Some(value) = self.value(&name.local, &a.name, &a.value) else {
                 continue;
             };
             self.out.push(' ');
