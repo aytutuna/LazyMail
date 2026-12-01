@@ -1,5 +1,6 @@
 # Starts the app and checks the window title, the core version from Cargo.toml, that the Inbox page
-# opens with no message selected and that a second launch hands over to the first instead of opening
+# opens with no message selected, that the Settings window opens from the gear and from Ctrl+, with
+# every section, and that a second launch hands over to the first instead of opening
 # another process. Then takes the device key away and checks that the app stops with a message and
 # leaves the stored mail alone.
 # Run with Windows PowerShell 5.1, which loads UIAutomationClient without extra setup.
@@ -42,6 +43,54 @@ function Open-Inbox([System.Diagnostics.Process] $process, [int] $seconds) {
     $found
 }
 
+function Find-ById([Windows.Automation.AutomationElement] $root, [string] $id) {
+    $condition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
+    $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+}
+
+# The Settings window is a window of its own: it is found among the desktop's windows by process and title.
+function Find-SettingsWindow([System.Diagnostics.Process] $process, [int] $seconds) {
+    $pidCondition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id)
+    $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Settings')
+    $both = New-Object Windows.Automation.AndCondition($pidCondition, $named)
+    $deadline = (Get-Date).AddSeconds($seconds)
+    do {
+        $found = [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, $both)
+        if (-not $found) { Start-Sleep -Milliseconds 300 }
+    } while (-not $found -and (Get-Date) -lt $deadline)
+    $found
+}
+
+# Opens every section of the Settings window from its list and checks that its title shows.
+function Test-SettingsSections([Windows.Automation.AutomationElement] $window, [int] $seconds) {
+    $sections = 'General', 'Accounts', 'Devices', 'AI', 'Organize', 'Mail', 'Notifications', 'Privacy'
+    $entry = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+    foreach ($name in $sections) {
+        $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $name)
+        $item = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.AndCondition($named, $entry)))
+        if (-not $item) { throw "the Settings window has no '$name' section" }
+        $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $deadline = (Get-Date).AddSeconds($seconds)
+        do {
+            Start-Sleep -Milliseconds 300
+            $title = Find-ById $window 'SectionTitle'
+        } while ((-not $title -or $title.Current.Name -ne $name) -and (Get-Date) -lt $deadline)
+        if (-not $title -or $title.Current.Name -ne $name) { throw "the '$name' section did not open" }
+        if ($name -eq 'Devices') {
+            # No account yet, so the settings sync has nothing to run on.
+            do {
+                Start-Sleep -Milliseconds 300
+                $state = Find-ById $window 'DevicesState'
+            } while (-not $state -and (Get-Date) -lt $deadline)
+            if (-not $state -or $state.Current.Name -notlike 'Add a mail account first*') { throw 'Devices does not say that an account is needed first' }
+        }
+    }
+}
+
+function Close-Window([Windows.Automation.AutomationElement] $window) {
+    $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+}
+
 function Stop-App([System.Diagnostics.Process] $process) {
     if (-not $process.HasExited) {
         [void]$process.CloseMainWindow()
@@ -76,6 +125,32 @@ try {
         if (-not $none) { throw 'the Inbox page did not open with no message selected' }
         if ($none.Current.Name -ne 'No message selected') { throw "the Inbox page says '$($none.Current.Name)'" }
         Write-Host 'the Inbox page opens with no message selected'
+
+        # The gear opens Settings.
+        $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+        $gear = Find-ById $window 'SettingsButton'
+        if (-not $gear) { throw 'the gear button was not found' }
+        $gear.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        $settings = Find-SettingsWindow $process $Seconds
+        if (-not $settings) { throw 'the gear did not open the Settings window' }
+        Test-SettingsSections $settings $Seconds
+        Write-Host 'Settings opens from the gear with every section'
+        Close-Window $settings
+
+        # Ctrl+, opens it from the keyboard.
+        Add-Type -AssemblyName System.Windows.Forms
+        Add-Type -Namespace Smoke -Name Native -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr handle);'
+        [void][Smoke.Native]::SetForegroundWindow($process.MainWindowHandle)
+        $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Inbox')
+        $rail = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+        $rail.SetFocus()
+        Start-Sleep -Milliseconds 500
+        [System.Windows.Forms.SendKeys]::SendWait('^,')
+        $settings = Find-SettingsWindow $process $Seconds
+        if (-not $settings) { throw 'Ctrl+, did not open the Settings window' }
+        Test-SettingsSections $settings $Seconds
+        Write-Host 'Settings opens from Ctrl+, with every section'
+        Close-Window $settings
 
         $second = Start-Process $Exe -PassThru
         if (-not $second.WaitForExit(15000)) { $second.Kill(); throw 'a second launch did not hand over and exit' }
