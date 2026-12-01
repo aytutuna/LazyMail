@@ -6,10 +6,6 @@
         <StackPanel Spacing="2" VerticalAlignment="Top">
             <TextBlock x:Name="Greeting" Style="{StaticResource AlazyTitle}" />
             <TextBlock x:Name="Date" Style="{StaticResource AlazyCaption}" />
-            <TextBlock
-                x:Uid="TodayEmpty"
-                Margin="0,18,0,0"
-                Style="{StaticResource AlazyBody}" />
         </StackPanel>
     </Border>
 </Page>
