@@ -941,7 +941,9 @@ async fn a_bound_below_the_watermark_does_not_bring_dismissed_mail_back() {
     let p = parts();
     look(&s, &o, &engine).await;
     let i = s.env.inbox;
-    let m = s.env.add(i, "news@dailybrief.example", "Brief no. 7", "b", 9_000);
+    let m = s
+        .env
+        .add(i, "news@dailybrief.example", "Brief no. 7", "b", 9_000);
     let list = o.propose_new_mail(&p.ai(&engine), &sc).await.unwrap();
     assert!(list.iter().any(|x| x.message_id == m));
     o.dismiss_proposals(&[m]).unwrap();
