@@ -131,7 +131,7 @@
   <data name="DismissProposalsButton.Content" xml:space="preserve"><value>Dismiss checked</value></data>
   <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="RecipientHosted" xml:space="preserve"><value>Alazy's server</value></data>
-  <data name="RecipientHostedModel" xml:space="preserve"><value>Alazy's server, which passes it on to Anthropic's Claude Haiku 5.5 with zero data retention</value></data>
+  <data name="RecipientHostedModel" xml:space="preserve"><value>Alazy's server, which passes it on to Anthropic's Claude Haiku 5.5, with zero data retention requested</value></data>
   <data name="ConsentTitle" xml:space="preserve"><value>Send mail for sorting?</value></data>
   <data name="ConsentBody" xml:space="preserve"><value>To sort the mail of {0}, Alazy would send the sender, subject and the start of the emails to {1}. Nothing is sent unless you allow it here.</value></data>
   <data name="ConsentAllow" xml:space="preserve"><value>Allow</value></data>
