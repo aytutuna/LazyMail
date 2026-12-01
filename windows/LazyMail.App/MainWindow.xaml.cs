@@ -23,6 +23,7 @@ public sealed partial class MainWindow : Window
         Title = Strings.Get("AppName");
         Version.Text = LazymailCoreMethods.CoreVersion();
         Nav.KeyboardAccelerators.Add(OpenSettingsAccelerator());
+        Appearance.Register(this, settings);
         RestoreLayout();
         Closed += (_, _) =>
         {
@@ -69,10 +70,16 @@ public sealed partial class MainWindow : Window
     {
         if (settingsWindow is null)
         {
-            settingsWindow = new SettingsWindow();
+            settingsWindow = new SettingsWindow(Host, settings, OpenOrganize);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
         }
         settingsWindow.Activate();
+    }
+
+    void OpenOrganize()
+    {
+        Nav.SelectedItem = Nav.MenuItems[2];
+        BringForward();
     }
 
     void RestoreLayout()
