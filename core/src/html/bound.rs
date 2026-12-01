@@ -21,7 +21,7 @@ pub(super) const MAX_DEPTH: usize = 256;
 /// Nesting at which the parse stops: the parser searches its stack of open elements again and
 /// again, so a stack of thousands makes the work grow with its square.
 const MAX_OPEN: usize = 1_024;
-const MAX_ELEMENTS: usize = 100_000;
+const MAX_ELEMENTS: usize = 250_000;
 /// Every new formatting element is compared with the open ones, their attributes cloned and
 /// sorted each time. What those comparisons cost together, in attributes handled, over the whole
 /// document.
@@ -34,6 +34,8 @@ const MAX_ATTRS: usize = 256;
 const MAX_TIME: Duration = Duration::from_millis(if cfg!(debug_assertions) { 5_000 } else { 500 });
 /// What is written out, escapes and rebuilt formatting elements included.
 const MAX_OUT: usize = 2 * MAX_BYTES;
+/// The output may be this much longer than four times the input.
+const OUT_SLACK: usize = 1 << 20;
 /// Attribute and text bytes together.
 const MAX_BYTES: usize = 8 << 20;
 /// Each stray end tag costs a walk over the open elements.
@@ -42,13 +44,14 @@ const MAX_ERRORS: usize = 20_000;
 /// was passed, which keeps what a single piece can still build small.
 const CHUNK: usize = 64;
 /// Combining marks one base letter keeps in a fragment, and how many of them may be the generic
-/// diacriticals that stack on any letter; the rest belong to a script (Hebrew points, Arabic
-/// harakat, Tibetan subjoined letters, Indic vowel signs).
+/// marks that stack on any letter or reach far into the next line (see `generic_mark`); the rest
+/// belong to a script (Hebrew points, Tibetan subjoined letters, Indic vowel signs).
 const MAX_MARKS: u32 = 4;
 const MAX_GENERIC_MARKS: u32 = 2;
-/// An attribute value that holds `&` or a character from U+0080 to U+00BF costs the sanitizer's
-/// writer time with the square of its length, so such a value is cut here: links by dropping
-/// them, since a cut address is another address, the rest by shortening.
+/// An attribute value that holds `&`, a quote, `<`, `>` or a character from U+0080 to U+00BF
+/// costs the sanitizer's writer time with the square of its length, and a rebuilt formatting
+/// element repeats it, so such a value is cut here: links and srcset by dropping them, since a cut
+/// address is another address, the rest by shortening.
 const MAX_VALUE: usize = 2_048;
 const MAX_LINK: usize = 8_192;
 
@@ -116,10 +119,13 @@ fn nameless() -> QualName {
 fn is_mark(c: char) -> bool {
     matches!(
         get_general_category(c),
-        GeneralCategory::NonspacingMark
-            | GeneralCategory::SpacingMark
-            | GeneralCategory::EnclosingMark
+        GeneralCategory::NonspacingMark | GeneralCategory::EnclosingMark
     )
+}
+
+/// Spacing marks draw beside the letter, so they neither stack nor count.
+fn spacing_mark(c: char) -> bool {
+    get_general_category(c) == GeneralCategory::SpacingMark
 }
 
 /// Characters that draw nothing of their own, so they neither end a run of marks nor count in it.
@@ -128,11 +134,19 @@ fn invisible(c: char) -> bool {
         || get_general_category(c) == GeneralCategory::Format
 }
 
-/// Marks that stack on any letter.
+/// Marks that stack above or below a letter and reach into the line next to it: the diacriticals
+/// that go on any letter, the Cyrillic titlo and its kin, Arabic harakat and Thai vowels and tones.
 fn generic_mark(c: char) -> bool {
     matches!(
         c,
         '\u{300}'..='\u{36f}'
+            | '\u{483}'..='\u{489}'
+            | '\u{64b}'..='\u{65f}'
+            | '\u{670}'
+            | '\u{6d6}'..='\u{6ed}'
+            | '\u{e31}'
+            | '\u{e34}'..='\u{e3a}'
+            | '\u{e47}'..='\u{e4e}'
             | '\u{1ab0}'..='\u{1aff}'
             | '\u{1dc0}'..='\u{1dff}'
             | '\u{20d0}'..='\u{20ff}'
@@ -169,6 +183,8 @@ fn cap_marks(run: &mut Run, text: &str) -> String {
                 if is_mark(d) {
                     marks.total += 1;
                     marks.generic += u32::from(generic_mark(d));
+                } else if spacing_mark(d) {
+                    // Counts for nothing and ends nothing.
                 } else {
                     base = true;
                     marks = Run::default();
@@ -489,7 +505,7 @@ fn escape(out: &mut String, s: &str, attr: bool) {
 }
 
 fn costly(c: char) -> bool {
-    c == '&' || ('\u{80}'..='\u{bf}').contains(&c)
+    matches!(c, '&' | '"' | '<' | '>') || ('\u{80}'..='\u{bf}').contains(&c)
 }
 
 #[derive(Clone, Copy)]
@@ -517,6 +533,7 @@ struct Opts {
 struct Writer {
     opts: Opts,
     out: String,
+    limit: usize,
     /// Text written since the last tag or comment.
     run_len: usize,
     cut: bool,
@@ -525,7 +542,7 @@ struct Writer {
 impl Writer {
     fn text(&mut self, text: &str) {
         let mut rest = text;
-        while !rest.is_empty() {
+        while !rest.is_empty() && self.out.len() <= self.limit {
             let room = if self.opts.pieces {
                 if self.run_len >= PIECE {
                     self.out.push_str("<!---->");
@@ -547,7 +564,7 @@ impl Writer {
 
     /// The value as it is written, or nothing when the attribute goes.
     fn value<'a>(&mut self, name: &QualName, value: &'a str) -> Option<Cow<'a, str>> {
-        let link = matches!(&*name.local, "href" | "src");
+        let link = matches!(&*name.local, "href" | "src" | "srcset");
         let cap = if link { MAX_LINK } else { MAX_VALUE };
         let mut value = Cow::Borrowed(value);
         if value.len() > cap && value.chars().any(costly) {
@@ -574,6 +591,10 @@ impl Writer {
             self.cut = true;
         }
         for a in attrs.iter().take(MAX_ATTRS) {
+            if self.out.len() > self.limit {
+                self.cut = true;
+                break;
+            }
             let Some(value) = self.value(&a.name, &a.value) else {
                 continue;
             };
@@ -601,7 +622,7 @@ impl Writer {
 
 /// The tree as markup, its elements deeper than `MAX_DEPTH` without their own tags, and whether
 /// something was left out.
-fn write(dom: &Dom, opts: Opts) -> (String, bool) {
+fn write(dom: &Dom, opts: Opts, input: usize) -> (String, bool) {
     let nodes = &dom.nodes;
     // The fragment's content sits under the root element the fragment parser makes.
     let Some(&root) = nodes[0].children.first() else {
@@ -610,6 +631,10 @@ fn write(dom: &Dom, opts: Opts) -> (String, bool) {
     let mut w = Writer {
         opts,
         out: String::new(),
+        limit: input
+            .saturating_mul(4)
+            .saturating_add(OUT_SLACK)
+            .min(MAX_OUT),
         run_len: 0,
         cut: false,
     };
@@ -637,7 +662,7 @@ fn write(dom: &Dom, opts: Opts) -> (String, bool) {
             }
             Op::Open(id, at) => (id, at),
         };
-        if full || w.out.len() > MAX_OUT {
+        if full || w.out.len() > w.limit {
             full = true;
             w.cut = true;
             continue;
@@ -671,6 +696,11 @@ fn write(dom: &Dom, opts: Opts) -> (String, bool) {
                     continue;
                 }
                 let html = name.ns == ns!(html);
+                if html && local == "style" && at.depth >= MAX_DEPTH {
+                    // Its text is written raw, which is only safe where its tag is written too.
+                    w.cut = true;
+                    continue;
+                }
                 let mut below = at;
                 if html && unwrapped(local) {
                     // No tag of its own; its text stands where the element did.
@@ -745,7 +775,7 @@ fn run(html: &str, budget: Option<&Budget>, opts: Opts) -> (String, bool) {
     let cut = !rest.is_empty();
     parser.finish();
     let d = dom.borrow();
-    let (out, written_cut) = write(&d, opts);
+    let (out, written_cut) = write(&d, opts, html.len());
     (out, cut || d.over || written_cut)
 }
 

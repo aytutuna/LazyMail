@@ -1304,7 +1304,7 @@ fn a_document_cut_at_the_limits_says_so() {
     let deep = "<div>".repeat(600);
     assert!(email(&deep).shortened);
     assert!(fragment(&deep).shortened);
-    assert!(email(&"<span>x</span>".repeat(110_000)).shortened);
+    assert!(email(&"<span>x</span>".repeat(260_000)).shortened);
     assert!(!email(&"<span>x</span>".repeat(9_000)).shortened);
     assert!(!email("<p>a</p>").shortened);
 }
@@ -1694,5 +1694,117 @@ fn a_fragment_written_again_is_the_same_string() {
         let (twice, _) = super::bound::finish(&once);
         assert_eq!(once, twice);
         assert_eq!(fragment(&once).html, once);
+    }
+}
+
+#[test]
+fn a_style_past_the_depth_limit_is_dropped_with_its_text() {
+    let html = format!(
+        "{}<style>{}</style>END-MARKER",
+        "<div>".repeat(257),
+        "&".repeat(100_000)
+    );
+    let c = email(&html);
+    assert!(c.shortened);
+    assert!(!c.html.contains("&&&"), "{}", c.html.len());
+    assert!(c.html.contains("END-MARKER"));
+    let text = to_text(&html);
+    assert!(!text.contains("&&&"));
+    assert!(text.contains("END-MARKER"));
+    let shallow = email("<style>p{color:red}</style><p>x</p>");
+    assert!(shallow.html.contains("p{color:red}") || shallow.html.contains("color"));
+}
+
+#[test]
+fn rebuilt_formatting_elements_keep_the_output_near_the_input() {
+    let amp = format!(
+        "<p><b title=\"{}\">{}<p>END-MARKER",
+        "&".repeat(2_048),
+        "<p>x".repeat(6_000)
+    );
+    let quotes = format!(
+        "<p><b title='{}'>{}",
+        "\"".repeat(900_000),
+        "<p>x".repeat(200)
+    );
+    let lt = format!(
+        "<p><b title=\"{}\">{}",
+        "<".repeat(2_048),
+        "<p>x".repeat(6_000)
+    );
+    for html in [amp, quotes, lt] {
+        for c in [email(&html), fragment(&html)] {
+            assert!(
+                c.html.len() <= 4 * html.len() + (2 << 20),
+                "{}",
+                c.html.len()
+            );
+        }
+        assert!(to_text(&html).len() <= 4 * html.len() + (2 << 20));
+    }
+}
+
+fn marks_kept(html: &str) -> usize {
+    let c = fragment(&format!("<p>{html}</p>"));
+    c.html
+        .chars()
+        .filter(|c| {
+            matches!(
+                c,
+                '\u{483}' | '\u{e48}' | '\u{e31}' | '\u{e49}' | '\u{e4a}' | '\u{651}'
+            )
+        })
+        .count()
+}
+
+#[test]
+fn marks_that_stack_in_any_script_count_as_generic() {
+    assert_eq!(marks_kept("a\u{483}\u{483}\u{483}\u{483}"), 2);
+    assert_eq!(marks_kept("\u{e01}\u{e31}\u{e48}\u{e49}\u{e4a}"), 2);
+    assert_eq!(marks_kept("\u{628}\u{651}\u{651}\u{651}\u{651}"), 2);
+    // A Thai vowel with its tone is ordinary.
+    assert_eq!(marks_kept("\u{e01}\u{e31}\u{e48}"), 2);
+}
+
+#[test]
+fn spacing_marks_are_not_counted() {
+    let burmese = "<p>\u{1019}\u{103c}\u{1014}\u{103a}\u{1019}\u{102c} \
+        \u{101c}\u{103b}\u{103e}\u{1031}\u{102c}\u{1037}\u{1005}\u{103b}\u{1031}</p>";
+    for c in both(burmese) {
+        assert!(c.html.contains('\u{1037}'), "{}", c.html);
+        assert!(!c.shortened);
+    }
+}
+
+#[test]
+fn a_long_table_without_end_tags_is_not_shortened() {
+    let rows: String = (0..30_000)
+        .map(|k| format!("<tr><td>r{k}<td>c<td>d"))
+        .collect();
+    let c = email(&format!("<table>{rows}</table><p>END-MARKER"));
+    assert!(!c.shortened);
+    assert!(c.html.contains("END-MARKER"));
+}
+
+#[test]
+fn a_long_srcset_with_costly_characters_is_dropped_not_cut() {
+    let html = format!(
+        "<img srcset=\"data:image/png;base64,{} 1x, http://x.example/a.png?a&amp;b 2x\">",
+        "A".repeat(9_000) + "\u{a0}"
+    );
+    for c in both(&html) {
+        assert!(!c.html.contains("srcset"), "{}", c.html);
+        assert!(c.shortened);
+    }
+}
+
+#[test]
+fn a_srcset_over_two_kilobytes_still_shows_its_remote_candidate() {
+    let html = format!(
+        "<img srcset=\"data:image/png;base64,{}\u{a0} 1x, http://x.example/a.png?a&amp;b 2x\">",
+        "A".repeat(2_100)
+    );
+    for c in both(&html) {
+        assert_eq!(c.remote_images, 1, "{}", c.html);
     }
 }
