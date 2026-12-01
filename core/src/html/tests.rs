@@ -1873,3 +1873,26 @@ fn a_style_value_written_by_the_css_pass_is_not_cut_again() {
     let c = fragment(&html);
     assert!(!c.shortened, "{}", c.html);
 }
+
+#[test]
+fn tall_arabic_marks_stack_one_to_a_letter() {
+    for mark in ['\u{6d7}', '\u{616}', '\u{8d4}', '\u{6ed}', '\u{6d9}'] {
+        let html = format!("<p>\u{628}{}</p>", mark.to_string().repeat(4));
+        assert_eq!(fragment(&html).html.matches(mark).count(), 1, "{mark:?}");
+    }
+    let word = "<p>\u{671}\u{644}\u{652}\u{62d}\u{64e}\u{642}\u{64f}\u{651}\u{6d7}</p>";
+    assert_eq!(fragment(word).html, word);
+}
+
+#[test]
+fn a_long_escaped_style_value_is_cut_by_the_first_pass() {
+    let html = format!(
+        "<p style=\"font-family:'{}'\">a</p>",
+        r"\b0".repeat(349_000)
+    );
+    let start = std::time::Instant::now();
+    for c in both(&html) {
+        assert!(c.html.len() < 10_000, "{}", c.html.len());
+    }
+    assert!(start.elapsed().as_secs_f32() < 1.0);
+}
