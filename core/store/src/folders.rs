@@ -123,16 +123,24 @@ impl Store {
         })
     }
 
-    /// Gives the folder a new name and keeps its row, mail and sync state.
-    pub fn rename_folder(&self, id: i64, name: &str) -> Result<()> {
-        let n = self.conn.execute(
-            "UPDATE folders SET name = ?2 WHERE id = ?1",
-            params![id, name],
-        )?;
-        if n == 0 {
-            return Err(crate::Error::NotFound);
-        }
-        Ok(())
+    /// Gives the folder a new name and keeps its row, mail and sync state. Folders inside it
+    /// (named `old` + `sep` + rest) follow.
+    pub fn rename_folder(&self, id: i64, name: &str, sep: Option<&str>) -> Result<()> {
+        self.atomic(|s| {
+            let old = s.folder(id)?.ok_or(crate::Error::NotFound)?.name;
+            if let Some(sep) = sep {
+                s.conn.execute(
+                    "UPDATE folders SET name = ?2 || substr(name, length(?1) + 1)
+                     WHERE substr(name, 1, length(?1) + length(?3)) = ?1 || ?3",
+                    params![old, name, sep],
+                )?;
+            }
+            s.conn.execute(
+                "UPDATE folders SET name = ?2 WHERE id = ?1",
+                params![id, name],
+            )?;
+            Ok(())
+        })
     }
 
     /// The messages in the folder, oldest row first.
@@ -144,15 +152,19 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Changes a label on every message that has it.
+    /// Changes a label on every message that has it, and the labels inside it (`old/rest`).
     pub fn rename_label(&self, old: &str, new: &str) -> Result<()> {
         self.atomic(|s| {
+            let inside = "label = ?1 OR substr(label, 1, length(?1) + 1) = ?1 || '/'";
             s.conn.execute(
-                "UPDATE OR IGNORE labels SET label = ?2 WHERE label = ?1",
+                &format!(
+                    "UPDATE OR IGNORE labels SET label = ?2 || substr(label, length(?1) + 1)
+                     WHERE {inside}"
+                ),
                 params![old, new],
             )?;
             s.conn
-                .execute("DELETE FROM labels WHERE label = ?1", [old])?;
+                .execute(&format!("DELETE FROM labels WHERE {inside}"), [old])?;
             Ok(())
         })
     }

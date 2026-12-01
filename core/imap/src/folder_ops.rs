@@ -28,7 +28,7 @@ impl Connection {
     }
 
     /// Renames a folder on the server and in the store, or a Gmail label when `folder_id` is
-    /// none. Folders inside it follow on the server and are found again by the next sync.
+    /// none. Folders and labels inside it follow on the server and in the store.
     pub async fn rename_folder(
         &mut self,
         store: &Mutex<Store>,
@@ -36,13 +36,33 @@ impl Connection {
         old: &str,
         new: &str,
     ) -> Result<()> {
+        // The server's delimiter is only known from the listing, and only a folder needs it.
+        let sep = match folder_id {
+            Some(_) => self
+                .list_folders()
+                .await?
+                .into_iter()
+                .find(|f| f.name == old)
+                .and_then(|f| f.delimiter),
+            None => None,
+        };
         self.rename_on_server(old, new).await?;
         let s = store.lock().unwrap();
         match folder_id {
-            Some(id) => s.rename_folder(id, new)?,
+            Some(id) => s.rename_folder(id, new, sep.as_deref())?,
             None => s.rename_label(old, new)?,
         }
         Ok(())
+    }
+
+    /// How many messages the server holds in the folder or under the Gmail label. A name that
+    /// cannot be selected, such as a folder that only holds other folders, holds none.
+    pub async fn message_count(&mut self, name: &str) -> Result<u32> {
+        match self.select(name).await {
+            Ok(s) => Ok(s.exists),
+            Err(Error::Refused(_)) => Ok(0),
+            Err(e) => Err(e),
+        }
     }
 
     /// Deletes a folder, or a Gmail label when `folder_id` is none, with its mail on the

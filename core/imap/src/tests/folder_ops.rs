@@ -166,6 +166,10 @@ async fn a_folder_is_made_renamed_emptied_and_deleted() {
     let script = format!(
         "{}C: <tag> CREATE \"Archive\"\n\
          S: <tag> OK Success\n\
+         C: <tag> LIST \"\" \"*\"\n\
+         S: * LIST (\\HasChildren) \".\" \"Archive\"\n\
+         S: * LIST (\\HasNoChildren) \".\" \"Archive.2024\"\n\
+         S: <tag> OK Success\n\
          C: <tag> RENAME \"Archive\" \"Old\"\n\
          S: <tag> OK Success\n\
          {}\
@@ -183,9 +187,18 @@ async fn a_folder_is_made_renamed_emptied_and_deleted() {
     let (_dir, store) = store();
     let made = conn.make_folder(&store, "Archive").await.unwrap().unwrap();
     assert_eq!(made.role.as_deref(), Some("archive"));
+    let kid = store
+        .lock()
+        .unwrap()
+        .upsert_folder("Archive.2024", None)
+        .unwrap();
     conn.rename_folder(&store, Some(made.id), "Archive", "Old")
         .await
         .unwrap();
+    assert_eq!(
+        store.lock().unwrap().folder(kid.id).unwrap().unwrap().name,
+        "Old.2024"
+    );
     let id = {
         let s = store.lock().unwrap();
         assert_eq!(s.folder(made.id).unwrap().unwrap().name, "Old");
@@ -204,6 +217,22 @@ async fn a_folder_is_made_renamed_emptied_and_deleted() {
         .await
         .unwrap();
     assert!(store.lock().unwrap().folder(made.id).unwrap().is_none());
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+#[tokio::test]
+async fn the_count_is_what_the_server_selects_and_a_folder_that_cannot_be_selected_holds_none() {
+    let script = format!(
+        "{}{}C: <tag> SELECT \"Parent\"\n\
+         S: <tag> NO [NONEXISTENT] Mailbox doesn't exist\n",
+        login("IMAP4rev1"),
+        select("Trash", 3, 7, 40, 0).replace(" (CONDSTORE)", ""),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Other, false).await.unwrap();
+    assert_eq!(conn.message_count("Trash").await.unwrap(), 7);
+    assert_eq!(conn.message_count("Parent").await.unwrap(), 0);
     drop(conn);
     replay.finish().unwrap();
 }

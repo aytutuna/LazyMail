@@ -728,9 +728,41 @@ async fn a_folder_is_renamed_deleted_and_emptied_on_the_server() {
         ("Work", Some("projects-id"))
     );
 
-    // The inbox holds three messages; emptying it deletes each one for good.
+    // The server holds a fourth message that was never downloaded; emptying the folder deletes
+    // each one for good and the count comes from the server.
     let inbox = e.folder("inbox");
-    for m in [M1, M2, M3] {
+    Mock::given(method("GET"))
+        .and(path("/me/mailFolders/inbox-id"))
+        .and(query_param("$select", "totalItemCount"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_raw(r#"{"totalItemCount":4}"#, "application/json"),
+        )
+        .mount(&e.server)
+        .await;
+    assert_eq!(e.graph.folder_total(&e.store, inbox.id).await.unwrap(), 4);
+    let page2 = format!("{}/me/mailFolders/inbox-id/messages?page=2", e.server.uri());
+    Mock::given(method("GET"))
+        .and(path("/me/mailFolders/inbox-id/messages"))
+        .and(query_param("page", "2"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            format!(r#"{{"value":[{{"id":"{M3}"}},{{"id":"unseen"}}]}}"#),
+            "application/json",
+        ))
+        .mount(&e.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/me/mailFolders/inbox-id/messages"))
+        .and(query_param("$select", "id"))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(
+            format!(
+                r#"{{"value":[{{"id":"{M1}"}},{{"id":"{M2}"}}],"@odata.nextLink":"{page2}"}}"#
+            ),
+            "application/json",
+        ))
+        .mount(&e.server)
+        .await;
+    for m in [M1, M2, M3, "unseen"] {
         Mock::given(method("POST"))
             .and(path(format!("/me/messages/{m}/permanentDelete")))
             .respond_with(ResponseTemplate::new(204))
@@ -739,7 +771,7 @@ async fn a_folder_is_renamed_deleted_and_emptied_on_the_server() {
             .await;
     }
     let gone = e.graph.empty_folder(&e.store, inbox.id).await.unwrap();
-    assert_eq!(gone, 3);
+    assert_eq!(gone, 4);
     assert!(e.store.folder_message_ids(inbox.id).unwrap().is_empty());
 
     Mock::given(method("DELETE"))
