@@ -1680,7 +1680,14 @@ fn renaming_a_folder_or_label_renames_what_is_inside_it() {
 
     let id = store.insert_message(&msg(top.id, "a", "b", 1)).unwrap();
     store
-        .set_labels(id, &["Receipts".into(), "Receipts/2024".into(), "Receipts2".into()])
+        .set_labels(
+            id,
+            &[
+                "Receipts".into(),
+                "Receipts/2024".into(),
+                "Receipts2".into(),
+            ],
+        )
         .unwrap();
     store.rename_label("Receipts", "Bills").unwrap();
     assert_eq!(
