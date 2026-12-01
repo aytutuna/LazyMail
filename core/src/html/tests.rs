@@ -1304,7 +1304,7 @@ fn a_document_cut_at_the_limits_says_so() {
     let deep = "<div>".repeat(600);
     assert!(email(&deep).shortened);
     assert!(fragment(&deep).shortened);
-    assert!(email(&"<span>x</span>".repeat(60_000)).shortened);
+    assert!(email(&"<span>x</span>".repeat(110_000)).shortened);
     assert!(!email(&"<span>x</span>".repeat(9_000)).shortened);
     assert!(!email("<p>a</p>").shortened);
 }
@@ -1424,4 +1424,113 @@ fn ordinary_quoted_mail_and_vietnamese_text_are_unchanged() {
     assert_eq!(fragment(html).html, html);
     let parts = "<p>Vie\u{323}\u{302}t Nam, \u{1ea4} \u{1ea5}</p>";
     assert_eq!(fragment(parts).html, parts);
+}
+
+// The limit is for a release build; debug builds of the dependencies run about ten times slower.
+fn timed(limit_secs: u64, html: &str) -> [Cleaned; 2] {
+    let limit_secs = limit_secs * if cfg!(debug_assertions) { 10 } else { 1 };
+    let start = std::time::Instant::now();
+    let both = both(html);
+    let text = to_text(html);
+    assert!(text.len() < 4_000_000);
+    assert!(
+        start.elapsed().as_secs() < limit_secs,
+        "{} bytes took {:?}",
+        html.len(),
+        start.elapsed()
+    );
+    both
+}
+
+#[test]
+fn distinct_formatting_elements_with_attributes_do_not_cost_seconds() {
+    let attrs: String = (0..20).map(|a| format!(" a{a}")).collect();
+    let nested: String = (0..1000).map(|k| format!("<b{attrs} z={k}>")).collect();
+    let html = format!("{nested}{}", "<b></b>".repeat(8_900));
+    for c in timed(5, &html) {
+        assert!(c.shortened);
+    }
+    let many: String = (0..200).map(|a| format!(" a{a}")).collect();
+    let nested: String = (0..500).map(|k| format!("<b{many} z={k}>")).collect();
+    let html = format!("{nested}{}", "<b></b>".repeat(9_400));
+    for c in timed(5, &html) {
+        assert!(c.shortened);
+    }
+}
+
+#[test]
+fn marks_in_template_content_do_not_reset_the_count() {
+    let html = format!(
+        "<span>a{}</span>",
+        "&#x301;&#x302;<template>b</template>".repeat(40)
+    );
+    let c = fragment(&html);
+    assert_eq!(marks_in(&c.html), 2, "{}", c.html);
+}
+
+#[test]
+fn marks_moved_by_foster_parenting_are_counted_where_they_land() {
+    let html = format!(
+        "a&#x301;&#x302;<table>{}</table>",
+        "<tr><td>Y</td></tr>&#x301;&#x302;".repeat(40)
+    );
+    let c = fragment(&html);
+    assert_eq!(marks_in(&c.html), 2, "{}", c.html);
+    let inline = format!("<span>{html}</span>");
+    assert_eq!(marks_in(&fragment(&inline).html), 2);
+}
+
+#[test]
+fn marks_in_attribute_values_are_capped_in_a_fragment() {
+    let html = format!("<img alt=\"a{}\">", "&#x301;".repeat(80));
+    let c = fragment(&html);
+    assert_eq!(marks_in(&c.html), 2, "{}", c.html);
+    assert_eq!(marks_in(&email(&html).html), 80);
+}
+
+#[test]
+fn long_runs_of_ampersands_stay_fast() {
+    for html in [
+        "&".repeat(1_000_000),
+        "x&y ".repeat(250_000),
+        "\u{a0}".repeat(490_000),
+        "&amp;".repeat(200_000),
+    ] {
+        timed(5, &html);
+    }
+}
+
+#[test]
+fn one_tag_with_a_hundred_thousand_attributes_stays_fast() {
+    let attrs: String = (0..120_000).map(|a| format!(" a{a}")).collect();
+    let html = format!("<b{attrs}>x</b>");
+    for c in timed(8, &html) {
+        assert!(c.shortened);
+    }
+    let few: String = (0..300).map(|a| format!(" a{a}")).collect();
+    let c = email(&format!("<td{few}>x</td>"));
+    assert!(c.shortened || c.html.matches('=').count() == 0);
+}
+
+#[test]
+fn ordinary_long_reports_and_digests_are_not_cut() {
+    let cells = "<td><font face=Arial size=2>v</font></td>".repeat(4);
+    let report = format!(
+        "<table>{}</table><p>END-MARKER</p>",
+        format!("<tr>{cells}</tr>").repeat(2_600)
+    );
+    let digest = format!(
+        "<ul>{}</ul><p>END-MARKER</p>",
+        "<li><a href=\"https://a.example/x\">story</a> <b>new</b></li>".repeat(5_100)
+    );
+    let plain = format!(
+        "<table>{}</table><p>END-MARKER</p>",
+        format!("<tr>{}</tr>", "<td>v</td>".repeat(8)).repeat(5_600)
+    );
+    for html in [report, digest, plain] {
+        for c in timed(5, &html) {
+            assert!(!c.shortened);
+            assert!(c.html.contains("END-MARKER"));
+        }
+    }
 }
