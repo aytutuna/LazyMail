@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- A small WinUI program that runs the real MailView and MailWebView against pages of its own
+       and listeners on this PC, to prove that nothing reaches the network unless it was allowed.
+       It is built for the check and never shipped. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>LazyMail.WebCheck</RootNamespace>
+    <UseWinUI>true</UseWinUI>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Platforms>x64;ARM64</Platforms>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <SelfContained>true</SelfContained>
+    <EnableMsixTooling>true</EnableMsixTooling>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
+    <Compile Include="..\LazyMail.App\Controls\*.cs" />
+    <Compile Include="..\LazyMail.App\Strings\Strings.cs" />
+    <PRIResource Include="..\LazyMail.App\Strings\en-US\Resources.resw" Link="Strings\en-US\Resources.resw" />
+  </ItemGroup>
+
+</Project>

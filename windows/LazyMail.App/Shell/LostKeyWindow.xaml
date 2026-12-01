@@ -1,0 +1,9 @@
+<Window
+    x:Class="LazyMail.LostKeyWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <StackPanel Margin="32" Spacing="16" MaxWidth="560" VerticalAlignment="Center">
+        <TextBlock x:Name="Body" TextWrapping="Wrap" />
+        <Button x:Uid="LostKeyClose" Click="OnClose" />
+    </StackPanel>
+</Window>

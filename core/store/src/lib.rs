@@ -16,7 +16,7 @@ mod wrap;
 
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use rusqlite::{Connection, ErrorCode};
 use zeroize::Zeroizing;
@@ -32,6 +32,20 @@ pub use search::{SearchHit, SearchQuery, MARK_END, MARK_START};
 #[cfg(feature = "test-wrapper")]
 pub use wrap::TestWrapper;
 pub use wrap::{load_or_create_key, write_durably, StoreKey, Wrapper};
+
+/// SQLite marks itself initialized before SQLCipher's own setup has run, and a thread that
+/// opens a connection in that gap gets "PRAGMA key requires a key" from its first pragma.
+/// The first connection is opened alone, so both steps are done before any other thread
+/// gets past this call.
+fn init_sqlcipher() -> Result<()> {
+    static DONE: Mutex<bool> = Mutex::new(false);
+    let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
+    if !*done {
+        Connection::open_in_memory()?;
+        *done = true;
+    }
+    Ok(())
+}
 
 /// One account's encrypted database and attachment files.
 pub struct Store {
@@ -49,6 +63,7 @@ impl Store {
     /// Opens or creates the store in `dir`. The wrapper protects the secrets table.
     pub fn open(dir: &Path, key: &StoreKey, wrapper: Arc<dyn Wrapper>) -> Result<Store> {
         std::fs::create_dir_all(dir.join("attachments"))?;
+        init_sqlcipher()?;
         let conn = Connection::open(dir.join("mail.db"))?;
         conn.pragma_update(
             None,
