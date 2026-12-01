@@ -740,7 +740,6 @@ impl Shared {
         day: &str,
         start: i64,
         end: i64,
-        power: PowerState,
     ) -> Result<DigestResult> {
         let acc = self.account(account_id)?;
         let range = lazymail_rules::DayRange {
@@ -763,7 +762,7 @@ impl Shared {
             &tools.prices,
             &tools.log,
             &mut lease,
-            power.into(),
+            self.power(),
             self.now(),
         )
         .await;

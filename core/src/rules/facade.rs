@@ -157,19 +157,16 @@ impl Core {
     // Digest
 
     /// Makes an account's digest of the newsletters of one day, on the main computer, once.
-    /// `start` and `end` bound the day in the person's time zone, as Unix seconds.
+    /// `start` and `end` bound the day in the person's time zone, as Unix seconds. The core
+    /// reads the power source itself; on battery nothing is built.
     pub fn digest_build(
         &self,
         account_id: String,
         day: String,
         start: i64,
         end: i64,
-        power: PowerState,
     ) -> Result<DigestResult, CoreError> {
-        self.run(
-            self.shared
-                .digest_build(&account_id, &day, start, end, power),
-        )
+        self.run(self.shared.digest_build(&account_id, &day, start, end))
     }
 
     pub fn digest(&self, account_id: String, day: String) -> Result<Option<DigestInfo>, CoreError> {
