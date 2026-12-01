@@ -113,6 +113,22 @@ public class DevicesTests : IDisposable
         Assert.ThrowsAny<CoreException>(() => core.StartNewKey());
     }
 
+    // Each of these needs a second device in real use, so the fixture core reports them on request.
+    [Theory]
+    [InlineData(SettingsState.NoKey, "DevicesNoKey")]
+    [InlineData(SettingsState.NeedsRejoin, "DevicesNeedsRejoin")]
+    [InlineData(SettingsState.KeyConflict, "DevicesKeyConflict")]
+    public void TheKeyStatesTheFixtureForcesShowTheirOwnMessage(SettingsState forced, string message)
+    {
+        Ready();
+        core.SetDemoSettingsState(forced);
+        var state = core.SettingsState();
+        Assert.Equal(forced, state);
+        Assert.Equal(message, DevicesView.For(state).Message);
+        core.SetDemoSettingsState(null);
+        Assert.Equal(SettingsState.Ready, core.SettingsState());
+    }
+
     // The same rule as the Devices section: every device with a record stays.
     static string[] DevicesKeep(DeviceInfo[] all) => all.Where(d => d.HasRecord).Select(d => d.Id).ToArray();
 }
