@@ -1,7 +1,7 @@
 import { listen, MAX_TEXT, send, type Format, type ToPage } from "./host.ts";
 import { escapeAttr, escapeHtml } from "./markup.ts";
 import { linkTarget } from "./links.ts";
-import { buildQuote, buildQuotePlain, stripActive } from "./quote.ts";
+import { appendQuote, buildQuote, buildQuotePlain, stripActive, unwrapQuoteBoxes } from "./quote.ts";
 import { htmlToText, plainToHtml, toFlowed } from "./text.ts";
 
 type SetContent = Extract<ToPage, { type: "set-content" }>;
@@ -148,7 +148,8 @@ function start(root: HTMLElement): void {
       const text = msg.text !== "" ? msg.text : htmlToText(msg.html);
       body.textContent = text + (msg.quote ? buildQuotePlain(msg.quote.kind, msg.quote) : "");
     } else {
-      body.innerHTML = stripActive(msg.html) + (msg.quote ? buildQuote(msg.quote.kind, msg.quote) : "");
+      body.innerHTML = stripActive(msg.html);
+      if (msg.quote) appendQuote(body, buildQuote(msg.quote.kind, msg.quote));
     }
     signature.innerHTML = stripActive(msg.signature);
     signature.hidden = msg.signature === "";
@@ -171,7 +172,9 @@ function start(root: HTMLElement): void {
       const withSig = sig ? `${text}\n-- \n${htmlToText(sig)}` : text;
       send({ type: "content", id, format, html: plainToHtml(withSig), text: toFlowed(withSig) });
     } else {
-      const html = stripActive(body.innerHTML) + sig;
+      const copy = body.cloneNode(true) as HTMLElement;
+      unwrapQuoteBoxes(copy);
+      const html = stripActive(copy.innerHTML) + sig;
       send({ type: "content", id, format, html, text: htmlToText(html) });
     }
   };
