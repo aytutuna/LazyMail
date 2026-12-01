@@ -102,19 +102,40 @@ function header(src: QuoteSource, l: QuoteLabels): [string, string][] {
 
 // Second layer behind the core's cleaning: whatever the quoted mail does with
 // position or overflow stays inside this box and cannot cover the person's text.
-const QUOTE_BOX = '<div style="contain:paint;overflow:hidden;isolation:isolate;position:relative">';
+export const QUOTE_BOX_STYLE = "contain:paint;overflow:auto;isolation:isolate;position:relative";
 
-// Starts a reply or forward below an empty line for the person to type in.
+// The inside of the quote box. The box itself is an element the quote is
+// parsed into, so stray closing tags in the mail cannot end it early.
 export function buildQuote(kind: QuoteKind, src: QuoteSource, l: QuoteLabels = englishLabels): string {
   const body = stripActive(src.html);
   if (kind === "forward") {
     const rows = header(src, l)
       .map(([k, v]) => `${escapeHtml(k)}: ${escapeHtml(v)}`)
       .join("<br>");
-    return `<p><br></p>${QUOTE_BOX}<div>---------- ${escapeHtml(l.forwarded)} ----------<br>${rows}</div><br>${body}</div>`;
+    return `<div>---------- ${escapeHtml(l.forwarded)} ----------<br>${rows}</div><br>${body}`;
   }
   const attribution = escapeHtml(l.wrote(src.date, src.from));
-  return `<p><br></p>${QUOTE_BOX}<p>${attribution}</p><blockquote style="margin:0 0 0 0.5em;padding-left:1em;border-left:2px solid #c7c7cc">${body}</blockquote></div>`;
+  return `<p>${attribution}</p><blockquote style="margin:0 0 0 0.5em;padding-left:1em;border-left:2px solid #c7c7cc">${body}</blockquote>`;
+}
+
+// An empty line to type in before the quote and another after it, so the
+// caret can leave the box at its end.
+export function appendQuote(body: HTMLElement, inner: string): void {
+  const box = document.createElement("div");
+  box.setAttribute("style", QUOTE_BOX_STYLE);
+  box.dataset.quoteBox = "";
+  box.innerHTML = inner;
+  const line = () => {
+    const p = document.createElement("p");
+    p.append(document.createElement("br"));
+    return p;
+  };
+  body.append(line(), box, line());
+}
+
+// The box only contains the quote while editing; it must not go out.
+export function unwrapQuoteBoxes(root: HTMLElement): void {
+  for (const box of root.querySelectorAll("div[data-quote-box]")) box.replaceWith(...box.childNodes);
 }
 
 export function buildQuotePlain(kind: QuoteKind, src: QuoteSource, l: QuoteLabels = englishLabels): string {
