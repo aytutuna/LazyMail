@@ -11,6 +11,8 @@ crate-type = ["lib", "cdylib", "staticlib"]
 
 [dependencies]
 ammonia = "4"
+html5ever = "0.40"
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 cssparser = "0.38.0"
 unicode-general-category = "1"
 base64 = "0.22"
