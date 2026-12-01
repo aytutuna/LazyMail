@@ -27,6 +27,3 @@ tempfile = "3"
 vulkan = ["lazymail-core/vulkan"]
 # The demo mailbox command and the stand-in engines; never in a shipped build.
 dev-fixture = ["lazymail-core/dev-fixture"]
-
-[dev-dependencies]
-tempfile = "3"
