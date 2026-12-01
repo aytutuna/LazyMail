@@ -8,6 +8,16 @@ public partial class App : Application
     // The running copy, for a second launch to bring forward.
     internal static App? Running { get; private set; }
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern int GetCurrentPackageFullName(ref int length, System.Text.StringBuilder? name);
+
+    // 15700 is APPMODEL_ERROR_NO_PACKAGE.
+    static bool IsPackaged()
+    {
+        var length = 0;
+        return GetCurrentPackageFullName(ref length, null) != 15700;
+    }
+
     private MainWindow? window;
     private Window? stopped;
 
@@ -21,7 +31,11 @@ public partial class App : Application
     {
         var queue = DispatcherQueue.GetForCurrentThread();
         var settings = new LocalSettings(AppData.SettingsFile);
-        Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = settings.Get(LocalKeys.Language, "");
+        // A packaged copy keeps the override between launches, so an empty choice has to clear it.
+        // An unpackaged one has nothing to clear, and the setting is left alone there when empty.
+        var language = settings.Get(LocalKeys.Language, "");
+        if (language.Length > 0 || IsPackaged())
+            Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = language;
         CoreHost host;
         try
         {
