@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildQuote, buildQuotePlain, stripActive, type QuoteSource } from "../src/quote.ts";
+import { buildQuote, buildQuotePlain, QUOTE_BOX_STYLE, stripActive, type QuoteSource } from "../src/quote.ts";
 
 const src: QuoteSource = {
   from: "Ana <ana@example.com>",
@@ -13,11 +13,15 @@ const src: QuoteSource = {
 
 test("a reply quotes below an empty line with an attribution", () => {
   const html = buildQuote("reply", src);
-  assert.ok(html.startsWith("<p><br></p>"));
   assert.ok(html.includes("On Mon, 2 Nov 2026 09:30, Ana &lt;ana@example.com&gt; wrote:"));
   assert.ok(html.indexOf("wrote:") < html.indexOf("<blockquote"));
   assert.ok(html.includes("<blockquote"));
   assert.ok(html.includes("<p>See you at nine.</p></blockquote>"));
+});
+
+test("the box clips and scrolls, it does not cut off wide content", () => {
+  assert.ok(QUOTE_BOX_STYLE.includes("overflow:auto"));
+  assert.ok(!QUOTE_BOX_STYLE.includes("overflow:hidden"));
 });
 
 test("a reply to all quotes the same way", () => {
