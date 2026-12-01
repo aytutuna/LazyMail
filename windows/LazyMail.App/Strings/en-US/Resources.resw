@@ -115,7 +115,7 @@
   <data name="DevicesSignOutTitle" xml:space="preserve"><value>Sign the device out</value></data>
   <data name="DevicesSignOutBody" xml:space="preserve"><value>Removing a device does not sign it out of your mail accounts. Each provider has a page for that.</value></data>
   <data name="DevicesMain" xml:space="preserve"><value>Main computer</value></data>
-  <data name="DevicesMainBody" xml:space="preserve"><value>Scheduled work, such as rules and send later, runs on the main computer. Another device takes over only after it has been silent for 10 minutes.</value></data>
+  <data name="DevicesMainBody" xml:space="preserve"><value>Scheduled work, such as rules and send later, runs on the main computer. Another device takes over only after it has been silent for about 12 minutes.</value></data>
   <data name="DevicesNoMain" xml:space="preserve"><value>None chosen</value></data>
   <data name="DevicesLeaseHolder" xml:space="preserve"><value>{0} is doing the scheduled work now.</value></data>
   <data name="DevicesRecovery" xml:space="preserve"><value>Recovery</value></data>
