@@ -181,22 +181,35 @@ impl DiagLog {
     }
 }
 
-/// Takes out what could name a person or a mail: addresses, and anything quoted or in angle
-/// brackets, which is where servers put mailbox names and subjects. Cut to a short length.
+/// Takes out what could name a person or a mail: addresses and the name written before one,
+/// anything quoted, in angle brackets or in parentheses, and whatever follows "mailbox" or
+/// "folder" up to its colon, which is where servers put mailbox names and subjects. Cut to a
+/// short length.
 fn scrub(text: &str) -> String {
-    let words: Vec<String> = text
-        .split_whitespace()
-        .map(|w| {
-            if w.contains('@') {
-                "<address>".to_string()
-            } else {
-                w.to_string()
+    let mut words: Vec<String> = Vec::new();
+    for w in text.split_whitespace() {
+        if w.contains('@') {
+            // A display name stands in front of the address, as in "Alice Smith <alice@x>".
+            if w.starts_with('<') {
+                for _ in 0..3 {
+                    if words
+                        .last()
+                        .is_some_and(|p| p.starts_with(|c: char| c.is_uppercase()))
+                    {
+                        words.pop();
+                    }
+                }
             }
-        })
-        .collect();
+            words.push("<address>".to_string());
+        } else {
+            words.push(w.to_string());
+        }
+    }
+    let joined = words.join(" ");
     let mut out = String::new();
     let mut closing: Option<char> = None;
-    for c in words.join(" ").chars() {
+    let mut before: Option<char> = None;
+    for c in joined.chars() {
         match closing {
             Some(end) if c == end => {
                 closing = None;
@@ -205,17 +218,32 @@ fn scrub(text: &str) -> String {
             }
             Some(_) => {}
             None => {
+                // A single quote opens a quotation only at the start of a word, not in "don't".
                 closing = match c {
                     '"' => Some('"'),
                     '<' => Some('>'),
+                    '(' => Some(')'),
+                    '\'' if before.is_none_or(|b| b.is_whitespace() || b == '(') => Some('\''),
                     _ => None,
                 };
                 out.push(c);
             }
         }
+        before = Some(c);
     }
     if closing.is_some() {
         out.push_str("...");
+    }
+    let lower = out.to_lowercase();
+    if let Some(at) = ["mailbox", "folder"]
+        .iter()
+        .filter_map(|k| lower.find(k))
+        .min()
+    {
+        if let Some(colon) = out[at..].find(':') {
+            out.truncate(at + colon + 1);
+            out.push_str(" ...");
+        }
     }
     out.chars().take(MOST_TEXT).collect()
 }
@@ -280,6 +308,19 @@ mod tests {
         assert!(!out.contains("ann@"), "{out}");
         assert!(!out.contains("bob"), "{out}");
         assert!(out.contains("cannot append"));
+    }
+
+    #[test]
+    fn mailbox_names_and_people_are_taken_out() {
+        let out = scrub("NO [TRYCREATE] Mailbox doesn't exist: Clients/Alice Smith");
+        assert!(!out.contains("Alice") && !out.contains("Clients"), "{out}");
+        assert!(out.contains("TRYCREATE"), "{out}");
+        let out = scrub("rejected 'Clients/Alice Smith' for Alice Smith <alice@x.test> (Bob)");
+        assert!(
+            !out.contains("Alice") && !out.contains("Clients") && !out.contains("Bob"),
+            "{out}"
+        );
+        assert!(out.contains("rejected"), "{out}");
     }
 
     #[test]
