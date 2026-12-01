@@ -396,3 +396,39 @@ fn the_log_forgets_after_fourteen_days() {
     core.clear_diagnostic_log();
     assert!(core.diagnostic_log().is_empty());
 }
+
+fn in_folder(core: &Core, id: &str, role: &str) -> usize {
+    let folder = core
+        .folders(id.to_string())
+        .unwrap()
+        .into_iter()
+        .find(|f| f.role.as_deref() == Some(role))
+        .unwrap();
+    core.messages(id.to_string(), folder.id, 0, 5000)
+        .unwrap()
+        .len()
+}
+
+#[test]
+fn the_demo_account_is_labelled_moved_and_put_back() {
+    let dir = TempDir::new().unwrap();
+    let (core, id) = demo(&dir, &Time::now(), 60);
+    local_organizer(&core);
+    let inbox = in_folder(&core, &id, "inbox");
+    assert!(core.organize_look(id.clone()).unwrap().decided > 0);
+
+    // The demo account keeps no labels on a server, so the organizer keeps them.
+    assert!(core.organize_apply_labels(id.clone()).unwrap().local);
+    let plan = core.organize_plan(id.clone()).unwrap();
+    let run = core
+        .organize_queue_moves(id.clone(), plan.through)
+        .unwrap()
+        .expect("something to move");
+    let moved = core.organize_run_moves(id.clone(), run).unwrap();
+    assert!(moved.moved > 0 && moved.pending == 0, "{moved:?}");
+    assert_eq!(in_folder(&core, &id, "inbox"), inbox - moved.moved as usize);
+
+    let undone = core.organize_undo_all(id.clone(), None).unwrap();
+    assert!(undone.restored >= moved.moved, "{undone:?}");
+    assert_eq!(in_folder(&core, &id, "inbox"), inbox);
+}

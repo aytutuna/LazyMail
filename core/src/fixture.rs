@@ -4,7 +4,9 @@
 
 use std::sync::Mutex;
 
+use async_trait::async_trait;
 use lazymail_ai::Fixture;
+use lazymail_organize::{find_folder, LabelKind, Mailbox, MailboxError};
 use lazymail_rules::{DraftFate, DraftRef, MailOps};
 use lazymail_store::{Flags, NewAttachment, NewMessage, Store};
 use lazymail_sync::MemoryFolder;
@@ -121,6 +123,49 @@ impl MailOps for LocalOps<'_> {
 
     async fn return_to_inbox(&mut self, _: i64, _: Option<&str>) -> lazymail_rules::Result<()> {
         Err(refused("file mail by label"))
+    }
+}
+
+/// What the organizer asks of a server, for the demo account: moves happen in the store, and
+/// labels are refused so the organizer keeps them itself, as it does for a server without any.
+pub(crate) struct LocalMailbox<'a> {
+    pub store: &'a Mutex<Store>,
+}
+
+fn store_failed(e: lazymail_store::Error) -> MailboxError {
+    MailboxError::Fatal(e.to_string())
+}
+
+#[async_trait(?Send)]
+impl Mailbox for LocalMailbox<'_> {
+    fn kind(&self) -> LabelKind {
+        LabelKind::Keyword
+    }
+
+    async fn ensure_folder(&mut self, name: &str) -> Result<i64, MailboxError> {
+        let store = self.store.lock().unwrap();
+        let known = find_folder(&store.folders().map_err(store_failed)?, name).map(|f| f.id);
+        match known {
+            Some(id) => Ok(id),
+            None => Ok(store.upsert_folder(name, None).map_err(store_failed)?.id),
+        }
+    }
+
+    async fn move_to_folder(
+        &mut self,
+        message_id: i64,
+        folder_id: i64,
+    ) -> Result<Option<u32>, MailboxError> {
+        self.store
+            .lock()
+            .unwrap()
+            .move_message(message_id, folder_id, None)
+            .map_err(store_failed)?;
+        Ok(None)
+    }
+
+    async fn relabel(&mut self, _: i64, _: &[String], _: &[String]) -> Result<(), MailboxError> {
+        Err(MailboxError::Unsupported)
     }
 }
 

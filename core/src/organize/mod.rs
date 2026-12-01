@@ -22,6 +22,27 @@ use crate::types::CoreEvent;
 
 pub use types::*;
 
+/// The server the organizer works on. The fixture build lets the demo account stand for one:
+/// its moves and labels stay in the store.
+#[cfg(feature = "dev-fixture")]
+macro_rules! on_mailbox {
+    ($sh:expr, $acc:expr, |$m:ident| $body:expr) => {
+        if $acc.mode() == lazymail_accounts::MailAccess::None {
+            let mut $m = crate::fixture::LocalMailbox { store: &$acc.store };
+            $body
+        } else {
+            on_server!($sh, $acc, ImapMailbox, GraphMailbox, |$m| $body)
+        }
+    };
+}
+
+#[cfg(not(feature = "dev-fixture"))]
+macro_rules! on_mailbox {
+    ($sh:expr, $acc:expr, |$m:ident| $body:expr) => {
+        on_server!($sh, $acc, ImapMailbox, GraphMailbox, |$m| $body)
+    };
+}
+
 const CONFIG_KEY: &str = "config";
 /// The engine choice the person made for this kind of task (`ai_set_task_engine`).
 const TASK: &str = "organize";
@@ -340,7 +361,7 @@ impl Shared {
         let stop = self.organize.start(account_id);
         let now = self.now();
         let mut progress = self.org_progress(account_id);
-        let done = on_server!(self, acc, ImapMailbox, GraphMailbox, |mb| org
+        let done = on_mailbox!(self, acc, |mb| org
             .apply_labels(&mut mb, &plan, now, &stop, &mut progress)
             .await);
         let report = self.org_result(&acc, done)?;
@@ -413,7 +434,7 @@ impl Shared {
         let stop = self.organize.start(account_id);
         let now = self.now();
         let mut progress = self.org_progress(account_id);
-        let done = on_server!(self, acc, ImapMailbox, GraphMailbox, |mb| org
+        let done = on_mailbox!(self, acc, |mb| org
             .run_moves(&mut mb, run, now, &stop, &mut progress)
             .await);
         Ok(self.org_result(&acc, done)?.into())
@@ -460,9 +481,7 @@ impl Shared {
         let _job = self.begin_job(&acc.id)?;
         let org = self.organizer(&acc)?;
         let now = self.now();
-        let done = on_server!(self, acc, ImapMailbox, GraphMailbox, |mb| org
-            .undo_one(&mut mb, entry_id, now)
-            .await);
+        let done = on_mailbox!(self, acc, |mb| org.undo_one(&mut mb, entry_id, now).await);
         Ok(match self.org_result(&acc, done)? {
             lazymail_organize::UndoOutcome::Restored => UndoResult::Restored,
             lazymail_organize::UndoOutcome::Skipped(reason) => UndoResult::Skipped { reason },
@@ -480,7 +499,7 @@ impl Shared {
         let stop = self.organize.start(account_id);
         let now = self.now();
         let mut progress = self.org_progress(account_id);
-        let done = on_server!(self, acc, ImapMailbox, GraphMailbox, |mb| org
+        let done = on_mailbox!(self, acc, |mb| org
             .undo_all(&mut mb, run, now, &stop, &mut progress)
             .await);
         let r = self.org_result(&acc, done)?;
