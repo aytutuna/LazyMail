@@ -1,3 +1,4 @@
+mod actions;
 mod ai;
 mod engine_check;
 mod organize;
@@ -156,6 +157,9 @@ enum Command {
     /// Rules, rules on the server, unsubscribing, archiving and the digest
     #[command(subcommand)]
     Rules(rules::RulesCmd),
+    /// Trash, archive, delete, folders, labels and Undo of what you did
+    #[command(subcommand)]
+    Act(actions::ActCmd),
 }
 
 #[derive(Subcommand)]
@@ -530,6 +534,7 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
         Command::Ai(c) => ai::ai(&core, c),
         Command::Organize { account, action } => organize::organize(&core, account, action),
         Command::Rules(c) => rules::rules(&core, c),
+        Command::Act(c) => actions::act(&core, c),
         Command::EngineCheck { .. } | Command::CleanHtml => {
             unreachable!("handled before the core opens")
         }
