@@ -40,8 +40,8 @@ impl Core {
         self.run(self.shared.rename_folder(&account_id, &view, &name))
     }
 
-    /// Deletes a folder or a Gmail label with the mail in it. A folder that holds mail is
-    /// refused unless `confirm` is set.
+    /// Deletes a folder with the mail in it, or takes a Gmail label off its messages (the mail
+    /// stays in All Mail). One that holds mail on the server is refused unless `confirm` is set.
     pub fn delete_folder(
         &self,
         account_id: String,
@@ -52,7 +52,7 @@ impl Core {
     }
 
     /// Deletes every message in the account's Trash or Junk folder for good and returns how
-    /// many. A folder that holds mail is refused unless `confirm` is set.
+    /// many. A folder that holds mail on the server is refused unless `confirm` is set.
     pub fn empty_folder(
         &self,
         account_id: String,

@@ -99,6 +99,26 @@ fn check_name(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// The device sync keeps its messages in the Alazy folder, which syncs like any other mail; the
+/// person's own actions must never move, delete or relabel one.
+pub(crate) fn refuse_settings(store: &Mutex<Store>, message_id: i64) -> Result<()> {
+    let s = store.lock().unwrap();
+    let Some(m) = s.message(message_id)? else {
+        return Ok(());
+    };
+    let ours = m
+        .message_id
+        .as_deref()
+        .is_some_and(|i| i.trim().trim_end_matches('>').ends_with("@alazy.invalid"));
+    let kept_there = m.labels.iter().any(|l| l == SETTINGS_FOLDER)
+        || s.folder(m.folder_id)?
+            .is_some_and(|f| f.name == SETTINGS_FOLDER);
+    if ours && kept_there {
+        return Err(invalid("that message holds Alazy's own settings"));
+    }
+    Ok(())
+}
+
 fn graph_move(message_id: i64, from_folder: i64, to_folder: i64) -> serde_json::Value {
     serde_json::to_value(GraphMoveUndo {
         message_id,
@@ -118,6 +138,7 @@ impl Shared {
         what: ActionKind,
     ) -> Result<()> {
         let acc = self.account(account_id)?;
+        refuse_settings(&acc.store, message_id)?;
         let from = {
             let s = acc.store.lock().unwrap();
             s.folder(folder_id)?.ok_or_else(|| not_found("folder"))?;
@@ -202,6 +223,7 @@ impl Shared {
 
     pub(crate) async fn archive_message(&self, account_id: &str, message_id: i64) -> Result<()> {
         let acc = self.account(account_id)?;
+        refuse_settings(&acc.store, message_id)?;
         if acc.mode() == MailAccess::Imap && is_gmail(&acc) {
             let m = acc
                 .store
@@ -282,6 +304,7 @@ impl Shared {
 
     pub(crate) async fn delete_forever(&self, account_id: &str, message_id: i64) -> Result<()> {
         let acc = self.account(account_id)?;
+        refuse_settings(&acc.store, message_id)?;
         match acc.mode() {
             MailAccess::Imap => {
                 let trash = role_folder(&acc, "trash")?.map(|t| t.id);
@@ -306,10 +329,11 @@ impl Shared {
         label: &str,
         on: bool,
     ) -> Result<()> {
-        if label.is_empty() || label.starts_with('\\') {
+        if label.is_empty() || label.starts_with('\\') || label == SETTINGS_FOLDER {
             return Err(invalid("that is not a label the person can edit"));
         }
         let acc = self.account(account_id)?;
+        refuse_settings(&acc.store, message_id)?;
         let done = on_server!(self, acc, ImapOps, GraphOps, |ops| ops
             .set_label(message_id, label, on)
             .await);
@@ -344,22 +368,6 @@ impl Shared {
             return Err(invalid("that folder holds Alazy's own settings"));
         }
         Ok(target)
-    }
-
-    fn mail_in(&self, acc: &AccountRt, target: &Target) -> Result<u32> {
-        let s = acc.store.lock().unwrap();
-        Ok(match target {
-            Target::Folder(f) => s
-                .folder_counts()?
-                .into_iter()
-                .find(|(id, _)| *id == f.id)
-                .map_or(0, |(_, c)| c.total),
-            Target::Label(l) => s
-                .label_counts()?
-                .into_iter()
-                .find(|c| c.label == *l)
-                .map_or(0, |c| c.counts.total),
-        })
     }
 
     pub(crate) async fn create_folder(&self, account_id: &str, name: &str) -> Result<ViewInfo> {
@@ -430,27 +438,45 @@ impl Shared {
     ) -> Result<()> {
         let acc = self.account(account_id)?;
         let target = self.target(&acc, view)?;
-        let held = self.mail_in(&acc, &target)?;
-        if held > 0 && !confirm {
-            return Err(invalid(format!(
-                "{} holds {held} messages; confirm to delete it with them",
-                target.name()
-            )));
-        }
         let _job = self.begin_job(&acc.id)?;
-        match (acc.mode(), &target) {
+        // The question is asked about what the server holds, which the store may not have
+        // downloaded yet, so the count and the delete share one connection.
+        let asked = match (acc.mode(), &target) {
             (MailAccess::Imap, t) => {
                 on_imap(&acc, async |c| {
-                    c.delete_folder(&acc.store, t.folder_id(), t.name()).await
+                    let held = c.message_count(t.name()).await?;
+                    if held > 0 && !confirm {
+                        return Ok(Some(held));
+                    }
+                    c.delete_folder(&acc.store, t.folder_id(), t.name()).await?;
+                    Ok(None)
                 })
-                .await
+                .await?
             }
             (MailAccess::Graph, Target::Folder(f)) => {
                 let store = self.open_store(&acc)?;
-                self.graph_call(&acc, acc.graph.delete_folder(&store, f.id))
-                    .await
+                let held = self
+                    .graph_call(&acc, acc.graph.folder_total(&store, f.id))
+                    .await?;
+                if held > 0 && !confirm {
+                    Some(held)
+                } else {
+                    self.graph_call(&acc, acc.graph.delete_folder(&store, f.id))
+                        .await?;
+                    None
+                }
             }
-            _ => Err(invalid("this account cannot delete that")),
+            _ => return Err(invalid("this account cannot delete that")),
+        };
+        match (asked, &target) {
+            (None, _) => Ok(()),
+            (Some(held), Target::Label(l)) => Err(invalid(format!(
+                "{l} is on {held} messages; confirm to take it off them (the mail stays)"
+            ))),
+            (Some(held), Target::Folder(f)) => Err(invalid(format!(
+                "{} holds {held} messages; confirm to delete it with them",
+                f.name
+            ))),
         }
     }
 
@@ -470,32 +496,51 @@ impl Shared {
         if !matches!(folder.role.as_deref(), Some("trash" | "junk")) {
             return Err(invalid("only the Trash and Junk folders can be emptied"));
         }
-        let held = self.mail_in(&acc, &Target::Folder(folder))?;
-        if held > 0 && !confirm {
-            return Err(invalid(format!(
-                "the folder holds {held} messages; confirm to delete them for good"
-            )));
-        }
         let _job = self.begin_job(&acc.id)?;
-        let gone = match acc.mode() {
+        // Counted on the server, as in `delete_folder`; Err carries the count that was refused.
+        let done: std::result::Result<usize, u32> = match acc.mode() {
             MailAccess::Imap => {
-                on_imap(&acc, async |c| c.empty_folder(&acc.store, folder_id).await).await?
+                on_imap(&acc, async |c| {
+                    let held = c.message_count(&folder.name).await?;
+                    if held > 0 && !confirm {
+                        return Ok(Err(held));
+                    }
+                    Ok(Ok(c.empty_folder(&acc.store, folder_id).await?))
+                })
+                .await?
             }
             MailAccess::Graph => {
                 let store = self.open_store(&acc)?;
-                self.graph_call(&acc, acc.graph.empty_folder(&store, folder_id))
-                    .await?
+                let held = self
+                    .graph_call(&acc, acc.graph.folder_total(&store, folder_id))
+                    .await?;
+                if held > 0 && !confirm {
+                    Err(held)
+                } else {
+                    Ok(self
+                        .graph_call(&acc, acc.graph.empty_folder(&store, folder_id))
+                        .await?)
+                }
             }
             MailAccess::None => {
                 let s = acc.store.lock().unwrap();
                 let ids = s.folder_message_ids(folder_id)?;
-                for id in &ids {
-                    s.delete_message(*id)?;
+                if !ids.is_empty() && !confirm {
+                    Err(ids.len() as u32)
+                } else {
+                    for id in &ids {
+                        s.delete_message(*id)?;
+                    }
+                    Ok(ids.len())
                 }
-                ids.len()
             }
         };
-        Ok(gone as u32)
+        match done {
+            Ok(gone) => Ok(gone as u32),
+            Err(held) => Err(invalid(format!(
+                "the folder holds {held} messages; confirm to delete them for good"
+            ))),
+        }
     }
 
     // Undo

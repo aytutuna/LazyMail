@@ -735,8 +735,7 @@ async fn a_folder_is_renamed_deleted_and_emptied_on_the_server() {
         .and(path("/me/mailFolders/inbox-id"))
         .and(query_param("$select", "totalItemCount"))
         .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_raw(r#"{"totalItemCount":4}"#, "application/json"),
+            ResponseTemplate::new(200).set_body_raw(r#"{"totalItemCount":4}"#, "application/json"),
         )
         .mount(&e.server)
         .await;
@@ -755,9 +754,7 @@ async fn a_folder_is_renamed_deleted_and_emptied_on_the_server() {
         .and(path("/me/mailFolders/inbox-id/messages"))
         .and(query_param("$select", "id"))
         .respond_with(ResponseTemplate::new(200).set_body_raw(
-            format!(
-                r#"{{"value":[{{"id":"{M1}"}},{{"id":"{M2}"}}],"@odata.nextLink":"{page2}"}}"#
-            ),
+            format!(r#"{{"value":[{{"id":"{M1}"}},{{"id":"{M2}"}}],"@odata.nextLink":"{page2}"}}"#),
             "application/json",
         ))
         .mount(&e.server)

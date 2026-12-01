@@ -151,6 +151,7 @@ impl Shared {
     /// Deletes a message for good over IMAP; over Graph it goes to Deleted Items first.
     pub(crate) async fn delete_message(&self, account_id: &str, message_id: i64) -> Result<()> {
         let acc = self.account(account_id)?;
+        crate::actions::refuse_settings(&acc.store, message_id)?;
         match acc.mode() {
             MailAccess::Imap => {
                 let imap = acc.imap().ok_or_else(|| invalid("no mail server"))?;

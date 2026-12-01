@@ -24,10 +24,7 @@ impl<T: TokenSource> Graph<T> {
         let body = json!({ "displayName": name });
         self.send(|c| c.patch(url.clone()).json(&body)).await?;
         // Stored names carry the path under a parent, as folder sync writes them.
-        let old = store
-            .folder(folder_id)?
-            .ok_or(Error::NotFound)?
-            .name;
+        let old = store.folder(folder_id)?.ok_or(Error::NotFound)?.name;
         let stored = match old.rsplit_once('/') {
             Some((parent, _)) => format!("{parent}/{name}"),
             None => name.to_string(),
