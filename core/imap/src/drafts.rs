@@ -1,6 +1,6 @@
 use crate::conn::{quote, uid_set, Connection};
 use crate::error::{Error, Result};
-use crate::folders::role_of;
+use crate::folders::{flagged_role, role_of};
 use lazymail_store::Flags;
 use mail_parser::MessageParser;
 
@@ -12,18 +12,28 @@ fn bare_id(message_id: &str) -> Result<&str> {
     }
 }
 
+/// What removing a draft by Message-ID did: a copy was deleted, and a copy stayed because it is no
+/// longer marked as a draft.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Removal {
+    pub removed: bool,
+    pub kept: bool,
+}
+
 /// Drafts are ordinary messages in the account's Drafts folder, which on Gmail is the folder that
 /// carries the \Draft label.
 impl Connection {
     async fn find_drafts_folder(&mut self) -> Result<Option<String>> {
-        // The same pick as the core's list of drafts: the first by lower-cased name.
+        // The same pick as the core's list of drafts: a folder the server flagged \Drafts before
+        // one only named like it, then the first by lower-cased name.
         Ok(self
             .list_folders()
             .await?
             .into_iter()
+            .filter(|f| !f.has("\\noselect") && !f.has("\\nonexistent"))
             .filter(|f| role_of(f) == Some("drafts"))
-            .map(|f| f.name)
-            .min_by_key(|n| n.to_lowercase()))
+            .min_by_key(|f| (flagged_role(f).is_none(), f.name.to_lowercase()))
+            .map(|f| f.name))
     }
 
     /// Adds a draft to the Drafts folder, made when the account has none, and then removes the
@@ -48,31 +58,34 @@ impl Connection {
         };
         self.append_message(&folder, raw, flags).await?;
         Ok(match replaces {
-            Some(id) => matches!(self.remove_drafts(&folder, id).await, Ok(true)),
+            Some(id) => matches!(
+                self.remove_drafts(&folder, id).await,
+                Ok(r) if r.removed || !r.kept
+            ),
             None => true,
         })
     }
 
     /// Removes the draft with this Message-ID. A message that is no longer marked as a draft is
-    /// the person's now and stays; the answer is false then.
-    pub async fn remove_draft(&mut self, message_id: &str) -> Result<bool> {
+    /// the person's now and stays; the answer says whether one was removed and whether one stayed.
+    pub async fn remove_draft(&mut self, message_id: &str) -> Result<Removal> {
         bare_id(message_id)?;
         match self.find_drafts_folder().await? {
             Some(folder) => self.remove_drafts(&folder, message_id).await,
-            None => Ok(true),
+            None => Ok(Removal::default()),
         }
     }
 
     /// The search matches parts of a Message-ID, so each hit is checked against the whole id
-    /// before anything is removed. False when a message with the id is there but is not a draft.
-    async fn remove_drafts(&mut self, folder: &str, message_id: &str) -> Result<bool> {
+    /// before anything is removed.
+    async fn remove_drafts(&mut self, folder: &str, message_id: &str) -> Result<Removal> {
         let id = bare_id(message_id)?;
         self.select(folder).await?;
         let found = self
             .uid_search(&format!("HEADER Message-ID {}", quote(id)?))
             .await?;
         if found.is_empty() {
-            return Ok(true);
+            return Ok(Removal::default());
         }
         let mut got = self
             .exec(&format!(
@@ -81,7 +94,7 @@ impl Connection {
             ))
             .await?
             .fetched_for(&found);
-        let mut kept = false;
+        let mut out = Removal::default();
         for uid in found {
             let Some(f) = got.remove(&uid) else { continue };
             let exact = f
@@ -96,7 +109,7 @@ impl Connection {
                 continue;
             }
             if !f.flags.is_some_and(|fl| fl.draft) {
-                kept = true;
+                out.kept = true;
                 continue;
             }
             if self.is_gmail() {
@@ -107,7 +120,8 @@ impl Connection {
                 self.check_expungeable(uid).await?;
                 self.expunge(uid).await?;
             }
+            out.removed = true;
         }
-        Ok(!kept)
+        Ok(out)
     }
 }

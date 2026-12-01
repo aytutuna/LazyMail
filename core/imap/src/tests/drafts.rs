@@ -154,7 +154,8 @@ async fn a_message_that_is_not_marked_as_a_draft_stays_and_the_answer_says_so() 
     );
     let replay = serve(&script);
     let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
-    assert!(!conn.remove_draft("old@x.test").await.unwrap());
+    let out = conn.remove_draft("old@x.test").await.unwrap();
+    assert!(out.kept && !out.removed);
     drop(conn);
     replay.finish().unwrap();
 }
@@ -209,7 +210,68 @@ async fn two_drafts_folders_are_told_apart_the_way_the_list_does() {
     );
     let replay = serve(&script);
     let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
-    assert!(conn.remove_draft("old@x.test").await.unwrap());
+    assert!(!conn.remove_draft("old@x.test").await.unwrap().kept);
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+// A folder only named like Drafts, even one sorting first, does not take the draft from the
+// folder the server flagged.
+#[tokio::test]
+async fn a_flagged_drafts_folder_comes_before_one_only_named_like_it() {
+    let list = "C: <tag> LIST \"\" \"*\"\n\
+        S: * LIST (\\HasNoChildren) \"/\" \"INBOX\"\n\
+        S: * LIST (\\HasNoChildren) \"/\" \"Archive/Drafts\"\n\
+        S: * LIST (\\HasNoChildren \\Noselect \\Drafts) \"/\" \"Aaa\"\n\
+        S: * LIST (\\HasNoChildren \\Drafts) \"/\" \"Zeta\"\n\
+        S: <tag> OK Success\n";
+    let script = format!(
+        "{login}{list}{drafts}\
+         C: <tag> UID SEARCH HEADER Message-ID \"old@x.test\"\n\
+         S: * SEARCH\n\
+         S: <tag> OK Success\n",
+        login = login(GMAIL_CAPS),
+        drafts = select("Zeta", 5, 1, 78, 10),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    conn.remove_draft("old@x.test").await.unwrap();
+    drop(conn);
+    replay.finish().unwrap();
+}
+
+// Two copies with the same id, one still a draft and one not: the draft goes, the other stays,
+// and the answer says both so the local row of the removed draft is still forgotten.
+#[tokio::test]
+async fn a_draft_is_removed_when_another_copy_of_its_id_stays() {
+    let script = format!(
+        "{login}{LIST}{drafts}\
+         C: <tag> UID SEARCH HEADER Message-ID \"1@x.test\"\n\
+         S: * SEARCH 7 8\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID FETCH 7:8 (UID FLAGS BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])\n\
+         {draft}{sent}\
+         S: <tag> OK Success\n\
+         {LIST}\
+         C: <tag> UID MOVE 7 \"[Gmail]/Trash\"\n\
+         S: * OK [COPYUID 9 7 41] Moved\n\
+         S: <tag> OK Success\n\
+         {trash}\
+         C: <tag> UID STORE 41 +FLAGS.SILENT (\\Deleted)\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID EXPUNGE 41\n\
+         S: <tag> OK Success\n\
+         {drafts}",
+        login = login(GMAIL_CAPS),
+        drafts = select("[Gmail]/Drafts", 5, 2, 78, 10),
+        trash = select("[Gmail]/Trash", 9, 1, 42, 20),
+        draft = id_lines(7, "<1@x.test>"),
+        sent = id_lines_with(8, "<1@x.test>", "\\Seen"),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Gmail, true).await.unwrap();
+    let out = conn.remove_draft("<1@x.test>").await.unwrap();
+    assert!(out.removed && out.kept);
     drop(conn);
     replay.finish().unwrap();
 }
