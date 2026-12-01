@@ -21,6 +21,29 @@ public class OrganizeTests
     }
 
     [Fact]
+    public void Accepting_an_own_cloud_key_does_not_count_as_seeing_the_hosted_notice()
+    {
+        // A person accepts the cloud cost, then switches Organize to hosted AI.
+        Assert.Null(EngineNotice.SeenKey(AiEngineClass.Cloud, "me@demo.test"));
+        Assert.Null(EngineNotice.SeenKey(AiEngineClass.Local, "me@demo.test"));
+        var key = EngineNotice.SeenKey(AiEngineClass.Hosted, "Me@Demo.test");
+        Assert.Equal("organize.notice.hosted.me@demo.test", key);
+        var file = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        try
+        {
+            var settings = new LocalSettings(file);
+            Assert.Equal(NoticeStep.Ask, EngineNotice.Needed(AiEngineClass.Hosted, settings.Get(key!, false)));
+            settings.Set(key!, true);
+            Assert.Equal(NoticeStep.Go, EngineNotice.Needed(AiEngineClass.Hosted, settings.Get(key!, false)));
+            Assert.False(settings.Get(EngineNotice.SeenKey(AiEngineClass.Hosted, "other@demo.test")!, false));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
     public void Cost_is_rounded_up_and_unknown_stays_unknown()
     {
         Assert.Null(EngineNotice.Cost(null));
@@ -128,5 +151,18 @@ public class OrganizeTests
         await scheduler.MailArrived("a");
         await scheduler.MailArrived("b");
         Assert.Equal(0, waits);
+    }
+
+    [Fact]
+    public async Task A_pass_that_fails_for_another_reason_does_not_stop_later_passes()
+    {
+        var calls = 0;
+        var scheduler = new AutomationScheduler(
+            _ => ++calls == 1 ? throw new InvalidOperationException("core gone") : Task.FromResult(new AutomationReport(null, null, null)),
+            () => Task.FromResult<IReadOnlyList<string>>([]),
+            (_, _) => { });
+        await scheduler.MailArrived("a");
+        await scheduler.MailArrived("a");
+        Assert.Equal(2, calls);
     }
 }

@@ -37,10 +37,11 @@ sealed class AutomationScheduler(
         {
             report = await pass(accountId);
         }
-        catch (CoreException)
+        catch (Exception)
         {
-            // The account needs a sign-in or the server is away; the diagnostic log has it and
-            // the next arrival or tick tries again.
+            // The account needs a sign-in, the server is away or the core failed; the diagnostic
+            // log has it and the next arrival or tick tries again. Nothing waits on this task, so
+            // an error left here would go unseen and leave the account marked as running.
         }
         bool repeat;
         lock (gate)

@@ -15,7 +15,8 @@ static class LocalKeys
     public const string StartAtLogin = "startAtLogin";
     public const string FirstRunDone = "firstRunDone";
     public const string ReadingPaneBelow = "readingPaneBelow";
-    // Followed by the account address: the person has seen where Organize sends mail for it.
+    // Followed by hosted. and the account address: the person has seen who receives the mail
+    // Organize sends through Alazy's hosted AI.
     public const string OrganizeNotice = "organize.notice.";
 }
 

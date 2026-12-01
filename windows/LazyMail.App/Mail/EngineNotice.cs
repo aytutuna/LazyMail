@@ -14,6 +14,11 @@ enum NoticeStep
 // What the person sees before the organizer sends mail to an engine (section 14 and promise 4).
 static class EngineNotice
 {
+    // Only the hosted notice is remembered, and it is remembered for hosted AI alone, so accepting
+    // an own cloud key's cost never counts as having seen who receives the mail through Alazy.
+    public static string? SeenKey(AiEngineClass engine, string address) =>
+        engine == AiEngineClass.Hosted ? LocalKeys.OrganizeNotice + "hosted." + address.ToLowerInvariant() : null;
+
     // Hosted AI is explained once per account; the person's own cloud key shows its cost before
     // every request.
     public static NoticeStep Needed(AiEngineClass engine, bool seenBefore) => engine switch
