@@ -213,6 +213,13 @@ impl Core {
         self.run(self.shared.organize_undo_all(&account_id, run))
     }
 
+    /// What a look at the mail would send and cost on the engine chosen for Organize, so the
+    /// person sees who receives it before the first hosted or cloud request. It counts the first
+    /// pass, one request for every 25 senders without a decision.
+    pub fn organize_estimate(&self, account_id: String) -> Result<crate::AiEstimate, CoreError> {
+        self.run(self.shared.organize_estimate(&account_id))
+    }
+
     // Organize: new mail
 
     /// Proposes a folder for each new email since the last sort. Nothing moves until

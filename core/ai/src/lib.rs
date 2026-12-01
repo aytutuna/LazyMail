@@ -8,6 +8,8 @@ mod catalogue;
 mod download;
 mod engine;
 mod error;
+#[cfg(feature = "fixture")]
+mod fixture;
 mod gemini;
 mod hosted;
 mod http;
@@ -32,6 +34,8 @@ pub use engine::{
     Allowance, Answer, Engine, EngineClass, EngineInfo, Message, Request, Role, TextSink, Usage,
 };
 pub use error::{Error, Result};
+#[cfg(feature = "fixture")]
+pub use fixture::Fixture;
 pub use gemini::Gemini;
 pub use hosted::{
     valid_task_name, Hosted, HostedError, HostedErrorBody, HostedRequest, HostedResponse,

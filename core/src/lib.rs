@@ -1,10 +1,14 @@
 mod accounts;
 mod ai;
+mod automation;
 mod callbacks;
 #[cfg(feature = "dev-key")]
 mod devkey;
+mod diag;
 mod error;
 mod facade;
+#[cfg(feature = "dev-fixture")]
+mod fixture;
 mod mail;
 mod mailfolder;
 mod onserver;
@@ -20,12 +24,14 @@ mod types;
 uniffi::setup_scaffolding!();
 
 pub use ai::*;
+pub use automation::{AutomationModel, AutomationReport, AutomationStop};
 pub use callbacks::{
     AiTextListener, EventListener, KeyError, LazyAccountTokens, TokenFailure, TokenProvider,
     TokenResource, WrappingKey,
 };
 #[cfg(feature = "dev-key")]
 pub use devkey::DevKey;
+pub use diag::DiagnosticLine;
 pub use error::CoreError;
 pub use facade::Core;
 pub use organize::*;

@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lazymail_ai::{execute, prepare, Task, Usage};
-use lazymail_store::{Scope, SenderDecision};
+use lazymail_store::{Scope, SenderDecision, SenderGroup};
 
 use crate::error::{Error, Result};
 use crate::prompt::{
@@ -36,7 +36,71 @@ struct Counter {
     requests: u32,
 }
 
+/// The senders a look has still to ask about.
+struct Pending {
+    todo: Vec<SenderGroup>,
+    /// Senders left out because their mail never moves.
+    protected: usize,
+    corrections: Vec<SenderDecision>,
+}
+
 impl Organizer<'_> {
+    fn pending_senders(&self, scope: &Scope) -> Result<Pending> {
+        let (groups, decisions) = {
+            let s = self.st();
+            (s.sender_groups(scope)?, s.organize_decisions()?)
+        };
+        let corrections: Vec<_> = decisions
+            .iter()
+            .filter(|d| d.source == "person" && self.config.has(&d.category))
+            .cloned()
+            .collect();
+        let known: HashSet<&str> = decisions.iter().map(|d| d.addr.as_str()).collect();
+        let mut todo = Vec::new();
+        let mut protected = 0;
+        for g in groups {
+            if known.contains(g.addr.as_str()) || g.flagged >= g.count {
+                continue;
+            }
+            if self.protected.covers(&g.addr).is_some() {
+                protected += 1;
+                continue;
+            }
+            todo.push(g);
+        }
+        Ok(Pending {
+            todo,
+            protected,
+            corrections,
+        })
+    }
+
+    /// The requests the first pass of a look would make, for the cost to be shown before it
+    /// starts. The single emails of senders the model calls mixed come after its answers and are
+    /// not counted.
+    pub fn look_tasks(&self, scope: &Scope) -> Result<Vec<Task>> {
+        let Pending {
+            todo, corrections, ..
+        } = self.pending_senders(scope)?;
+        let mut tasks = Vec::new();
+        for chunk in todo.chunks(SENDERS_PER_REQUEST) {
+            let with_samples = {
+                let s = self.st();
+                chunk
+                    .iter()
+                    .map(|g| Ok((g.clone(), s.sender_messages(scope, &g.addr, 12)?)))
+                    .collect::<Result<Vec<_>>>()?
+            };
+            tasks.push(sender_task(
+                &self.config,
+                &self.account,
+                &with_samples,
+                &corrections,
+            ));
+        }
+        Ok(tasks)
+    }
+
     /// Asks the model once per sender about every sender in the scope that has no decision yet,
     /// and reads the single emails of senders it marks mixed. Decisions are saved after every
     /// request, so a stopped or failed run is continued by running it again.
@@ -57,27 +121,12 @@ impl Organizer<'_> {
             requests: 0,
         };
         let watermark = self.st().last_arrival()?;
-        let (groups, decisions) = {
-            let s = self.st();
-            (s.sender_groups(scope)?, s.organize_decisions()?)
-        };
-        let corrections: Vec<_> = decisions
-            .iter()
-            .filter(|d| d.source == "person" && self.config.has(&d.category))
-            .cloned()
-            .collect();
-        let known: HashSet<&str> = decisions.iter().map(|d| d.addr.as_str()).collect();
-        let mut todo = Vec::new();
-        for g in groups {
-            if known.contains(g.addr.as_str()) || g.flagged >= g.count {
-                continue;
-            }
-            if self.protected.covers(&g.addr).is_some() {
-                report.protected += 1;
-                continue;
-            }
-            todo.push(g);
-        }
+        let Pending {
+            todo,
+            protected,
+            corrections,
+        } = self.pending_senders(scope)?;
+        report.protected = protected;
         let total = todo.len();
         for (i, chunk) in todo.chunks(SENDERS_PER_REQUEST).enumerate() {
             if stop.load(Ordering::Relaxed) {

@@ -19,6 +19,9 @@ const SUBJECT: &str = "Alazy settings, do not delete";
 pub(crate) enum AccountFolder {
     Imap(ImapFolder),
     Graph(GraphFolder),
+    /// The demo account, which has no mailbox.
+    #[cfg(feature = "dev-fixture")]
+    Memory(lazymail_sync::MemoryFolder),
 }
 
 impl AccountFolder {
@@ -40,6 +43,8 @@ impl AccountFolder {
             AccountFolder::Graph(f) => {
                 acc.mode() == MailAccess::Graph && Arc::ptr_eq(&f.graph, &acc.graph)
             }
+            #[cfg(feature = "dev-fixture")]
+            AccountFolder::Memory(_) => acc.mode() == MailAccess::None,
         }
     }
 
@@ -67,6 +72,8 @@ impl Folder for AccountFolder {
         match self {
             AccountFolder::Imap(f) => &f.scope,
             AccountFolder::Graph(f) => &f.scope,
+            #[cfg(feature = "dev-fixture")]
+            AccountFolder::Memory(f) => f.scope(),
         }
     }
 
@@ -74,6 +81,8 @@ impl Folder for AccountFolder {
         match self {
             AccountFolder::Imap(f) => f.list().await,
             AccountFolder::Graph(f) => f.list().await,
+            #[cfg(feature = "dev-fixture")]
+            AccountFolder::Memory(f) => f.list().await,
         }
     }
 
@@ -81,6 +90,8 @@ impl Folder for AccountFolder {
         match self {
             AccountFolder::Imap(f) => f.fetch(id).await,
             AccountFolder::Graph(f) => f.fetch(id).await,
+            #[cfg(feature = "dev-fixture")]
+            AccountFolder::Memory(f) => f.fetch(id).await,
         }
     }
 
@@ -88,6 +99,8 @@ impl Folder for AccountFolder {
         match self {
             AccountFolder::Imap(f) => f.append(&body).await,
             AccountFolder::Graph(f) => f.append(&body).await,
+            #[cfg(feature = "dev-fixture")]
+            AccountFolder::Memory(f) => f.append(body).await,
         }
     }
 
@@ -95,6 +108,8 @@ impl Folder for AccountFolder {
         match self {
             AccountFolder::Imap(f) => f.delete(id).await,
             AccountFolder::Graph(f) => f.delete(id).await,
+            #[cfg(feature = "dev-fixture")]
+            AccountFolder::Memory(f) => f.delete(id).await,
         }
     }
 }

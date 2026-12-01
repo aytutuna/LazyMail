@@ -269,3 +269,25 @@ pub struct AiLoadedModel {
     /// A model that is not in the catalogue: its licence is the person's to follow.
     pub licence_is_theirs: bool,
 }
+
+/// What a request would cost and who would receive it, worked out without sending anything and
+/// without keeping a plan.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct AiEstimate {
+    pub engine_id: String,
+    pub engine: String,
+    pub model: String,
+    pub class: AiEngineClass,
+    /// Who gets the text: the engine's name, which for a hosted request is Alazy's server and
+    /// for a local one this computer. Show it with the class before the first hosted or cloud
+    /// request.
+    pub recipient: String,
+    pub items_sent: u32,
+    pub items_dropped: u32,
+    pub accounts: Vec<String>,
+    pub input_tokens: u64,
+    pub max_output_tokens: u64,
+    /// The most it can cost, retry included. None when the model has no known price (and for a
+    /// local engine, which costs nothing).
+    pub max_cost_usd: Option<f64>,
+}
