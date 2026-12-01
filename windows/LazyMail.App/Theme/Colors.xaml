@@ -1,0 +1,60 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="AlazyBackground" Color="#F4F1EC" />
+            <SolidColorBrush x:Key="AlazyPane" Color="#FFFDFA" />
+            <SolidColorBrush x:Key="AlazyLine" Color="#E6E0D6" />
+            <SolidColorBrush x:Key="AlazyText" Color="#1F1B18" />
+            <SolidColorBrush x:Key="AlazyTextSecondary" Color="#5F5851" />
+            <SolidColorBrush x:Key="AlazyOnAccent" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="AlazySelected" Color="#ECE6DC" />
+            <SolidColorBrush x:Key="AlazyNoticeBackground" Color="#FFF1CC" />
+            <SolidColorBrush x:Key="AlazyNoticeText" Color="#5D4500" />
+            <!-- Accent brushes: Appearance changes their colours when the person picks another accent. -->
+            <SolidColorBrush x:Key="AlazyAccent" Color="#4B7A0B" />
+            <SolidColorBrush x:Key="AlazyAccentWash" Color="#EEF4E3" />
+            <SolidColorBrush x:Key="AlazyAccentMark" Color="#4B7A0B" />
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#4B7A0B" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#4B7A0B" Opacity="0.9" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#4B7A0B" Opacity="0.8" />
+            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#4B7A0B" />
+            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#4B7A0B" Opacity="0.9" />
+            <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#4B7A0B" Opacity="0.8" />
+            <StaticResource x:Key="TextOnAccentFillColorPrimaryBrush" ResourceKey="AlazyOnAccent" />
+            <StaticResource x:Key="TextOnAccentFillColorSecondaryBrush" ResourceKey="AlazyOnAccent" />
+            <StaticResource x:Key="ListViewItemBackgroundSelected" ResourceKey="AlazySelected" />
+            <StaticResource x:Key="ListViewItemBackgroundSelectedPointerOver" ResourceKey="AlazySelected" />
+            <StaticResource x:Key="ListViewItemBackgroundSelectedPressed" ResourceKey="AlazySelected" />
+            <StaticResource x:Key="ListViewItemForegroundSelected" ResourceKey="AlazyText" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+            <SolidColorBrush x:Key="AlazyBackground" Color="#1F1D1B" />
+            <SolidColorBrush x:Key="AlazyPane" Color="#2A2725" />
+            <SolidColorBrush x:Key="AlazyLine" Color="#3E3A36" />
+            <SolidColorBrush x:Key="AlazyText" Color="#F4F0EB" />
+            <SolidColorBrush x:Key="AlazyTextSecondary" Color="#B9B2AA" />
+            <SolidColorBrush x:Key="AlazyOnAccent" Color="#1C1C1E" />
+            <SolidColorBrush x:Key="AlazySelected" Color="#38342F" />
+            <SolidColorBrush x:Key="AlazyNoticeBackground" Color="#4A3B00" />
+            <SolidColorBrush x:Key="AlazyNoticeText" Color="#FFE9A0" />
+            <!-- Accent brushes: Appearance changes their colours when the person picks another accent. -->
+            <SolidColorBrush x:Key="AlazyAccent" Color="#A3D15C" />
+            <SolidColorBrush x:Key="AlazyAccentWash" Color="#2A3A1A" />
+            <SolidColorBrush x:Key="AlazyAccentMark" Color="#4B7A0B" />
+            <SolidColorBrush x:Key="AccentFillColorDefaultBrush" Color="#A3D15C" />
+            <SolidColorBrush x:Key="AccentFillColorSecondaryBrush" Color="#A3D15C" Opacity="0.9" />
+            <SolidColorBrush x:Key="AccentFillColorTertiaryBrush" Color="#A3D15C" Opacity="0.8" />
+            <SolidColorBrush x:Key="AccentTextFillColorPrimaryBrush" Color="#A3D15C" />
+            <SolidColorBrush x:Key="AccentTextFillColorSecondaryBrush" Color="#A3D15C" Opacity="0.9" />
+            <SolidColorBrush x:Key="AccentTextFillColorTertiaryBrush" Color="#A3D15C" Opacity="0.8" />
+            <StaticResource x:Key="TextOnAccentFillColorPrimaryBrush" ResourceKey="AlazyOnAccent" />
+            <StaticResource x:Key="TextOnAccentFillColorSecondaryBrush" ResourceKey="AlazyOnAccent" />
+            <StaticResource x:Key="ListViewItemBackgroundSelected" ResourceKey="AlazySelected" />
+            <StaticResource x:Key="ListViewItemBackgroundSelectedPointerOver" ResourceKey="AlazySelected" />
+            <StaticResource x:Key="ListViewItemBackgroundSelectedPressed" ResourceKey="AlazySelected" />
+            <StaticResource x:Key="ListViewItemForegroundSelected" ResourceKey="AlazyText" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+</ResourceDictionary>
