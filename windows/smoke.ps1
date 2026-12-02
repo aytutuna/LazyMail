@@ -68,7 +68,11 @@ function Test-SettingsSections([Windows.Automation.AutomationElement] $window, [
     $entry = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
     foreach ($name in $sections) {
         $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $name)
-        $item = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.AndCondition($named, $entry)))
+        $deadline = (Get-Date).AddSeconds($seconds)
+        do {
+            $item = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.AndCondition($named, $entry)))
+            if (-not $item) { Start-Sleep -Milliseconds 300 }
+        } while (-not $item -and (Get-Date) -lt $deadline)
         if (-not $item) { throw "the Settings window has no '$name' section" }
         $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
         $deadline = (Get-Date).AddSeconds($seconds)

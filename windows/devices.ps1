@@ -68,7 +68,7 @@ foreach ($case in $cases) {
 
         $named = New-Object Windows.Automation.PropertyCondition($auto::NameProperty, 'Devices')
         $entry = New-Object Windows.Automation.PropertyCondition($auto::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
-        $item = $settings.FindFirst($scope::Descendants, (New-Object Windows.Automation.AndCondition($named, $entry)))
+        $item = Find-Until { $settings.FindFirst($scope::Descendants, (New-Object Windows.Automation.AndCondition($named, $entry))) } $Seconds
         if (-not $item) { throw "no Devices section for $($case.State)" }
         $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
 
