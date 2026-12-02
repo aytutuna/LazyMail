@@ -77,6 +77,10 @@ function Test-SettingsSections([Windows.Automation.AutomationElement] $window, [
             $title = Find-ById $window 'SectionTitle'
         } while ((-not $title -or $title.Current.Name -ne $name) -and (Get-Date) -lt $deadline)
         if (-not $title -or $title.Current.Name -ne $name) { throw "the '$name' section did not open" }
+        while ($title.Current.ItemStatus -ne 'loaded' -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
+        if ($title.Current.ItemStatus -ne 'loaded') { throw "the '$name' section did not finish loading" }
+        $failed = Find-ById $window 'SettingsError'
+        if ($failed) { throw "the '$name' section shows an error: $($failed.Current.Name)" }
         if ($name -eq 'Devices') {
             # No account yet, so the settings sync has nothing to run on.
             do {

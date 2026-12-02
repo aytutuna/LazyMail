@@ -20,6 +20,7 @@ abstract class SettingsSection : UserControl
 {
     readonly StackPanel body = new() { Spacing = 12 };
     readonly InfoBar error = new() { Severity = InfoBarSeverity.Error, IsOpen = false };
+    readonly TextBlock title;
     bool building;
     bool again;
     bool fillFailed;
@@ -27,9 +28,10 @@ abstract class SettingsSection : UserControl
     protected SettingsSection(SettingsContext ctx, string titleKey)
     {
         Ctx = ctx;
-        var title = new TextBlock { Text = Strings.Get(titleKey), Style = (Style)Application.Current.Resources["TitleTextBlockStyle"] };
+        title = new TextBlock { Text = Strings.Get(titleKey), Style = (Style)Application.Current.Resources["TitleTextBlockStyle"] };
         AutomationProperties.SetAutomationId(title, "SectionTitle");
         AutomationProperties.SetName(title, Strings.Get(titleKey));
+        AutomationProperties.SetAutomationId(error, "SettingsError");
         Content = new ScrollViewer { Content = new StackPanel { Spacing = 8, Padding = new Thickness(24), Children = { title, error, body } } };
         body.Margin = new Thickness(0, 8, 0, 0);
         Loaded += async (_, _) =>
@@ -37,6 +39,8 @@ abstract class SettingsSection : UserControl
             Ctx.Host.Event += OnEvent;
             await Rebuild();
             await Opened();
+            // The smoke test waits for this before it looks for an error.
+            AutomationProperties.SetItemStatus(title, "loaded");
         };
         Unloaded += (_, _) => Detach();
     }
