@@ -232,6 +232,16 @@ jobs:
       - name: Generate the fixture C# binding
         # Kept apart from the app's Generated folder, so the demo calls are never compiled into it.
         run: uniffi-bindgen-cs --library $env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/lazymail_core.dll --out-dir "$env:RUNNER_TEMP/fixture-binding"
+      - name: Publish the app with the demo mailbox
+        # Only a test build compiles the fixture binding and the code behind DEMO_MAILBOX; it is never uploaded.
+        run: dotnet publish windows/LazyMail.App -c Release -r win-x64 -p:Platform=x64 "-p:CoreDir=$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\" "-p:GgmlDir=$env:GGML_DIR" "-p:FixtureBinding=$env:RUNNER_TEMP\fixture-binding" "-p:IntermediateOutputPath=obj\demo\" -o "$env:RUNNER_TEMP/publish-demo"
+      - name: Run the Inbox on the demo mailbox
+        shell: powershell
+        run: ./windows/inbox-ui.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-demo/LazyMail.exe')
+      - name: Time the Inbox on 100,000 messages
+        # Reported, not a gate until M14.
+        shell: powershell
+        run: ./windows/inbox-perf.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-demo/LazyMail.exe') -Messages 100000
 
   ai-windows:
     # The built-in engine with Vulkan, tested on its own. The runner has no GPU, so the tests run on the CPU.

@@ -32,6 +32,20 @@
     <Content Include="$(CoreDir)lazymail_core.dll" Link="lazymail_core.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The fixture build for UI tests: the core made with dev-fixture, whose binding sits in
+       FixtureBinding, and the code behind FIXTURE. No release build sets it. -->
+  <PropertyGroup Condition="'$(FixtureBinding)' != ''">
+    <DefineConstants>$(DefineConstants);FIXTURE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(FixtureBinding)' != ''">
+    <Compile Remove="Generated\**" />
+    <Compile Include="$(FixtureBinding)\*.cs" />
+  </ItemGroup>
+  <!-- The demo mailbox needs the fixture binding, which the screenshot build does not have. -->
+  <PropertyGroup Condition="'$(FixtureBinding)' != ''">
+    <DefineConstants>$(DefineConstants);DEMO_MAILBOX</DefineConstants>
+  </PropertyGroup>
+
   <!-- The web part, built by npm run build in web, sits beside the program. -->
   <Target Name="RequireWebPart" BeforeTargets="BeforeBuild">
     <Error Condition="!Exists('$(WebDist)editor.html')" Text="web/dist is missing; run npm ci and npm run build in web first." />
