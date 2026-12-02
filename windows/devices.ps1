@@ -1,5 +1,6 @@
 # Starts the fixture build of the app on a demo account that reports each key state the Devices page
-# has to handle, opens Settings > Devices and checks the message and which buttons show.
+# has to handle, and the Ready state, opens Settings > Devices and checks the message, which buttons show
+# and whether the device list is there.
 # Run with Windows PowerShell 5.1:
 #   powershell windows/devices.ps1 -Exe <path to the fixture LazyMail.exe> [-Seconds 30]
 param(
@@ -36,7 +37,8 @@ $all = 'Set up again', 'Ask my other devices', 'Recover', 'Start a new key', 'Ma
 $cases = @(
     @{ State = 'NoKey'; Text = 'This device does not have the settings key yet*'; Shows = 'Set up again', 'Ask my other devices', 'Recover', 'Start a new key' },
     @{ State = 'NeedsRejoin'; Text = 'Another device changed the settings key*'; Shows = 'Ask my other devices', 'Recover', 'Start a new key' },
-    @{ State = 'KeyConflict'; Text = 'Two devices started a new key*'; Shows = 'Recover', 'Start a new key' }
+    @{ State = 'KeyConflict'; Text = 'Two devices started a new key*'; Shows = 'Recover', 'Start a new key'; Lists = $true },
+    @{ State = 'Ready'; Text = 'Settings are shared through your mailbox*'; Shows = 'Make a new recovery code'; Lists = $true }
 )
 
 foreach ($case in $cases) {
@@ -75,6 +77,9 @@ foreach ($case in $cases) {
             $want = $case.Shows -contains $name
             if ((Has-Button $settings $name) -ne $want) { throw "$($case.State): the '$name' button should be $(if ($want) { 'shown' } else { 'hidden' })" }
         }
+        # Only the states that list devices name this one.
+        $listed = [bool] $settings.FindFirst($scope::Descendants, (New-Object Windows.Automation.PropertyCondition($auto::NameProperty, "$([Environment]::MachineName) (this device)")))
+        if ($listed -ne [bool] $case.Lists) { throw "$($case.State): the device list should be $(if ($case.Lists) { 'shown' } else { 'hidden' })" }
         Write-Host "$($case.State): the message and the buttons are right"
     } finally {
         if (-not $process.HasExited) {

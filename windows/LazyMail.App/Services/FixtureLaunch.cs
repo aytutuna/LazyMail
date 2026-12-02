@@ -4,7 +4,7 @@ using uniffi.lazymail_core;
 namespace LazyMail;
 
 // Only in the app built against the fixture core for windows/devices.ps1. ALAZY_FIXTURE_SETTINGS_STATE
-// (NoKey, NeedsRejoin or KeyConflict) starts the app on a demo account that reports that state.
+// (NoKey, NeedsRejoin, KeyConflict or Ready) starts the app on a demo account that reports that state.
 static class FixtureLaunch
 {
     public static void Apply(Core core)
