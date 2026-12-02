@@ -402,6 +402,8 @@ sealed class MailView : UserControl
         // A profile of its own in memory, so nothing is shared with the app's view or another email view.
         var used = environmentUsed = WebEnvironment.Get();
         var environment = await used;
+        // Closed while the environment was starting: a name taken now would never go back to the pool.
+        if (closed) throw new ObjectDisposedException(nameof(MailView));
         var options = environment.CreateCoreWebView2ControllerOptions();
         options.ProfileName = profile ??= TakeProfile();
         options.IsInPrivateModeEnabled = true;
