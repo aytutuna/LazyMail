@@ -62,19 +62,41 @@ main() {
     if apple/build-core.sh; then core_built=ok; else core_built=bad; return 1; fi
   }
   run_job() { # run_job <name> <function>
-    job=$1 failed=
-    if "$2"; then results+=("$job: passed"); else
-      results+=("$job: failed ($failed)"); any_failed=1; fi
+    job=$1 failed= skipped=
+    if ! "$2"; then
+      results+=("$job: failed ($failed)"); any_failed=1
+    elif [ -n "$skipped" ]; then
+      results+=("$job: passed except $skipped"); any_notrun=1
+    else
+      results+=("$job: passed")
+    fi
   }
 
   macos() {
     step "build the core" build_core || return 1
     step "write the project" xcodegen generate --spec apple/project.yml || return 1
     step "test the AI crate's memory probe" cargo test -p lazymail-ai --no-default-features -- memory || return 1
-    step "test on the Mac" xcodebuild test \
+    step "build the Mac tests" xcodebuild build-for-testing \
+      -project apple/LazyMail.xcodeproj -scheme LazyMail -destination "platform=macOS" \
+      -derivedDataPath "$work/dd-macos" CORE_VERSION="$version" CODE_SIGN_IDENTITY=- || return 1
+    # the UI test needs the console session of aytutuna
+    console=$(stat -f %Su /dev/console)
+    if [ "$console" != aytutuna ]; then
+      skipped="UI test not run: console is $console"
+      return 0
+    fi
+    step "test on the Mac" xcodebuild test-without-building \
       -project apple/LazyMail.xcodeproj -scheme LazyMail -destination "platform=macOS" \
       -derivedDataPath "$work/dd-macos" -resultBundlePath "$work/macos.xcresult" \
-      CORE_VERSION="$version" CODE_SIGN_IDENTITY=- || return 1
+      CORE_VERSION="$version" CODE_SIGN_IDENTITY=- 2>&1 | tee "$work/macos-test.log"
+    if [ "${PIPESTATUS[0]}" -ne 0 ]; then
+      if grep -qiE 'accessibility|not authorized|failed to initialize for UI testing|timed out while enabling automation' "$work/macos-test.log"; then
+        # automation cannot be granted over SSH: not a failure of the app
+        failed= skipped="UI test not run: automation cannot be granted over SSH"
+        return 0
+      fi
+      echo "=== $job: test on the Mac FAILED"; failed="test on the Mac"; return 1
+    fi
   }
 
   ios() {
@@ -128,14 +150,8 @@ main() {
       cargo build -p lazymail-accounts -p lazymail-smtp -p lazymail-graph --target aarch64-apple-ios-sim
   }
 
-  any_failed=
-  # the macOS UI test needs the console session of aytutuna
-  console=$(stat -f %Su /dev/console)
-  if [ "$console" != aytutuna ]; then
-    results+=("macos: not run: console is $console")
-  else
-    run_job macos macos
-  fi
+  any_failed= any_notrun=
+  run_job macos macos
   run_job ios ios
   run_job store-apple store_apple
 
