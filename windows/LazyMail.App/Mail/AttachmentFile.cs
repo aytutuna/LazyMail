@@ -1,0 +1,75 @@
+using System.Text;
+
+namespace LazyMail;
+
+// What saving an attachment needs to get right: a name that cannot leave the folder or hide its
+// real extension, a warning for files that run, and the mark that tells Windows the file came
+// from the internet.
+static class AttachmentFile
+{
+    const int MaxName = 150;
+
+    static readonly HashSet<string> Reserved = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+        "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
+    // Files that run when opened, or that open something that does, or that Windows treats as a program.
+    static readonly HashSet<string> Runs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "exe", "com", "scr", "pif", "bat", "cmd", "ps1", "psm1", "psd1", "ps1xml", "vbs", "vbe", "js", "jse",
+        "wsf", "wsh", "ws", "hta", "msi", "msp", "msix", "msixbundle", "appx", "appxbundle", "appinstaller",
+        "lnk", "url", "iso", "img", "vhd", "vhdx", "dll", "cpl", "reg", "jar", "chm", "gadget", "application",
+        "ocx", "sys", "inf", "scf", "msc", "diagcab", "rdp", "library-ms", "search-ms", "searchconnector-ms",
+        "settingcontent-ms", "appref-ms", "docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "potm", "ppam", "sldm",
+    };
+
+    public static string CleanName(string? name)
+    {
+        var text = name ?? "";
+        text = text[(text.LastIndexOfAny(['/', '\\']) + 1)..];
+        var clean = new StringBuilder(text.Length);
+        foreach (var c in text)
+        {
+            if (c < ' ' || IsDirection(c) || "<>:\"|?*".Contains(c)) continue;
+            clean.Append(c);
+        }
+        text = clean.ToString().TrimStart(' ').TrimEnd(' ', '.');
+        var stem = text.Contains('.') ? text[..text.IndexOf('.')] : text;
+        // Normalising turns the superscript digits Windows also reserves (COM1 with a superscript) into plain ones.
+        if (Reserved.Contains(stem.TrimEnd(' ').Normalize(NormalizationForm.FormKC))) text = "_" + text;
+        if (text.Length > MaxName)
+        {
+            var dot = text.LastIndexOf('.');
+            var extension = dot > 0 && text.Length - dot <= 16 ? text[dot..] : "";
+            text = text[..(MaxName - extension.Length)].TrimEnd(' ', '.') + extension;
+        }
+        return text.Length == 0 ? "attachment" : text;
+    }
+
+    // The writing-direction characters that can make a name read backwards, as in "gnp.exe".
+    static bool IsDirection(char c) => (int)c is >= 0x202A and <= 0x202E or >= 0x2066 and <= 0x2069 or 0x200E or 0x200F or 0x061C;
+
+    // Any extension of the name counts, not only the last: "invoice.exe.pdf" is one a person is
+    // meant to misread, and "invoice.pdf.exe" is the one that runs.
+    public static bool Warns(string? name)
+    {
+        var parts = CleanName(name).Split('.');
+        return parts.Skip(1).Any(Runs.Contains);
+    }
+
+    public static void Save(string path, byte[] data)
+    {
+        File.WriteAllBytes(path, data);
+        try
+        {
+            File.WriteAllText(path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
+        }
+        catch (IOException)
+        {
+            // A drive without alternate streams cannot carry the mark.
+        }
+    }
+}

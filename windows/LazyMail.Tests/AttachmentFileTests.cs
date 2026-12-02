@@ -1,0 +1,118 @@
+namespace LazyMail.Tests;
+
+public class AttachmentFileTests
+{
+    [Theory]
+    [InlineData("statement.pdf", "statement.pdf")]
+    [InlineData("..\\..\\Windows\\evil.dll", "evil.dll")]
+    [InlineData("../../etc/passwd", "passwd")]
+    [InlineData("C:\\Users\\me\\a.txt", "a.txt")]
+    [InlineData("a<b>c:d\"e|f?g*.txt", "abcdefg.txt")]
+    [InlineData("report.pdf. ", "report.pdf")]
+    [InlineData("name...", "name")]
+    [InlineData("  spaced.txt  ", "spaced.txt")]
+    [InlineData("file.txt:stream", "file.txtstream")]
+    [InlineData("", "attachment")]
+    [InlineData(null, "attachment")]
+    [InlineData("...", "attachment")]
+    [InlineData("\u0001\u001f.txt", ".txt")]
+    public void MakesANameThatStaysInTheFolder(string? given, string expected) =>
+        Assert.Equal(expected, AttachmentFile.CleanName(given));
+
+    [Fact]
+    public void RemovesTheCharactersThatReverseAName()
+    {
+        // "invoice" + RLO + "gnp.exe" would read as invoiceexe.png.
+        var clean = AttachmentFile.CleanName("invoice\u202Egnp.exe");
+        Assert.Equal("invoicegnp.exe", clean);
+        Assert.DoesNotContain(clean, c => c is >= '\u202A' and <= '\u202E' or >= '\u2066' and <= '\u2069' or '\u200E' or '\u200F' or '\u061C');
+    }
+
+    [Theory]
+    [InlineData("CON")]
+    [InlineData("con.txt")]
+    [InlineData("NUL.tar.gz")]
+    [InlineData("com1")]
+    [InlineData("LPT9.pdf")]
+    [InlineData("aux")]
+    [InlineData("COM\u00B9.txt")]
+    [InlineData("CONIN$")]
+    [InlineData("prn . txt")]
+    public void DoesNotNameAFileAfterADevice(string name)
+    {
+        var clean = AttachmentFile.CleanName(name);
+        Assert.StartsWith("_", clean);
+    }
+
+    [Theory]
+    [InlineData("console.txt")]
+    [InlineData("com10.txt")]
+    [InlineData("auxiliary.pdf")]
+    public void LeavesNamesThatOnlyStartLikeADevice(string name) => Assert.Equal(name, AttachmentFile.CleanName(name));
+
+    [Fact]
+    public void KeepsALongNameShortWithItsExtension()
+    {
+        var clean = AttachmentFile.CleanName(new string('a', 400) + ".pdf");
+        Assert.True(clean.Length <= 150);
+        Assert.EndsWith(".pdf", clean);
+    }
+
+    [Theory]
+    [InlineData("setup.exe")]
+    [InlineData("SETUP.EXE")]
+    [InlineData("invoice.pdf.exe")]
+    [InlineData("invoice.exe.pdf")]
+    [InlineData("archive.tar.js")]
+    [InlineData("shortcut.lnk")]
+    [InlineData("link.url")]
+    [InlineData("page.hta")]
+    [InlineData("script.js")]
+    [InlineData("script.vbs")]
+    [InlineData("script.ps1")]
+    [InlineData("installer.msi")]
+    [InlineData("disc.iso")]
+    [InlineData("disc.img")]
+    [InlineData("disk.vhd")]
+    [InlineData("disk.vhdx")]
+    [InlineData("macro.docm")]
+    [InlineData("run.bat")]
+    [InlineData("run.cmd")]
+    [InlineData("tool.scr")]
+    [InlineData("app.jar")]
+    [InlineData("setup.exe.")]
+    [InlineData("setup.exe ")]
+    [InlineData("..\\setup.exe")]
+    public void WarnsForFilesThatRun(string name) => Assert.True(AttachmentFile.Warns(name), name);
+
+    [Theory]
+    [InlineData("statement.pdf")]
+    [InlineData("photo.jpg")]
+    [InlineData("notes.txt")]
+    [InlineData("data.csv")]
+    [InlineData("exe")]
+    [InlineData("js")]
+    [InlineData("readme")]
+    [InlineData("archive.zip")]
+    public void DoesNotWarnForOrdinaryFiles(string name) => Assert.False(AttachmentFile.Warns(name), name);
+
+    [Fact]
+    public void MarksASavedFileAsFromTheInternet()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "alazy-attach-" + Guid.NewGuid());
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var path = Path.Combine(folder, "a.pdf");
+            AttachmentFile.Save(path, [1, 2, 3]);
+            Assert.Equal<byte>([1, 2, 3], File.ReadAllBytes(path));
+            var mark = File.ReadAllText(path + ":Zone.Identifier");
+            Assert.Contains("[ZoneTransfer]", mark);
+            Assert.Contains("ZoneId=3", mark);
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+}
