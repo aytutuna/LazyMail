@@ -38,6 +38,10 @@ public sealed partial class InboxPage : Page
     MailRow? open;
     bool quiet;
     bool ready;
+    // Actions that are still running, and whether the core changed under them meanwhile. A list
+    // read while a row is on its way out would bring the row back.
+    int acting;
+    bool stale;
 
     public InboxPage()
     {
@@ -142,6 +146,11 @@ public sealed partial class InboxPage : Page
     async Task Refresh()
     {
         if (!ready) return;
+        if (acting > 0)
+        {
+            stale = true;
+            return;
+        }
         var keep = open?.Key;
         quiet = true;
         try
@@ -197,15 +206,15 @@ public sealed partial class InboxPage : Page
         thread.Visibility = Visibility.Visible;
         UpdateButtons();
         _ = FillMoveMenu(row);
-        await thread.Open(row);
+        await thread.Open(row, role);
     }
 
-    // A message read in the thread counts as read in the list.
-    async void OnSeen(string accountId, MessageSummary message)
+    // Messages read in the thread count as read in the list.
+    async void OnSeen(string accountId, IReadOnlyList<MessageSummary> messages)
     {
         try
         {
-            await actions.SetSeen(accountId, message);
+            await actions.SetSeen(accountId, messages);
             await Refresh();
         }
         catch (Exception)
@@ -294,6 +303,8 @@ public sealed partial class InboxPage : Page
         }
         var showing = next is not null ? Show(next) : Task.CompletedTask;
         if (next is null) ShowNone();
+        acting++;
+        var failed = false;
         try
         {
             await work(row);
@@ -301,7 +312,18 @@ public sealed partial class InboxPage : Page
         }
         catch (Exception)
         {
+            failed = true;
             Say(Strings.Get("ActionFailed"));
+        }
+        finally
+        {
+            acting--;
+        }
+        // Brought up to date once nothing is on its way out: after a failure the row is still there,
+        // and a sync that came in meanwhile is read now.
+        if (acting == 0 && (failed || stale))
+        {
+            stale = false;
             await Refresh();
         }
         await showing;
@@ -391,10 +413,13 @@ public sealed partial class InboxPage : Page
     {
         try
         {
-            if (!await actions.Undo())
+            switch (await actions.Undo())
             {
-                Say(Strings.Get("StatusNothingToUndo"));
-                return;
+                case UndoOutcome.Nothing:
+                    Say(Strings.Get("StatusNothingToUndo"));
+                    return;
+                case UndoOutcome.Running:
+                    return;
             }
             Say(Strings.Get("StatusUndone"));
             await Refresh();
@@ -411,9 +436,9 @@ public sealed partial class InboxPage : Page
 
     void OnPopOut(object sender, RoutedEventArgs e)
     {
-        if (open is { } row) new ThreadWindow(host, settings, row, async (account, message) =>
+        if (open is { } row) new ThreadWindow(host, settings, row, role, async (account, messages) =>
         {
-            await actions.SetSeen(account, message);
+            await actions.SetSeen(account, messages);
             await Refresh();
         }).Activate();
     }
@@ -449,6 +474,8 @@ public sealed partial class InboxPage : Page
             || down(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
         if (shortcuts.Press(e.Key, shift, other) is not { } command) return;
         e.Handled = true;
+        // A key held down repeats; only moving along the list is meant to.
+        if (e.KeyStatus.WasKeyDown && command is not (MailCommand.NextRow or MailCommand.PreviousRow)) return;
         Run(command);
     }
 
@@ -459,7 +486,7 @@ public sealed partial class InboxPage : Page
             case MailCommand.NextRow: Move(1); break;
             case MailCommand.PreviousRow: Move(-1); break;
             case MailCommand.Open:
-                if (open is not null) thread.Focus(FocusState.Keyboard);
+                if (open is not null) thread.FocusFirst();
                 break;
             case MailCommand.Back: List.Focus(FocusState.Keyboard); break;
             case MailCommand.Archive: await Archive(); break;

@@ -96,6 +96,14 @@ try {
     Wait-Until { Item-Like $window ('^' + [regex]::Escape(($name -replace '^Unread, ', ''))) } 'the conversation to be marked read' 30 | Out-Null
     Check ($null -eq (Item-Like $window ('^Unread, .*' + [regex]::Escape($subject)))) 'a conversation that was shown for a second is no longer unread'
 
+    # A conversation of two unread messages is read as a whole, not only through its newest one.
+    $two = Wait-Until { Item-Like $window '^Unread, .+ \(2\), ' } 'an unread conversation of two messages' 30
+    $twoName = $two.Current.Name -replace '^Unread, ', ''
+    Select-It $two
+    Wait-Until { By-Id $window 'ThreadView' } 'the conversation view' 30 | Out-Null
+    Wait-Until { Item-Like $window ('^' + [regex]::Escape($twoName)) } 'both messages of the conversation to be marked read' 30 | Out-Null
+    Check $true 'a conversation of two unread messages is no longer unread after it was shown'
+
     # Archive takes the conversation out of the Inbox and Undo puts it back.
     $row = Item-Like $window (Row-Pattern $subject)
     Select-It $row
@@ -132,6 +140,14 @@ try {
     Select-It $trash
     Wait-Until { Item-Like $window (Row-Pattern $subject) } 'the conversation in the Trash' 30 | Out-Null
     Check $true 'the deleted conversation is in the Trash'
+
+    # A conversation with one reply in the Trash opens there as that reply, not as the rest of it.
+    $partial = Wait-Until { Item-Like $window 'This is message 11 of the demo' } 'the reply that was deleted from its conversation' 30
+    Select-It $partial
+    Wait-Until { By-Id $window 'ThreadView' } 'the conversation view' 30 | Out-Null
+    $header = Wait-Until { $window.FindFirst($Descendants, (Condition $AE::AutomationIdProperty 'MessageHeader')) } 'the message line' 30
+    Check ($header.Current.Name -match 'message 11 of the demo') "the Trash shows the deleted reply ($($header.Current.Name))"
+    Check (@($window.FindAll($Descendants, (Condition $AE::AutomationIdProperty 'MessageHeader'))).Count -eq 1) 'the Trash shows only the deleted message of the conversation'
 
     # Back in the Inbox, a conversation with a file offers it for saving.
     $box.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()

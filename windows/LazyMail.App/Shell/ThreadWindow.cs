@@ -13,7 +13,7 @@ sealed class ThreadWindow : Window
         foreach (var window in open.ToList()) window.Close();
     }
 
-    public ThreadWindow(CoreHost host, LocalSettings settings, MailRow row, Func<string, uniffi.lazymail_core.MessageSummary, Task> seen)
+    public ThreadWindow(CoreHost host, LocalSettings settings, MailRow row, string role, Func<string, IReadOnlyList<uniffi.lazymail_core.MessageSummary>, Task> seen)
     {
         Title = row.Subject.Length > 0 ? row.Subject : Strings.Get("AppName");
         var view = new ThreadView(host, settings, this);
@@ -21,15 +21,15 @@ sealed class ThreadWindow : Window
         {
             if (link.Kind == LinkKind.Web) await LinkPrompt.AskAndOpen(view.XamlRoot, link.Uri!);
         };
-        view.Seen += async (account, message) =>
+        view.Seen += async (account, messages) =>
         {
             try
             {
-                await seen(account, message);
+                await seen(account, messages);
             }
             catch (Exception)
             {
-                // The list shows the message as unread until the next sync; there is nothing to tell the person here.
+                // The list shows the messages as unread until the next sync; there is nothing to tell the person here.
             }
         };
         Content = new Microsoft.UI.Xaml.Controls.Grid { Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AlazyPane"], Children = { view } };
@@ -42,6 +42,6 @@ sealed class ThreadWindow : Window
         };
         AppWindow.Resize(new Windows.Graphics.SizeInt32(900, 700));
         Activate();
-        _ = view.Open(row);
+        _ = view.Open(row, role);
     }
 }

@@ -191,7 +191,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="StatusText" Style="{StaticResource AlazyCaption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ap:AutomationProperties.AutomationId="Status" />
+                    <TextBlock x:Name="StatusText" Style="{StaticResource AlazyCaption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ap:AutomationProperties.AutomationId="Status" ap:AutomationProperties.LiveSetting="Polite" />
                     <TextBlock x:Uid="ShortcutHint" Grid.Column="1" Style="{StaticResource AlazyCaption}" VerticalAlignment="Center" />
                 </Grid>
             </Grid>

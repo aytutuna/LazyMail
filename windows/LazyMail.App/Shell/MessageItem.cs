@@ -24,7 +24,6 @@ sealed class MessageItem : UserControl
     readonly OneShotTimer reading = new();
     MailView? view;
     int load;
-    bool unread;
 
     public MessageItem(CoreHost host, string accountId, MessageSummary summary, LocalSettings settings, Window owner)
     {
@@ -33,7 +32,7 @@ sealed class MessageItem : UserControl
         this.settings = settings;
         this.owner = owner;
         Summary = summary;
-        unread = !summary.Flags.Seen;
+        Unread = !summary.Flags.Seen;
 
         var secondary = (Brush)Application.Current.Resources["AlazyTextSecondary"];
         var sender = MailRow.Name(summary.FromName, summary.FromAddr);
@@ -77,13 +76,20 @@ sealed class MessageItem : UserControl
 
     public bool Expanded { get; private set; }
 
+    // Not read yet, as far as this view knows.
+    public bool Unread { get; private set; }
+
+    public void SetRead() => Unread = false;
+
     // Raised on the UI thread when a link of the message was followed.
     public event Action<LinkDecision>? LinkRequested;
 
     // The message has been shown long enough to count as read.
-    public event Action<MessageSummary>? Seen;
+    public event Action? Seen;
 
     public event Action<string>? Status;
+
+    public void FocusHeader() => header.Focus(FocusState.Keyboard);
 
     Task Toggle()
     {
@@ -165,7 +171,7 @@ sealed class MessageItem : UserControl
             var button = new Button
             {
                 Style = (Style)Application.Current.Resources["AlazyQuietButton"],
-                Content = new TextBlock { Text = $"{shown}  {Size(a.Size)}" },
+                Content = new TextBlock { Text = $"{shown}  {AttachmentFile.SizeText(a.Size)}" },
             };
             AutomationProperties.SetName(button, string.Format(Strings.Get("AttachmentSave"), shown));
             AutomationProperties.SetAutomationId(button, "AttachmentSave");
@@ -178,17 +184,10 @@ sealed class MessageItem : UserControl
         }
     }
 
-    static string Size(uint bytes) => bytes switch
-    {
-        < 1024 => $"{bytes} B",
-        < 1024 * 1024 => $"{(bytes + 512) / 1024} KB",
-        _ => $"{bytes / 1048576.0:0.#} MB",
-    };
-
     // Marked read once it has been on the screen for a second, or at once, or never: a setting kept on this PC.
     void StartReading()
     {
-        if (!unread) return;
+        if (!Unread) return;
         switch (settings.Get(LocalKeys.MarkRead, "delay"))
         {
             case "never":
@@ -204,9 +203,8 @@ sealed class MessageItem : UserControl
 
     void MarkRead()
     {
-        if (!unread || !Expanded) return;
-        unread = false;
-        Seen?.Invoke(Summary);
+        if (!Unread || !Expanded) return;
+        Seen?.Invoke();
     }
 }
 
