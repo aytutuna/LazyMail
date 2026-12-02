@@ -91,7 +91,8 @@ sealed class MailActions(CoreHost host)
         foreach (var account in await host.Read(c => c.Accounts()))
             await host.Write(account.Id, core =>
             {
-                if (core.Folders(account.Id).FirstOrDefault(f => f.Role == "trash") is { } trash)
+                // The folder the Trash list shows, which Views picks by name without regard to case.
+                if (core.Views(account.Id).FirstOrDefault(v => v.Role == "trash")?.View is uniffi.lazymail_core.MailView.Folder trash)
                     core.EmptyFolder(account.Id, trash.Id, true);
                 return 0;
             });
