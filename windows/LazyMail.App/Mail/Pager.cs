@@ -1,0 +1,90 @@
+using System.Collections.ObjectModel;
+
+namespace LazyMail;
+
+// A list that fills a page at a time as the person scrolls. A load that is overtaken by a reset
+// is dropped, so rows of an earlier list never land in the new one.
+sealed class Pager<T>(int pageSize, Func<int, int, Task<IReadOnlyList<T>>> fetch, Func<T, object> key)
+{
+    // The most rows a refresh asks for; a list scrolled further than this keeps the rows beyond it as they were.
+    const int RefreshLimit = 500;
+
+    int generation;
+    bool loading;
+
+    public ObservableCollection<T> Items { get; } = [];
+
+    public bool HasMore { get; private set; } = true;
+
+    public async Task Reset()
+    {
+        generation++;
+        loading = false;
+        Items.Clear();
+        HasMore = true;
+        await LoadMore();
+    }
+
+    public async Task LoadMore()
+    {
+        if (loading || !HasMore) return;
+        loading = true;
+        var mine = generation;
+        try
+        {
+            var page = await fetch(Items.Count, pageSize);
+            if (mine != generation) return;
+            foreach (var item in page) Items.Add(item);
+            HasMore = page.Count >= pageSize;
+        }
+        finally
+        {
+            if (mine == generation) loading = false;
+        }
+    }
+
+    // Brings the top of the list up to date without moving the rows the person is looking at:
+    // rows that are gone are removed, new ones inserted where they belong, changed ones replaced.
+    public async Task Refresh()
+    {
+        var mine = generation;
+        var count = Math.Clamp(Items.Count, pageSize, RefreshLimit);
+        var fresh = await fetch(0, count);
+        if (mine != generation || loading) return;
+        var wanted = fresh.Select(key).ToHashSet();
+        var covered = Math.Min(Items.Count, count);
+        // Rows after the fetched part stay; the ones inside it are checked against what came back.
+        for (var i = covered - 1; i >= 0; i--)
+            if (!wanted.Contains(key(Items[i]))) Items.RemoveAt(i);
+        for (var i = 0; i < fresh.Count; i++)
+        {
+            if (i < Items.Count && key(Items[i]).Equals(key(fresh[i])))
+            {
+                if (!Equals(Items[i], fresh[i])) Items[i] = fresh[i];
+                continue;
+            }
+            var at = IndexOf(fresh[i], i + 1);
+            if (at >= 0) Items.Move(at, i);
+            else Items.Insert(Math.Min(i, Items.Count), fresh[i]);
+        }
+        if (fresh.Count < count) HasMore = false;
+    }
+
+    int IndexOf(T item, int from)
+    {
+        for (var i = from; i < Items.Count; i++)
+            if (key(Items[i]).Equals(key(item))) return i;
+        return -1;
+    }
+
+    // Takes a row out and returns the one to select in its place: the next, or the one before
+    // when it was the last.
+    public T? Remove(T item)
+    {
+        var at = IndexOf(item, 0);
+        if (at < 0) return default;
+        Items.RemoveAt(at);
+        if (Items.Count == 0) return default;
+        return Items[Math.Min(at, Items.Count - 1)];
+    }
+}
