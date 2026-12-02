@@ -22,16 +22,6 @@
     <CoreDir Condition="'$(CoreDir)' == ''">$(MSBuildThisFileDirectory)..\..\target\release\</CoreDir>
   </PropertyGroup>
 
-  <!-- The fixture build for windows/devices.ps1: the binding of the core built with dev-fixture takes the
-       place of the generated one, so the demo calls are never compiled into a shipped app. -->
-  <PropertyGroup Condition="'$(FixtureBinding)' != ''">
-    <DefineConstants>$(DefineConstants);FIXTURE</DefineConstants>
-  </PropertyGroup>
-  <ItemGroup Condition="'$(FixtureBinding)' != ''">
-    <Compile Remove="Generated\**" />
-    <Compile Include="$(FixtureBinding)\*.cs" />
-  </ItemGroup>
-
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
@@ -41,9 +31,10 @@
     <Content Include="$(CoreDir)lazymail_core.dll" Link="lazymail_core.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- The fixture build for UI tests and screenshots: the core made with dev-fixture, whose binding
-       sits in FixtureBinding, the code behind FIXTURE and the theme switch and sample controls
-       behind SHOTS. No release build sets it. -->
+  <!-- The fixture build for windows/devices.ps1, the UI tests and screenshots: the core made with
+       dev-fixture, whose binding sits in FixtureBinding and takes the place of the generated one, so
+       the demo calls are never compiled into a shipped app. FIXTURE is the code behind that binding;
+       SHOTS adds the theme switch and sample controls. No release build sets it. -->
   <PropertyGroup Condition="'$(FixtureBinding)' != ''">
     <DefineConstants>$(DefineConstants);FIXTURE;SHOTS</DefineConstants>
   </PropertyGroup>
