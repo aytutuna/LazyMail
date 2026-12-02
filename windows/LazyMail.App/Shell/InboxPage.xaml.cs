@@ -10,6 +10,14 @@ public sealed partial class InboxPage : Page
     public InboxPage()
     {
         InitializeComponent();
+#if FIXTURE
+        // For the screenshot runs: WinUI's own accent controls should follow the accent.
+        if (Environment.GetEnvironmentVariable("ALAZY_THEME") is not null)
+        {
+            TitleColumn.Children.Add(new Button { Content = "Primary button", Style = (Style)Application.Current.Resources["AlazyPrimaryButton"] });
+            TitleColumn.Children.Add(new HyperlinkButton { Content = "A link" });
+        }
+#endif
         MailHost.Children.Add(mail);
         mail.LinkRequested += OnLink;
     }

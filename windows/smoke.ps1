@@ -29,7 +29,7 @@ function Find-Version([System.Diagnostics.Process] $process) {
 function Open-Inbox([System.Diagnostics.Process] $process, [int] $seconds) {
     $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
     $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Inbox')
-    $entry = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+    $entry = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::RadioButton)
     $item = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.AndCondition($named, $entry)))
     if (-not $item) { throw 'the Inbox entry of the left rail was not found' }
     $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()

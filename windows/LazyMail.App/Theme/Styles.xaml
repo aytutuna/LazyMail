@@ -1,0 +1,159 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI Variable, Segoe UI</FontFamily>
+
+    <CornerRadius x:Key="AlazyCardRadius">8</CornerRadius>
+    <CornerRadius x:Key="AlazyButtonRadius">6</CornerRadius>
+    <Thickness x:Key="AlazyPagePadding">24,14,24,14</Thickness>
+    <Thickness x:Key="AlazyCardPadding">16,12,16,12</Thickness>
+    <x:Double x:Key="AlazyReadingWidth">680</x:Double>
+
+    <Style x:Key="AlazyTitle" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="22" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="LineHeight" Value="28" />
+        <Setter Property="Foreground" Value="{ThemeResource AlazyText}" />
+    </Style>
+
+    <Style x:Key="AlazyHeading" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{ThemeResource AlazyText}" />
+    </Style>
+
+    <Style x:Key="AlazyBody" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="LineHeight" Value="22" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="Foreground" Value="{ThemeResource AlazyText}" />
+    </Style>
+
+    <Style x:Key="AlazyCaption" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{ThemeResource AlazyTextSecondary}" />
+    </Style>
+
+    <Style x:Key="AlazyCard" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AlazyPane}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource AlazyLine}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{StaticResource AlazyCardRadius}" />
+    </Style>
+
+    <!-- A suggestion that waits for the person's OK: dashed accent outline on the accent wash. -->
+    <Style x:Key="AlazyProposal" TargetType="ContentControl">
+        <Setter Property="Padding" Value="16,14,16,14" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContentControl">
+                    <Grid>
+                        <Border Background="{ThemeResource AlazyAccentWash}" CornerRadius="{StaticResource AlazyCardRadius}" />
+                        <Rectangle
+                            Stroke="{ThemeResource AlazyAccent}"
+                            StrokeThickness="1"
+                            StrokeDashArray="4 3"
+                            RadiusX="8"
+                            RadiusY="8" />
+                        <ContentPresenter
+                            Padding="{TemplateBinding Padding}"
+                            HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="AlazyNotice" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AlazyNoticeBackground}" />
+        <Setter Property="CornerRadius" Value="{StaticResource AlazyCardRadius}" />
+        <Setter Property="Padding" Value="14,10,14,10" />
+    </Style>
+
+    <Style x:Key="AlazyPrimaryButton" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}">
+        <Setter Property="Height" Value="38" />
+        <Setter Property="Padding" Value="18,0,18,0" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="CornerRadius" Value="{StaticResource AlazyButtonRadius}" />
+    </Style>
+
+    <Style x:Key="AlazyQuietButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{ThemeResource AlazyText}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource AlazyLine}" />
+        <Setter Property="CornerRadius" Value="{StaticResource AlazyButtonRadius}" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="12,4,12,4" />
+        <Setter Property="MinHeight" Value="32" />
+    </Style>
+
+    <!-- The round initials beside a sender; the content is the two letters. -->
+    <Style x:Key="AlazyAvatar" TargetType="ContentControl">
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="IsTabStop" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContentControl">
+                    <Border Background="{ThemeResource AlazySelected}" CornerRadius="16">
+                        <ContentPresenter
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Foreground="{ThemeResource AlazyText}"
+                            Content="{TemplateBinding Content}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A rail entry: icon over a label, the selected one on the selection colour with the accent bar at its edge. -->
+    <Style x:Key="AlazyRailItem" TargetType="RadioButton">
+        <Setter Property="Width" Value="58" />
+        <Setter Property="Height" Value="54" />
+        <Setter Property="Margin" Value="0,0,0,3" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="CornerRadius" Value="8" />
+        <Setter Property="Foreground" Value="{ThemeResource AlazyText}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid>
+                        <VisualStateManager.VisualStateGroups>
+                            <VisualStateGroup x:Name="CheckStates">
+                                <VisualState x:Name="Unchecked" />
+                                <VisualState x:Name="Checked">
+                                    <VisualState.Setters>
+                                        <Setter Target="Tile.Background" Value="{ThemeResource AlazySelected}" />
+                                        <Setter Target="Bar.Visibility" Value="Visible" />
+                                    </VisualState.Setters>
+                                </VisualState>
+                            </VisualStateGroup>
+                        </VisualStateManager.VisualStateGroups>
+                        <Border x:Name="Tile" CornerRadius="{TemplateBinding CornerRadius}" Background="Transparent">
+                            <ContentPresenter
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Content="{TemplateBinding Content}" />
+                        </Border>
+                        <Border
+                            x:Name="Bar"
+                            Visibility="Collapsed"
+                            Width="3"
+                            Height="16"
+                            CornerRadius="1.5"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Center"
+                            Background="{ThemeResource AlazyAccent}" />
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

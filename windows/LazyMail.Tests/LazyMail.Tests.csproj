@@ -15,7 +15,10 @@
     <Compile Include="..\LazyMail.App\Controls\LinkPolicy.cs" />
     <Compile Include="..\LazyMail.App\Controls\RequestPolicy.cs" />
     <Compile Include="..\LazyMail.App\Controls\MailPage.cs" />
+    <Compile Include="..\LazyMail.App\Theme\Colors.cs" />
+    <Compile Include="..\LazyMail.App\Theme\Accents.cs" />
     <Compile Include="..\LazyMail.App\Generated\*.cs" />
+    <None Include="..\LazyMail.App\Theme\Colors.xaml" Link="Colors.xaml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

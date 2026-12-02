@@ -3,39 +3,99 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ap="using:Microsoft.UI.Xaml.Automation">
-    <Grid>
+    <Grid x:Name="Root" Background="{ThemeResource AlazyBackground}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="40" />
             <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <NavigationView
-            x:Name="Nav"
-            IsSettingsVisible="False"
-            IsBackButtonVisible="Collapsed"
-            PaneDisplayMode="Left"
-            OpenPaneLength="200"
-            SelectionChanged="OnNavigate">
-            <NavigationView.MenuItems>
-                <NavigationViewItem x:Uid="NavToday" Tag="Today" Icon="Calendar" />
-                <NavigationViewItem x:Uid="NavInbox" Tag="Inbox" Icon="Mail" />
-                <NavigationViewItem x:Uid="NavOrganize" Tag="Organize" Icon="Sort" />
-            </NavigationView.MenuItems>
-            <NavigationView.PaneFooter>
-                <Button
-                    x:Name="SettingsButton"
-                    x:Uid="SettingsButton"
-                    Margin="4,0,4,8"
-                    Click="OnOpenSettings">
-                    <FontIcon Glyph="&#xE713;" />
-                </Button>
-            </NavigationView.PaneFooter>
-            <Frame x:Name="Pages" />
-        </NavigationView>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="72" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <StackPanel
+            x:Name="TitleBar"
+            Grid.ColumnSpan="2"
+            Orientation="Horizontal"
+            Spacing="10"
+            Padding="14,0,0,0">
+            <Viewbox Width="20" Height="20" VerticalAlignment="Center">
+                <Canvas Width="100" Height="100">
+                    <Rectangle Width="100" Height="100" RadiusX="24" RadiusY="24" Fill="{ThemeResource AlazyAccentMark}" />
+                    <Path Data="M20,32 L80,32 L80,70 L20,70 Z" Fill="White" />
+                    <Path
+                        Data="M24,36 L50,56 L76,36"
+                        Stroke="{ThemeResource AlazyAccentMark}"
+                        StrokeThickness="5"
+                        StrokeLineJoin="Round"
+                        StrokeStartLineCap="Round"
+                        StrokeEndLineCap="Round" />
+                </Canvas>
+            </Viewbox>
+            <TextBlock
+                x:Uid="AppNameLabel"
+                VerticalAlignment="Center"
+                FontSize="13"
+                FontWeight="SemiBold"
+                Foreground="{ThemeResource AlazyText}" />
+        </StackPanel>
+
+        <Grid Grid.Row="1" Padding="0,6,0,12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <StackPanel
+                x:Name="Rail"
+                x:Uid="Rail"
+                HorizontalAlignment="Center">
+                <RadioButton x:Uid="NavToday" Tag="Today" Style="{StaticResource AlazyRailItem}" GroupName="Rail" Checked="OnNavigate">
+                    <StackPanel Spacing="3" HorizontalAlignment="Center">
+                        <FontIcon Glyph="&#xE706;" FontSize="20" />
+                        <TextBlock x:Uid="NavTodayLabel" FontSize="12" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton x:Uid="NavInbox" Tag="Inbox" Style="{StaticResource AlazyRailItem}" GroupName="Rail" Checked="OnNavigate">
+                    <StackPanel Spacing="3" HorizontalAlignment="Center">
+                        <FontIcon Glyph="&#xE715;" FontSize="20" />
+                        <TextBlock x:Uid="NavInboxLabel" FontSize="12" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </RadioButton>
+                <RadioButton x:Uid="NavOrganize" Tag="Organize" Style="{StaticResource AlazyRailItem}" GroupName="Rail" Checked="OnNavigate">
+                    <StackPanel Spacing="3" HorizontalAlignment="Center">
+                        <FontIcon Glyph="&#xE8CB;" FontSize="20" />
+                        <TextBlock x:Uid="NavOrganizeLabel" FontSize="12" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </RadioButton>
+            </StackPanel>
+            <Button
+                x:Name="SettingsButton"
+                x:Uid="SettingsButton"
+                Grid.Row="1"
+                Width="58"
+                Height="54"
+                Padding="0"
+                HorizontalAlignment="Center"
+                Background="Transparent"
+                BorderThickness="0"
+                CornerRadius="8"
+                Click="OnOpenSettings">
+                <StackPanel Spacing="3">
+                    <FontIcon Glyph="&#xE713;" FontSize="20" />
+                    <TextBlock x:Uid="NavSettingsLabel" FontSize="12" HorizontalAlignment="Center" />
+                </StackPanel>
+            </Button>
+        </Grid>
+
+        <Frame x:Name="Pages" Grid.Row="1" Grid.Column="1" Margin="0,0,10,10" />
+
         <TextBlock
             x:Name="Version"
-            Grid.Row="1"
-            Margin="8,2"
-            Style="{StaticResource CaptionTextBlockStyle}"
+            Grid.Row="2"
+            Grid.ColumnSpan="2"
+            Margin="14,2,8,4"
+            Style="{StaticResource AlazyCaption}"
             ap:AutomationProperties.AutomationId="CoreVersion" />
     </Grid>
 </Window>
