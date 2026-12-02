@@ -176,6 +176,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
             }
             panel.Children.Add(Line(string.Format(Strings.Get("DevicesRequest"), request.Name)));
             if (request.LookAlike) panel.Children.Add(Warning(Strings.Get("DevicesLookAlikeRequest")));
+            if (request.WasRemoved) panel.Children.Add(Warning(Strings.Get("DevicesRemovedRequest")));
             panel.Children.Add(Row(
                 Act("DevicesAllow", async () =>
                 {
