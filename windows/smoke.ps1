@@ -1,4 +1,4 @@
-# Starts the app and checks the window title, the core version from Cargo.toml, that the Inbox page
+# Starts the app and checks the window title, that the window is per-monitor v2 DPI aware, the core version from Cargo.toml, that the Inbox page
 # opens with no message selected and that a second launch hands over to the first instead of opening
 # another process. Then takes the device key away and checks that the app stops with a message and
 # leaves the stored mail alone.
@@ -10,9 +10,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\dpi.ps1"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
-Add-Type -Namespace Win32 -Name Dpi -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
-[void][Win32.Dpi]::SetProcessDPIAware()
 
 $cargo = Join-Path $PSScriptRoot '..\Cargo.toml'
 $section = (Get-Content $cargo -Raw) -split '(?m)^\[workspace\.package\]' | Select-Object -Last 1
@@ -88,6 +87,10 @@ try {
         Write-Host "window '$($process.MainWindowTitle)' shows core version '$found', Cargo.toml says '$expected'"
         if ($found -ne $expected) { throw 'core version mismatch' }
         if ($process.MainWindowTitle -ne 'Alazy') { throw "the window title is '$($process.MainWindowTitle)', not 'Alazy'" }
+
+        $dpi = Get-WindowDpi $process.MainWindowHandle
+        Write-Host "the window is $($dpi.Awareness) aware at $($dpi.Dpi) dpi"
+        if ($dpi.Awareness -ne 'per-monitor-v2') { throw "the window is $($dpi.Awareness) aware, not per-monitor-v2" }
 
         $none = Open-Inbox $process $Seconds
         if (-not $none) { throw 'the Inbox page did not open with no message selected' }
