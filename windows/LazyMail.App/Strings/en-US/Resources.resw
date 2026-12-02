@@ -25,6 +25,7 @@
   <data name="SettingsMail" xml:space="preserve"><value>Mail</value></data>
   <data name="SettingsNotifications" xml:space="preserve"><value>Notifications</value></data>
   <data name="SettingsPrivacy" xml:space="preserve"><value>Privacy</value></data>
+  <data name="SettingsMakeSyncMustJoin" xml:space="preserve"><value>{0} already holds settings from another device; nothing was changed.</value></data>
   <data name="SettingsMustJoin" xml:space="preserve"><value>Another device already keeps settings in this mailbox. Open Settings, then Devices, and ask it to let this one in.</value></data>
   <data name="SettingsSetupFailed" xml:space="preserve"><value>Settings could not be set up: {0}</value></data>
   <data name="RecoveryCodeTitle" xml:space="preserve"><value>Recovery code</value></data>
@@ -42,8 +43,6 @@
   <data name="GeneralBackground" xml:space="preserve"><value>Background</value></data>
   <data name="GeneralTray" xml:space="preserve"><value>Keep Alazy running in the tray after the window is closed</value></data>
   <data name="GeneralStartAtLogin" xml:space="preserve"><value>Start Alazy when I sign in to Windows</value></data>
-  <data name="GeneralCrashReports" xml:space="preserve"><value>Crash reports</value></data>
-  <data name="GeneralCrashNote" xml:space="preserve"><value>Alazy sends nothing about crashes unless this is on.</value></data>
   <data name="AccountsMail" xml:space="preserve"><value>Mail accounts</value></data>
   <data name="AccountsNone" xml:space="preserve"><value>No mail account yet.</value></data>
   <data name="AccountsAdd" xml:space="preserve"><value>Add an account</value></data>
@@ -210,7 +209,7 @@
   <data name="MailMarkReadDelay" xml:space="preserve"><value>After it has been open for a second</value></data>
   <data name="MailMarkReadNow" xml:space="preserve"><value>As soon as it opens</value></data>
   <data name="MailMarkReadNever" xml:space="preserve"><value>Never</value></data>
-  <data name="SettingsImagesBlocked" xml:space="preserve"><value>Images from the web are blocked until you allow them for a message.</value></data>
+  <data name="SettingsImagesBlocked" xml:space="preserve"><value>Images from the web are blocked.</value></data>
   <data name="MailWriting" xml:space="preserve"><value>Writing</value></data>
   <data name="MailWriteFormat" xml:space="preserve"><value>New messages are written in</value></data>
   <data name="MailWriteRich" xml:space="preserve"><value>Rich text</value></data>

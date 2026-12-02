@@ -22,6 +22,7 @@ abstract class SettingsSection : UserControl
     readonly InfoBar error = new() { Severity = InfoBarSeverity.Error, IsOpen = false };
     bool building;
     bool again;
+    bool fillFailed;
 
     protected SettingsSection(SettingsContext ctx, string titleKey)
     {
@@ -82,9 +83,12 @@ abstract class SettingsSection : UserControl
                     Restore(next, typed);
                     body.Children.Clear();
                     body.Children.Add(next);
+                    if (fillFailed) ClearError();
+                    fillFailed = false;
                 }
                 catch (Exception e)
                 {
+                    fillFailed = true;
                     ShowError(e);
                 }
             } while (again);
@@ -288,7 +292,7 @@ abstract class SettingsSection : UserControl
     }
 
     // What starting the settings sync came to: the recovery code once, to be kept.
-    protected async Task Report(SettingsSetup? setup)
+    protected async Task Report(SettingsSetup? setup, string? movedTo = null)
     {
         switch (setup)
         {
@@ -296,7 +300,9 @@ abstract class SettingsSection : UserControl
                 await ShowRecoveryCode(created.RecoveryCode);
                 break;
             case SettingsSetup.MustJoin:
-                await Tell("SettingsTitle", Strings.Get("SettingsMustJoin"));
+                await Tell("SettingsTitle", movedTo is null
+                    ? Strings.Get(SetupNotice.MustJoinKey(false))
+                    : string.Format(Strings.Get(SetupNotice.MustJoinKey(true)), movedTo));
                 break;
             case SettingsSetup.Failed failed:
                 await Tell("SettingsTitle", string.Format(Strings.Get("SettingsSetupFailed"), failed.Detail));
@@ -312,7 +318,8 @@ abstract class SettingsSection : UserControl
         {
             var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
             data.SetText(code);
-            Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
+            Windows.ApplicationModel.DataTransfer.Clipboard.SetContentWithOptions(data,
+                new Windows.ApplicationModel.DataTransfer.ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false });
         };
         var codeText = new TextBlock { Text = code, IsTextSelectionEnabled = true, FontFamily = new FontFamily("Consolas"), TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetName(codeText, Strings.Get("RecoveryCodeName"));

@@ -192,7 +192,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
     // the offer first, so this runs again whenever the settings change.
     async Task ShowAnswered()
     {
-        if (showingCodes) return;
+        if (showingCodes || !Join.AnyWaiting) return;
         showingCodes = true;
         try
         {

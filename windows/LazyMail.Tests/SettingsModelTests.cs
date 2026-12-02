@@ -307,4 +307,16 @@ public class SettingsModelTests
             File.Delete(file);
         }
     }
+
+    [Fact]
+    public void MovingTheSettingsToAMailboxThatHoldsSomeDoesNotSendThePersonToDevices()
+    {
+        var resources = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "../../../../LazyMail.App/Strings/en-US/Resources.resw"));
+        var moving = SetupNotice.MustJoinKey(true);
+        Assert.NotEqual(SetupNotice.MustJoinKey(false), moving);
+        var text = System.Text.RegularExpressions.Regex.Match(resources, $"name=\"{moving}\"[^>]*><value>([^<]*)</value>").Groups[1].Value;
+        Assert.Contains("{0}", text);
+        Assert.Contains("nothing was changed", text);
+        Assert.DoesNotContain("Devices", text);
+    }
 }

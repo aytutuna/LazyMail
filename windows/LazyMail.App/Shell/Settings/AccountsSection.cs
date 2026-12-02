@@ -104,14 +104,14 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
     async Task MakeSync(AccountInfo account)
     {
         if (!await Ask("SettingsTitle", string.Format(Strings.Get("AccountsMakeSyncAsk"), account.Address), "AccountsMakeSync")) return;
-        await Report(await Host.Write(account.Id, c => c.SetSyncAccount(account.Id)));
+        await Report(await Save(c => c.SetSyncAccount(account.Id)), account.Address);
         await Rebuild();
     }
 
     async Task Remove(AccountInfo account)
     {
         if (!await Ask("AccountsRemoveTitle", string.Format(Strings.Get("AccountsRemoveAsk"), account.Address), "AccountsRemove")) return;
-        var moved = await Host.Write(account.Id, c => c.RemoveAccount(account.Id));
+        var moved = await Save(c => c.RemoveAccount(account.Id));
         await Report(moved);
         await Rebuild();
     }
@@ -213,8 +213,10 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
         }
         else if (allowance.RemainingMicrousd is { } left)
         {
-            var resets = allowance.ResetsAt is { } at ? DateTimeOffset.FromUnixTimeSeconds((long)at).LocalDateTime.ToString("d") : "";
-            panel.Children.Add(Line(string.Format(Strings.Get("AlazyAllowanceLeft"), $"{left / 1_000_000.0:F2}", resets)));
+            var amount = $"{left / 1_000_000.0:F2}";
+            panel.Children.Add(Line(allowance.ResetsAt is { } at
+                ? string.Format(Strings.Get("AlazyAllowanceLeft"), amount, DateTimeOffset.FromUnixTimeSeconds((long)at).LocalDateTime.ToString("d"))
+                : string.Format(Strings.Get("AiAllowanceLeft"), amount)));
         }
         else
         {
