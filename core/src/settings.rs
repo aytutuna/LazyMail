@@ -569,7 +569,10 @@ fn requests(r: &Replica<AccountFolder>) -> Vec<JoinRequest> {
         .collect()
 }
 
-fn shown_code(r: &Replica<AccountFolder>, nonce: [u8; 16]) -> lazymail_sync::Result<Option<String>> {
+fn shown_code(
+    r: &Replica<AccountFolder>,
+    nonce: [u8; 16],
+) -> lazymail_sync::Result<Option<String>> {
     match r.join_code(nonce) {
         Err(lazymail_sync::Error::NotRevealed) => Ok(None),
         code => code.map(Some),
