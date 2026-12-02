@@ -16,8 +16,8 @@
     <SelfContained>true</SelfContained>
     <EnableMsixTooling>true</EnableMsixTooling>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
-    <!-- The screenshot runs build with -p:Fixture=true to get the theme switch and the sample controls. -->
-    <DefineConstants Condition="'$(Fixture)' == 'true'">$(DefineConstants);FIXTURE</DefineConstants>
+    <!-- The screenshot build passes -p:Shots=true for the theme switch and the sample controls; it is not the fixture build. -->
+    <DefineConstants Condition="'$(Shots)' == 'true'">$(DefineConstants);SHOTS</DefineConstants>
     <!-- Where cargo put lazymail_core.dll for the platform being built. -->
     <WebDist>$(MSBuildThisFileDirectory)..\..\web\dist\</WebDist>
     <CoreDir Condition="'$(CoreDir)' == ''">$(MSBuildThisFileDirectory)..\..\target\release\</CoreDir>

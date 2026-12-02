@@ -74,6 +74,19 @@ public sealed partial class MainWindow : Window
         if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page, new PageArgs(Host, settings));
     }
 
+    // Up and Down move between the rail entries and select the one reached, as the navigation pane did.
+    void OnRailKey(object sender, KeyRoutedEventArgs e)
+    {
+        var step = e.Key switch { VirtualKey.Up => -1, VirtualKey.Down => 1, _ => 0 };
+        if (step == 0 || e.OriginalSource is not RadioButton from) return;
+        var next = Rail.Children.IndexOf(from) + step;
+        if (next < 0 || next >= Rail.Children.Count) return;
+        var item = (RadioButton)Rail.Children[next];
+        item.IsChecked = true;
+        item.Focus(FocusState.Keyboard);
+        e.Handled = true;
+    }
+
     void OnOpenSettings(object sender, RoutedEventArgs e) => OpenSettings();
 
     void OpenSettings()

@@ -10,7 +10,7 @@ sealed record Accent(string Key, Rgb Light, Rgb LightWash, Rgb Dark, Rgb DarkWas
     public static readonly Accent Plum = new("plum", Rgb.Parse("#B0268F"), Rgb.Parse("#F8E8F3"), Rgb.Parse("#E975CA"), Rgb.Parse("#37222F"));
     public static readonly Accent Blue = new("blue", Rgb.Parse("#0067C0"), Rgb.Parse("#E2EEF9"), Rgb.Parse("#4CC2FF"), Rgb.Parse("#1F3547"));
 
-    public static IReadOnlyList<Accent> Fixed { get; } = [Green, Plum, Blue];
+    public static Accent[] Fixed { get; } = [Green, Plum, Blue];
 
     // The saved choice, or green when it is missing, unknown, or the system accent has no readable shade.
     public static Accent Pick(string? key, Accent? system) =>

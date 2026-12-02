@@ -49,7 +49,8 @@
             <StackPanel
                 x:Name="Rail"
                 x:Uid="Rail"
-                HorizontalAlignment="Center">
+                HorizontalAlignment="Center"
+                KeyDown="OnRailKey">
                 <RadioButton x:Uid="NavToday" Tag="Today" Style="{StaticResource AlazyRailItem}" GroupName="Rail" Checked="OnNavigate">
                     <StackPanel Spacing="3" HorizontalAlignment="Center">
                         <FontIcon Glyph="&#xE706;" FontSize="20" />

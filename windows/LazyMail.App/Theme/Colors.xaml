@@ -10,6 +10,7 @@
             <SolidColorBrush x:Key="AlazyTextSecondary" Color="#5F5851" />
             <SolidColorBrush x:Key="AlazyOnAccent" Color="#FFFFFF" />
             <SolidColorBrush x:Key="AlazySelected" Color="#ECE6DC" />
+            <SolidColorBrush x:Key="AlazySelectedBorder" Color="Transparent" />
             <SolidColorBrush x:Key="AlazyNoticeBackground" Color="#FFF1CC" />
             <SolidColorBrush x:Key="AlazyNoticeText" Color="#5D4500" />
             <!-- Accent brushes: Appearance changes their colours when the person picks another accent; the mark stays the app's green. -->
@@ -61,6 +62,7 @@
             <SolidColorBrush x:Key="AlazyTextSecondary" Color="#B9B2AA" />
             <SolidColorBrush x:Key="AlazyOnAccent" Color="#1C1C1E" />
             <SolidColorBrush x:Key="AlazySelected" Color="#38342F" />
+            <SolidColorBrush x:Key="AlazySelectedBorder" Color="Transparent" />
             <SolidColorBrush x:Key="AlazyNoticeBackground" Color="#4A3B00" />
             <SolidColorBrush x:Key="AlazyNoticeText" Color="#FFE9A0" />
             <!-- Accent brushes: Appearance changes their colours when the person picks another accent; the mark stays the app's green. -->
@@ -112,7 +114,9 @@
             <SolidColorBrush x:Key="AlazyText" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="AlazyTextSecondary" Color="{ThemeResource SystemColorGrayTextColor}" />
             <SolidColorBrush x:Key="AlazyOnAccent" Color="{ThemeResource SystemColorHighlightTextColor}" />
+            <!-- The window colour carries no fill, so a selected tile gets an outline instead. -->
             <SolidColorBrush x:Key="AlazySelected" Color="{ThemeResource SystemColorWindowColor}" />
+            <SolidColorBrush x:Key="AlazySelectedBorder" Color="{ThemeResource SystemColorWindowTextColor}" />
             <SolidColorBrush x:Key="AlazyNoticeBackground" Color="{ThemeResource SystemColorHighlightColor}" />
             <SolidColorBrush x:Key="AlazyNoticeText" Color="{ThemeResource SystemColorHighlightTextColor}" />
             <SolidColorBrush x:Key="AlazyAccent" Color="{ThemeResource SystemColorHotlightColor}" />
