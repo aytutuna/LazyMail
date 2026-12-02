@@ -17,6 +17,39 @@ public class SettingsModelTests
     }
 
     [Fact]
+    public void TheMailSettingsAreReadFromTheSyncedStoreOnly()
+    {
+        // The inbox reads these through SyncedKeys; a device.json copy under the old names would be ignored by Settings.
+        var local = LocalKeyNames().ToHashSet();
+        Assert.DoesNotContain("conversationList", local);
+        Assert.DoesNotContain("markRead", local);
+        Assert.Equal("mail.conversations", SyncedKeys.Conversations);
+        Assert.Equal("mail.markRead", SyncedKeys.MarkRead);
+    }
+
+    [Fact]
+    public void TheFirstAccountsWaitingDefaultIsWhatTheNotificationsPageShows()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "alazy-settings-" + Guid.NewGuid() + ".json");
+        try
+        {
+            var defaults = new NotifyDefaults(new LocalSettings(file), () => Task.FromResult<Dictionary<string, string>?>(null), (_, _) => Task.CompletedTask);
+            var first = SyncedKeys.NotifyAccount("a@x.com");
+            var second = SyncedKeys.NotifyAccount("b@x.com");
+            _ = defaults.Add("a@x.com", 0);
+            _ = defaults.Add("b@x.com", 1);
+            Assert.Equal(Notify.All, Notify.Parse(defaults.Effective(first, null)));
+            Assert.Equal(Notify.None, Notify.Parse(defaults.Effective(second, null)));
+            var synced = new Dictionary<string, string> { [first] = Notify.None };
+            Assert.Equal(Notify.None, Notify.Parse(defaults.Effective(first, synced)));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
     public void TheSharedSettingsAreSyncedAndNotAlsoKeptOnTheDevice()
     {
         string[] shared =

@@ -14,6 +14,14 @@ sealed class NotifyDefaults(LocalSettings local, Func<Task<Dictionary<string, st
         return Flush();
     }
 
+    // What the account notifies as: the synced value, else the default still waiting on this PC
+    // for the sync to become ready, else quiet.
+    public string? Effective(string key, IReadOnlyDictionary<string, string>? synced)
+    {
+        if (synced?.GetValueOrDefault(key) is { } value) return value;
+        return local.Get<Dictionary<string, string>>(LocalKeys.PendingNotify, []).GetValueOrDefault(key);
+    }
+
     public async Task Flush()
     {
         await one.WaitAsync();

@@ -10,7 +10,6 @@ sealed class NotificationsSection(SettingsContext ctx) : SettingsSection(ctx, "S
 
     protected override async Task Fill(StackPanel into)
     {
-        await Host.Notify.Flush();
         var values = await SyncedValues();
         var synced = values is not null;
         string? Get(string key) => values?.GetValueOrDefault(key);
@@ -23,7 +22,7 @@ sealed class NotificationsSection(SettingsContext ctx) : SettingsSection(ctx, "S
             var key = SyncedKeys.NotifyAccount(account.Address);
             var picker = Pick("NotifyAccount",
                 [new(Notify.All, Strings.Get("NotifyAll")), new(Notify.None, Strings.Get("NotifyNone"))],
-                Notify.Parse(Get(key)), value => Put(key, value), synced);
+                Notify.Parse(Host.Notify.Effective(key, values)), value => Put(key, value), synced);
             picker.Header = string.Format(Strings.Get("NotifyAccountNamed"), account.Address);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(picker, (string)picker.Header);
             into.Children.Add(picker);

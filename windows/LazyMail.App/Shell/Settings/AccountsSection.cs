@@ -13,7 +13,6 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
 
     protected override async Task Fill(StackPanel into)
     {
-        await Host.Notify.Flush();
         var accounts = await Host.Read(c => c.Accounts());
         into.Children.Add(Heading("AccountsMail"));
         if (accounts.Length == 0) into.Children.Add(Note(Strings.Get("AccountsNone")));
