@@ -168,10 +168,10 @@ fn html_body(i: usize, subject: &str) -> String {
 
 impl Shared {
     /// Fills a local account with `count` generated messages, in the Inbox, Sent and Archive
-    /// folders, some in threads, some with attachments, some as HTML with a picture inside the
-    /// message and one fetched from the web. Then the account becomes the sync account with
-    /// its settings folder in memory, so settings, rules, the lease and `automation_pass` work
-    /// without a server.
+    /// folders, some in threads (one with a reply in the Trash), some with attachments, some as
+    /// HTML with a picture inside the message and one fetched from the web. Then the account
+    /// becomes the sync account with its settings folder in memory, so settings, rules, the
+    /// lease and `automation_pass` work without a server.
     pub(crate) async fn seed_demo_mailbox(&self, account_id: &str, count: u32) -> Result<u32> {
         let acc = self.account(account_id)?;
         if acc.mode() != lazymail_accounts::MailAccess::None {
@@ -193,7 +193,7 @@ impl Shared {
         let sent = store.upsert_folder("Sent", Some("sent"))?.id;
         let archive = store.upsert_folder("Archive", Some("archive"))?.id;
         store.upsert_folder("Drafts", Some("drafts"))?;
-        store.upsert_folder("Trash", Some("trash"))?;
+        let trash = store.upsert_folder("Trash", Some("trash"))?.id;
         // Seeding again adds to what is there, with ids that do not repeat.
         let base = store.last_arrival()? as usize;
         store.atomic(|s| {
@@ -229,6 +229,9 @@ impl Shared {
                         sent
                     } else if i % 10 == 4 {
                         archive
+                    } else if i % 30 == 11 {
+                        // A reply deleted from a conversation that is otherwise in the Inbox.
+                        trash
                     } else {
                         inbox
                     },
@@ -246,7 +249,8 @@ impl Shared {
                     date: now - (count - k) as i64 * 1020,
                     size: 4000 + (i as u32 % 50) * 100,
                     flags: Flags {
-                        seen: own_mail || i % 4 != 0,
+                        // Every twelfth conversation has an unread message before its unread reply.
+                        seen: own_mail || (i % 4 != 0 && i % 12 != 7),
                         flagged: i % 17 == 5,
                         ..Flags::default()
                     },
