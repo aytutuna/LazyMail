@@ -1405,7 +1405,7 @@ fn marks_are_counted_in_document_order_across_elements() {
         "a{}",
         "&#xf90;&#xf91;&#xf92;&#xf94;<span></span>".repeat(20)
     );
-    assert_eq!(marks_in(&fragment(&tibetan).html), 3);
+    assert_eq!(marks_in(&fragment(&tibetan).html), 4);
     // A new base letter starts a new count, in another element too.
     let c = fragment("<p>a&#x301;&#x302;&#x303;<b>e&#x301;&#x302;&#x303;</b></p>");
     assert_eq!(marks_in(&c.html), 4, "{}", c.html);
@@ -1982,7 +1982,7 @@ const STACKS: [(&str, &str, &str, usize); 19] = [
     (
         "tibetan",
         "\u{f40}",
-        "\u{f71}\u{f72}\u{f74}\u{f7a}\u{f7b}\u{f7c}",
+        "\u{f71}\u{f72}\u{f74}\u{f7e}\u{f7a}\u{f7b}",
         4,
     ),
     (
@@ -2271,17 +2271,23 @@ fn a_stacked_letter_keeps_the_marks_of_its_own() {
 }
 
 #[test]
-fn subjoined_letters_are_capped_at_three_on_one_base() {
-    for (name, base, marks) in [
+fn subjoined_letters_are_capped_on_one_base() {
+    for (name, base, marks, kept) in [
         (
             "marchen",
             '\u{11c72}',
             "\u{11c9c}\u{11caf}\u{11c96}\u{11ca6}",
+            3,
         ),
-        ("tibetan", '\u{f40}', "\u{f90}\u{f91}\u{f92}\u{f94}"),
+        (
+            "tibetan",
+            '\u{f40}',
+            "\u{f90}\u{f91}\u{f92}\u{f94}\u{f95}",
+            4,
+        ),
     ] {
         let c = fragment(&format!("<p>{base}{marks}</p>"));
-        assert_eq!(c.html.chars().count(), "<p></p>".len() + 4, "{name}");
+        assert_eq!(c.html.chars().count(), "<p></p>".len() + 1 + kept, "{name}");
         assert!(c.shortened, "{name}");
     }
 }
@@ -2328,6 +2334,95 @@ fn an_arabic_annotation_mark_below_counts_with_the_marks_below() {
     // kasra, subscript alef and turned damma below all draw below
     let c = fragment("<p>\u{628}\u{650}\u{656}\u{8e3}</p>");
     assert_eq!(c.html, "<p>\u{628}\u{650}\u{656}</p>");
+    assert!(c.shortened);
+    // small low noon with kasra has the class of a mark above but draws below
+    for html in [
+        "<p>\u{628}\u{65c}\u{8d9}\u{656}</p>",
+        "<p>\u{628}\u{65f}\u{8d9}\u{656}</p>",
+    ] {
+        let c = fragment(html);
+        assert_eq!(c.html, html.replace('\u{656}', ""));
+        assert!(c.shortened);
+    }
+}
+
+#[test]
+fn a_vowel_sign_after_a_four_letter_stack_stays() {
+    for text in [
+        "\u{c15}\u{c3e}\u{c30}\u{c4d}\u{c24}\u{c4d}\u{c38}\u{c4d}\u{c28}\u{c4d}\u{c2f}\u{c47}\u{c28}",
+        "\u{c95}\u{cbe}\u{cb0}\u{ccd}\u{ca4}\u{ccd}\u{cb8}\u{ccd}\u{ca8}\u{ccd}\u{caf}\u{cc7}\u{ca8}",
+        "\u{c15}\u{c3e}\u{c30}\u{c4d}\u{c24}\u{c4d}\u{c38}\u{c4d}\u{c28}\u{c4d}\u{c2f}\u{c3e}\u{c24}\u{c4d}",
+    ] {
+        let html = format!("<p>{text}</p>");
+        let c = fragment(&html);
+        assert_eq!(c.html, html);
+        assert!(!c.shortened);
+    }
+}
+
+#[test]
+fn a_virama_straight_after_another_is_a_repeated_mark() {
+    for (text, kept) in [
+        ("\u{c80}\u{ccd}\u{ccd}\u{ccd}\u{ccd}", "\u{c80}\u{ccd}"),
+        ("\u{c15}\u{c4d}\u{c4d}\u{c4d}\u{c4d}", "\u{c15}\u{c4d}"),
+        ("\u{1780}\u{17d2}\u{17d2}", "\u{1780}\u{17d2}"),
+    ] {
+        let c = fragment(&format!("<p>{text}</p>"));
+        assert_eq!(c.html, format!("<p>{kept}</p>"));
+        assert!(c.shortened);
+    }
+}
+
+#[test]
+fn indopak_sukun_keeps_the_marks_that_go_with_it() {
+    // 2:27 iqlab meem, 2:19 madd, 2:7 waqf sign after a zero width space
+    for text in [
+        "\u{645}\u{650}\u{646}\u{6e1}\u{6e2}",
+        "\u{649}\u{6e1}\u{6e4}",
+        "\u{648}\u{6e1}\u{6e4}",
+        "\u{645}\u{6e1}\u{200b}\u{615}",
+    ] {
+        let html = format!("<p>{text}</p>");
+        let c = fragment(&html);
+        assert_eq!(c.html, html);
+        assert!(!c.shortened);
+    }
+}
+
+#[test]
+fn an_annotation_mark_and_three_waqf_signs_are_too_tall() {
+    for text in [
+        "\u{628}\u{8d4}\u{6d6}\u{6d7}\u{6d9}",
+        "\u{644}\u{8d4}\u{6d6}\u{6d7}\u{6da}",
+        "\u{628}\u{8d6}\u{6d6}\u{6d7}\u{6d8}",
+    ] {
+        let c = fragment(&format!("<p>{text}</p>"));
+        assert!(c.shortened, "{text:?}");
+        assert!(!c.html.contains('\u{6d7}'), "{text:?}");
+    }
+    // a waqf sign beside an annotation mark, and three waqf signs alone, stay
+    for text in ["\u{628}\u{8d4}\u{6d6}", "\u{628}\u{6d6}\u{6d7}\u{6d9}"] {
+        let html = format!("<p>{text}</p>");
+        assert_eq!(fragment(&html).html, html);
+    }
+}
+
+#[test]
+fn tibetan_keeps_one_vowel_above_and_one_sign() {
+    let c = fragment("<p>\u{f40}\u{f72}\u{f7a}\u{f7c}\u{f80}</p>");
+    assert_eq!(c.html, "<p>\u{f40}\u{f72}</p>");
+    assert!(c.shortened);
+    let c = fragment("<p>\u{f40}\u{f7a}\u{f7b}\u{f7c}\u{f7d}</p>");
+    assert_eq!(c.html, "<p>\u{f40}\u{f7a}</p>");
+    // a vowel above, one below and an anusvara, as in real mantras
+    let html = "<p>\u{f67}\u{f71}\u{f74}\u{f7c}\u{f7e}</p>";
+    assert_eq!(fragment(html).html, html);
+}
+
+#[test]
+fn greek_capitals_do_not_take_three_marks_above() {
+    let c = fragment("<p>\u{3a9}\u{304}\u{313}\u{342}</p>");
+    assert_eq!(c.html, "<p>\u{3a9}\u{304}\u{313}</p>");
     assert!(c.shortened);
 }
 

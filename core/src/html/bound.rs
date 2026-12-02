@@ -53,8 +53,10 @@ const MAX_GENERIC_MARKS: u32 = 2;
 const MAX_OTHER_MARKS: u32 = 2;
 /// The IndoPak Quran puts up to three waqf signs on one letter (2:2, رَيْبَۛۚۖ).
 const MAX_WAQF: u32 = 3;
-/// Subjoined letters (Tibetan, Marchen) and below vowel signs (the Indic scripts) one letter keeps.
+/// Subjoined letters one letter keeps: Marchen three, Tibetan four (the Sanskrit cluster rtsny).
 const MAX_SUBJOINED: u32 = 3;
+const MAX_SUBJOINED_TIBETAN: u32 = 4;
+/// Below vowel signs (the Indic scripts) one letter keeps.
 const MAX_BELOW_VOWELS: u32 = 2;
 /// Letters stacked under a base by a virama or a subjoiner: two in real Southeast Asian text
 /// (Khmer ស្ត្រី), four in the Telugu and Kannada spelling of Sanskrit (కార్త్స్న్య).
@@ -158,8 +160,23 @@ fn stacker(c: char) -> Option<u32> {
     }
 }
 
+/// Marks whose combining class says above although they draw below the letter.
+fn draws_below(c: char) -> bool {
+    c == '\u{8d9}'
+}
+
 fn subjoined(c: char) -> bool {
     matches!(c, '\u{f90}'..='\u{fbc}' | '\u{11c92}'..='\u{11ca7}' | '\u{11caa}'..='\u{11cb0}')
+}
+
+/// Tibetan vowel signs above the letter: i, e, ai, o, au and reversed i. Real text has one.
+fn tibetan_vowel_above(c: char) -> bool {
+    matches!(c, '\u{f72}' | '\u{f7a}'..='\u{f7d}' | '\u{f80}')
+}
+
+/// Tibetan anusvara-type signs, one beside the vowel above.
+fn tibetan_sign_above(c: char) -> bool {
+    matches!(c, '\u{f7e}' | '\u{f82}' | '\u{f83}')
 }
 
 /// Vowel signs that hang under the letter in the Indic scripts (u, uu, vocalic r, rr, l, ll).
@@ -204,6 +221,7 @@ fn class(c: char) -> Class {
         | '\u{483}'..='\u{489}'
         | '\u{64b}'..='\u{652}'
         | '\u{656}'..='\u{65f}'
+        | '\u{6e1}'
         | '\u{e31}'
         | '\u{e34}'..='\u{e37}'
         | '\u{e47}'..='\u{e4e}'
@@ -217,7 +235,8 @@ fn class(c: char) -> Class {
         | '\u{fe20}'..='\u{fe2f}' => Class::Generic,
         '\u{6d6}'..='\u{6dc}' => Class::Waqf,
         '\u{610}'..='\u{61a}'
-        | '\u{6df}'..='\u{6ed}'
+        | '\u{6df}'..='\u{6e0}'
+        | '\u{6e2}'..='\u{6ed}'
         | '\u{897}'..='\u{89f}'
         | '\u{8ca}'..='\u{8ff}' => Class::Annotation,
         '\u{653}'..='\u{655}' | '\u{670}' | '\u{951}'..='\u{954}' | '\u{1cd0}'..='\u{1cff}' => {
@@ -296,10 +315,12 @@ struct Run {
     spacing: u32,
     subjoined: u32,
     below_vowels: u32,
+    tibetan_above: u32,
+    tibetan_sign: u32,
     stacked: u32,
     /// A stacker came last, so a letter that follows is stacked under the base.
     pending: bool,
-    /// The base is Greek: a length mark, a breathing and an accent may all sit above it.
+    /// The base is alpha, iota or upsilon, the vowels that take length marks: a length mark, a breathing and an accent may all sit above it.
     greek: bool,
     /// Which of those three kinds are above so far (1, 2 and 4), 8 for anything else.
     greek_kinds: u8,
@@ -321,7 +342,7 @@ impl Run {
         // By canonical combining class: 200 to 213, 218 to 226, 233 (double below) and 240 draw
         // below, as do 29 and 32 (Arabic kasratan and kasra, which sit among the above classes);
         // 214 and 216 are attached above, 228 above left, the rest above.
-        let low = matches!(ccc, 29 | 32 | 200..=213 | 218..=226 | 233 | 240);
+        let low = matches!(ccc, 29 | 32 | 200..=213 | 218..=226 | 233 | 240) || draws_below(d);
         let within = match class(d) {
             Class::Generic => {
                 if low {
@@ -338,11 +359,11 @@ impl Run {
             }
             Class::Waqf => {
                 self.waqf += 1;
-                self.waqf <= MAX_WAQF
+                self.waqf <= MAX_WAQF && (self.annotation == 0 || self.waqf <= 1)
             }
             Class::Annotation => {
                 self.annotation += 1;
-                let mut within = self.annotation <= 1;
+                let mut within = self.annotation <= 1 && self.waqf <= 1;
                 if low {
                     self.below += 1;
                     within &= self.below <= MAX_GENERIC_MARKS;
@@ -352,7 +373,18 @@ impl Run {
             Class::Deep => {
                 if subjoined(d) {
                     self.subjoined += 1;
-                    self.subjoined <= MAX_SUBJOINED
+                    self.subjoined
+                        <= if d.script() == Script::Tibetan {
+                            MAX_SUBJOINED_TIBETAN
+                        } else {
+                            MAX_SUBJOINED
+                        }
+                } else if tibetan_vowel_above(d) {
+                    self.tibetan_above += 1;
+                    self.tibetan_above <= 1
+                } else if tibetan_sign_above(d) {
+                    self.tibetan_sign += 1;
+                    self.tibetan_sign <= 1
                 } else if below_vowel(d) {
                     self.below_vowels += 1;
                     self.below_vowels <= MAX_BELOW_VOWELS
@@ -366,13 +398,14 @@ impl Run {
 }
 
 impl Run {
-    /// A virama or subjoiner stacks the next letter under the base. Repeats are real here (Khmer
-    /// writes two), so only the count limits them.
+    /// A virama or subjoiner stacks the next letter under the base. It has a count of its own and
+    /// stays out of the total, so the marks of the last stacked letter still fit; one that comes
+    /// straight after another, with no letter between, is a repeated mark.
     fn stack(&mut self, limit: u32) -> bool {
-        self.stacked += 1;
-        self.total += 1;
+        let repeated = self.pending;
         self.pending = true;
-        self.stacked <= limit && self.total <= MAX_MARKS
+        self.stacked += 1;
+        !repeated && self.stacked <= limit
     }
 
     /// Marks above that a letter keeps. Greek bases take a third when it completes a length mark,
@@ -432,7 +465,7 @@ fn cap_marks(run: &mut Run, text: &str, cut: &mut bool) -> String {
                     fits &= marks.spacing <= MAX_MARKS;
                 } else {
                     (base, marks, fits) = (true, Run::default(), true);
-                    marks.greek = d.script() == Script::Greek;
+                    marks.greek = matches!(d, '\u{3b1}' | '\u{3b9}' | '\u{3c5}');
                     earlier = [None; 6];
                 }
             }
