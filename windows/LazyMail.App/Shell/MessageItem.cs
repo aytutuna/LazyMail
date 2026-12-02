@@ -161,12 +161,13 @@ sealed class MessageItem : UserControl
         // Pictures that belong to the email's own layout are shown in it, not offered as files.
         foreach (var a in message.Attachments.Where(a => !(a.ContentId is not null && a.Mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase))))
         {
+            var shown = AttachmentFile.CleanName(a.Filename);
             var button = new Button
             {
                 Style = (Style)Application.Current.Resources["AlazyQuietButton"],
-                Content = new TextBlock { Text = $"{a.Filename}  {Size(a.Size)}" },
+                Content = new TextBlock { Text = $"{shown}  {Size(a.Size)}" },
             };
-            AutomationProperties.SetName(button, string.Format(Strings.Get("AttachmentSave"), a.Filename));
+            AutomationProperties.SetName(button, string.Format(Strings.Get("AttachmentSave"), shown));
             AutomationProperties.SetAutomationId(button, "AttachmentSave");
             button.Click += async (_, _) =>
             {

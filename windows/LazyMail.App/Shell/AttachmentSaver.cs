@@ -12,17 +12,17 @@ static class AttachmentSaver
     public static async Task<string> Save(Window owner, XamlRoot root, CoreHost host, string accountId, long messageId, AttachmentInfo attachment)
     {
         var name = AttachmentFile.CleanName(attachment.Filename);
-        if (AttachmentFile.Warns(name) && !await Confirm(root, name)) return "";
-
-        var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(name) };
-        WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(owner));
-        var extension = Path.GetExtension(name);
-        var label = extension.Length > 0 ? extension.TrimStart('.').ToUpperInvariant() : Strings.Get("AttachmentAnyFile");
-        picker.FileTypeChoices.Add(label, [extension.Length > 0 ? extension : "."]);
-        if (await picker.PickSaveFileAsync() is not { } file) return "";
-
         try
         {
+            if (AttachmentFile.Warns(name) && !await Confirm(root, name)) return "";
+
+            var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(name) };
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(owner));
+            var extension = Path.GetExtension(name);
+            var label = extension.Length > 0 ? extension.TrimStart('.').ToUpperInvariant() : Strings.Get("AttachmentAnyFile");
+            picker.FileTypeChoices.Add(label, [extension.Length > 0 ? extension : "."]);
+            if (await picker.PickSaveFileAsync() is not { } file) return "";
+
             var data = await host.Read(c => c.Attachment(accountId, messageId, attachment.Id));
             await Task.Run(() => AttachmentFile.Save(file.Path, data));
             return string.Format(Strings.Get("AttachmentSaved"), file.Name);
