@@ -2113,3 +2113,74 @@ fn generic_marks_are_capped_on_each_side() {
     let mixed = fragment("<p>a\u{300}\u{316}\u{301}\u{317}\u{302}\u{318}</p>");
     assert_eq!(mixed.html, "<p>a\u{300}\u{316}\u{301}\u{317}</p>");
 }
+
+#[test]
+fn gurung_khema_vowel_signs_keep_their_marks() {
+    for sign in ['\u{16121}', '\u{16126}', '\u{16127}', '\u{16128}'] {
+        let html = format!("<p>\u{16100}{sign}</p>");
+        for c in both(&html) {
+            assert_eq!(c.html, html, "{sign:?}");
+            assert!(!c.shortened);
+        }
+    }
+}
+
+fn is_mark_or_spacing(c: char) -> bool {
+    use unicode_general_category::{get_general_category, GeneralCategory as G};
+    matches!(
+        get_general_category(c),
+        G::NonspacingMark | G::SpacingMark | G::EnclosingMark
+    )
+}
+
+#[test]
+fn every_mark_alone_on_a_letter_of_its_script_comes_through() {
+    use unicode_general_category::{get_general_category, GeneralCategory as G};
+    use unicode_script::{Script, UnicodeScript};
+    let mut bases = std::collections::HashMap::new();
+    for c in (0..0x11_0000).filter_map(char::from_u32) {
+        if matches!(
+            get_general_category(c),
+            G::OtherLetter | G::UppercaseLetter | G::LowercaseLetter | G::ModifierLetter
+        ) {
+            bases.entry(c.script()).or_insert(c);
+        }
+    }
+    let mut bad = Vec::new();
+    for c in (0..0x11_0000).filter_map(char::from_u32) {
+        if !is_mark_or_spacing(c) {
+            continue;
+        }
+        let base = match c.script() {
+            Script::Inherited | Script::Common | Script::Unknown => 'a',
+            s => bases.get(&s).copied().unwrap_or('a'),
+        };
+        let html = format!("<p>{base}{c}</p>");
+        if fragment(&html).html != html || email(&html).html != html {
+            bad.push(format!("U+{:04X} on U+{:04X}", c as u32, base as u32));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn every_precomposed_letter_alone_comes_through() {
+    use unicode_general_category::{get_general_category, GeneralCategory as G};
+    let nfd = icu_normalizer::DecomposingNormalizer::new_nfd();
+    let mut bad = Vec::new();
+    let mut buf = [0; 4];
+    for c in (0xc0..0x11_0000).filter_map(char::from_u32) {
+        if !matches!(
+            get_general_category(c),
+            G::OtherLetter | G::UppercaseLetter | G::LowercaseLetter | G::ModifierLetter
+        ) || nfd.normalize(c.encode_utf8(&mut buf)).chars().count() == 1
+        {
+            continue;
+        }
+        let html = format!("<p>{c}</p>");
+        if fragment(&html).html != html {
+            bad.push(format!("U+{:04X}", c as u32));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}

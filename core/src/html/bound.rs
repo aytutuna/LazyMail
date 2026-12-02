@@ -225,7 +225,8 @@ fn class(c: char) -> Class {
             | Script::Cham
             | Script::Buginese
             | Script::Tai_Viet
-            | Script::Rejang => Class::Deep,
+            | Script::Rejang
+            | Script::Gurung_Khema => Class::Deep,
             _ => Class::Other,
         },
     }
@@ -246,9 +247,11 @@ struct Run {
 }
 
 impl Run {
-    /// Counts a nonspacing mark and says whether the letter is still within every cap.
-    fn add(&mut self, d: char) -> bool {
-        if self.seen.contains(&Some(d)) {
+    /// Counts a nonspacing mark and says whether the letter is still within every cap. `earlier`
+    /// holds the marks that came before the character `d` is a part of: a repeat of one of those
+    /// is crafted, while two equal marks in one character's decomposition are real text.
+    fn add(&mut self, d: char, earlier: &[Option<char>; 6]) -> bool {
+        if earlier.contains(&Some(d)) {
             return false;
         }
         if let Some(slot) = self.seen.iter_mut().find(|s| s.is_none()) {
@@ -304,14 +307,16 @@ fn cap_marks(run: &mut Run, text: &str) -> String {
             out.push(c);
         } else {
             let (mut base, mut marks, mut fits) = (false, *run, true);
+            let mut earlier = run.seen;
             for d in nfd.normalize(c.encode_utf8(&mut buf)).chars() {
                 if is_mark(d) {
-                    fits &= marks.add(d);
+                    fits &= marks.add(d, &earlier);
                 } else if spacing_mark(d) {
                     marks.spacing += 1;
                     fits &= marks.spacing <= MAX_MARKS;
                 } else {
                     (base, marks, fits) = (true, Run::default(), true);
+                    earlier = [None; 6];
                 }
             }
             if base || fits {
