@@ -9,6 +9,8 @@ public partial class App : Application
     internal static App? Running { get; private set; }
 
     private MainWindow? window;
+
+    internal Window? Main => window;
     private Window? stopped;
 
     public App()
@@ -50,6 +52,9 @@ public partial class App : Application
             stopped.Activate();
             return;
         }
+#if DEMO_MAILBOX
+        await DemoMailbox.Prepare(host);
+#endif
         Appearance.Apply(Appearance.Current(settings));
         window = new MainWindow(host, settings);
         window.Closed += (_, _) => host.Dispose();

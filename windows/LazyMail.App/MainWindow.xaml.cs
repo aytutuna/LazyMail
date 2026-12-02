@@ -71,7 +71,7 @@ public sealed partial class MainWindow : Window
             "Organize" => typeof(OrganizePage),
             _ => null,
         };
-        if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page);
+        if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page, new PageArgs(Host, settings));
     }
 
     void OnOpenSettings(object sender, RoutedEventArgs e) => OpenSettings();

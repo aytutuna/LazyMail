@@ -1,5 +1,4 @@
 using uniffi.lazymail_core;
-using CoreView = uniffi.lazymail_core.MailView;
 
 namespace LazyMail;
 

@@ -1,38 +1,485 @@
+using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Navigation;
+using uniffi.lazymail_core;
+using Windows.System;
+using Microsoft.UI.Text;
 
 namespace LazyMail;
 
 public sealed partial class InboxPage : Page
 {
-    readonly MailView mail = new() { Visibility = Visibility.Collapsed };
+    // How far from the end of the list the next page is asked for.
+    const int LoadAhead = 12;
+    const int PageSize = 50;
+
+    static readonly (string Role, string Name)[] Mailboxes =
+    [
+        ("inbox", "MailboxInbox"),
+        ("sent", "MailboxSent"),
+        ("drafts", "MailboxDrafts"),
+        ("archive", "MailboxArchive"),
+        ("trash", "MailboxTrash"),
+        ("junk", "MailboxJunk"),
+    ];
+
+    readonly Shortcuts shortcuts = new();
+    readonly OneShotTimer refresh = new();
+    readonly OneShotTimer statusClear = new();
+    CoreHost host = null!;
+    LocalSettings settings = null!;
+    InboxSource source = null!;
+    MailActions actions = null!;
+    Pager<MailRow> pager = null!;
+    ThreadView thread = null!;
+    string role = "inbox";
+    MailRow? open;
+    bool quiet;
+    bool ready;
 
     public InboxPage()
     {
         InitializeComponent();
-#if FIXTURE
-        // For the screenshot runs: WinUI's own accent controls should follow the accent.
-        if (Environment.GetEnvironmentVariable("ALAZY_THEME") is not null)
-        {
-            TitleColumn.Children.Add(new Button { Content = "Primary button", Style = (Style)Application.Current.Resources["AlazyPrimaryButton"] });
-            TitleColumn.Children.Add(new HyperlinkButton { Content = "A link" });
-        }
-#endif
-        MailHost.Children.Add(mail);
-        mail.LinkRequested += OnLink;
+        KeyDown += OnKey;
+        foreach (var (boxRole, name) in Mailboxes) Mailbox.Items.Add(new ComboBoxItem { Content = Strings.Get(name), Tag = boxRole });
+        Mailbox.SelectedIndex = 0;
+        ReadButton.Label = Strings.Get("ReadButtonUnread");
+        UpdateTitle();
     }
 
-    // The page opens with no email selected; the list that selects one comes with the inbox.
-    internal async Task ShowMessage(MailContent content)
+    internal static Visibility IsUnread(int unread) => unread > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    internal static Visibility IsMany(int count) => count > 1 ? Visibility.Visible : Visibility.Collapsed;
+
+    internal static Windows.UI.Text.FontWeight Weight(int unread) => unread > 0 ? FontWeights.SemiBold : FontWeights.Normal;
+
+    internal static string TimeOf(DateTimeOffset date) =>
+        MailRow.TimeText(date, DateTimeOffset.Now, Strings.Get("ListYesterday"), CultureInfo.CurrentCulture);
+
+    protected override async void OnNavigatedTo(NavigationEventArgs e)
     {
+        var args = (PageArgs)e.Parameter;
+        host = args.Host;
+        settings = args.Settings;
+        source = new InboxSource(host) { Single = !settings.Get(LocalKeys.ConversationList, true) };
+        actions = new MailActions(host);
+        ConversationsToggle.IsChecked = !source.Single;
+        var window = App.Running!.Main!;
+        thread = new ThreadView(host, settings, window);
+        thread.LinkRequested += OnLink;
+        thread.Seen += OnSeen;
+        thread.Status += s => Say(s);
+        thread.Visibility = Visibility.Collapsed;
+        MailHost.Children.Add(thread);
+        pager = new Pager<MailRow>(PageSize, source.Fetch, r => r.Key);
+        List.ItemsSource = pager.Items;
+        host.Event += OnCore;
+        ready = true;
+        await Reload();
+    }
+
+    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    {
+        ready = false;
+        host.Event -= OnCore;
+        refresh.Stop();
+        statusClear.Stop();
+        thread.Clear();
+        MailHost.Children.Remove(thread);
+    }
+
+    async Task Reload()
+    {
+        quiet = true;
+        try
+        {
+            await pager.Reset();
+        }
+        catch (Exception)
+        {
+            Say(Strings.Get("ListFailed"));
+        }
+        finally
+        {
+            quiet = false;
+        }
+        AfterLoad();
+        await UpdateCount();
+    }
+
+    void AfterLoad()
+    {
+        EmptyList.Visibility = pager.Items.Count == 0 && !pager.HasMore ? Visibility.Visible : Visibility.Collapsed;
+        if (pager.Items.Count == 0) ShowNone();
+    }
+
+    void ShowNone()
+    {
+        open = null;
+        thread.Clear();
+        thread.Visibility = Visibility.Collapsed;
+        NoMessage.Visibility = Visibility.Visible;
+        UpdateButtons();
+    }
+
+    async Task UpdateCount()
+    {
+        var wanted = role;
+        var unread = await host.Read(c => c.Accounts().Sum(a => c.Views(a.Id).FirstOrDefault(v => v.Role == wanted)?.Unread ?? 0u));
+        if (wanted == role) UnreadCount.Text = unread > 0 ? string.Format(Strings.Get("ListUnread"), unread) : "";
+    }
+
+    void UpdateTitle() => ListTitle.Text = Strings.Get(Mailboxes.First(m => m.Role == role).Name);
+
+    void OnCore(CoreEvent e)
+    {
+        if (e is CoreEvent.FolderSynced) refresh.Start(TimeSpan.FromMilliseconds(400), async () => await Refresh());
+    }
+
+    async Task Refresh()
+    {
+        if (!ready) return;
+        var keep = open?.Key;
+        quiet = true;
+        try
+        {
+            await pager.Refresh();
+            // The row is a new object when its counts changed; the open one follows it.
+            if (keep is { } key && pager.Items.FirstOrDefault(r => r.Key == key) is { } row)
+            {
+                List.SelectedItem = row;
+                open = row;
+            }
+        }
+        catch (Exception)
+        {
+            // The next change brings another try.
+        }
+        finally
+        {
+            quiet = false;
+        }
+        AfterLoad();
+        await UpdateCount();
+    }
+
+    void OnContainer(ListViewBase sender, ContainerContentChangingEventArgs args)
+    {
+        if (args.ItemIndex >= pager.Items.Count - LoadAhead && pager.HasMore) _ = Load();
+    }
+
+    async Task Load()
+    {
+        try
+        {
+            await pager.LoadMore();
+        }
+        catch (Exception)
+        {
+            Say(Strings.Get("ListFailed"));
+        }
+        AfterLoad();
+    }
+
+    async void OnSelected(object sender, SelectionChangedEventArgs e)
+    {
+        if (quiet || List.SelectedItem is not MailRow row) return;
+        await Show(row);
+    }
+
+    async Task Show(MailRow row)
+    {
+        open = row;
         NoMessage.Visibility = Visibility.Collapsed;
-        mail.Visibility = Visibility.Visible;
-        await mail.Show(content);
+        thread.Visibility = Visibility.Visible;
+        UpdateButtons();
+        _ = FillMoveMenu(row);
+        await thread.Open(row);
+    }
+
+    // A message read in the thread counts as read in the list.
+    async void OnSeen(string accountId, MessageSummary message)
+    {
+        try
+        {
+            await actions.SetSeen(accountId, message);
+            await Refresh();
+        }
+        catch (Exception)
+        {
+            Say(Strings.Get("ActionFailed"));
+        }
     }
 
     async void OnLink(LinkDecision link)
     {
         if (link.Kind == LinkKind.Web) await LinkPrompt.AskAndOpen(XamlRoot, link.Uri!);
         // TODO: LinkKind.Compose opens a new message once compose exists.
+    }
+
+    void OnMailbox(object sender, SelectionChangedEventArgs e)
+    {
+        if (!ready || Mailbox.SelectedItem is not ComboBoxItem { Tag: string chosen } || chosen == role) return;
+        SetRole(chosen);
+    }
+
+    async void SetRole(string next)
+    {
+        role = next;
+        source.Role = next;
+        var at = Array.FindIndex(Mailboxes, m => m.Role == next);
+        if (Mailbox.SelectedIndex != at) Mailbox.SelectedIndex = at;
+        UpdateTitle();
+        EmptyTrashButton.Visibility = next == "trash" ? Visibility.Visible : Visibility.Collapsed;
+        ShowNone();
+        await Reload();
+    }
+
+    async void OnConversations(object sender, RoutedEventArgs e)
+    {
+        source.Single = ConversationsToggle.IsChecked != true;
+        settings.Set(LocalKeys.ConversationList, !source.Single);
+        ShowNone();
+        await Reload();
+    }
+
+    // What the buttons offer follows the open row: the read button says what it would do.
+    void UpdateButtons()
+    {
+        var has = open is not null;
+        foreach (var b in new AppBarButton[] { ArchiveButton, DeleteButton, MoveButton, ReadButton, FlagButton, PopOutButton, DeleteForeverButton })
+            b.IsEnabled = has;
+        ArchiveButton.IsEnabled = has && role != "archive";
+        ReadButton.Label = Strings.Get(open?.Unread > 0 ? "ReadButtonRead" : "ReadButtonUnread");
+    }
+
+    async Task FillMoveMenu(MailRow row)
+    {
+        try
+        {
+            var folders = await source.Folders(row.AccountId);
+            if (open != row) return;
+            MoveMenu.Items.Clear();
+            foreach (var f in folders.Where(f => f.Role != role))
+            {
+                var item = new MenuFlyoutItem { Text = f.Name };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, f.Name);
+                item.Click += async (_, _) => await Act(row, Strings.Get("StatusMoved"), r => actions.Move(r, role, f.Id));
+                MoveMenu.Items.Add(item);
+            }
+        }
+        catch (Exception)
+        {
+            MoveMenu.Items.Clear();
+        }
+    }
+
+    // Takes the row out of the list at once, selects its neighbour, then does the work. When the
+    // work fails the list is brought back from the core.
+    async Task Act(MailRow row, string said, Func<MailRow, Task> work)
+    {
+        quiet = true;
+        MailRow? next;
+        try
+        {
+            next = pager.Remove(row);
+            if (next is not null) List.SelectedItem = next;
+        }
+        finally
+        {
+            quiet = false;
+        }
+        var showing = next is not null ? Show(next) : Task.CompletedTask;
+        if (next is null) ShowNone();
+        try
+        {
+            await work(row);
+            Say(said);
+        }
+        catch (Exception)
+        {
+            Say(Strings.Get("ActionFailed"));
+            await Refresh();
+        }
+        await showing;
+        await UpdateCount();
+        AfterLoad();
+    }
+
+    async void OnArchive(object sender, RoutedEventArgs e) => await Archive();
+
+    async Task Archive()
+    {
+        if (open is { } row && role != "archive") await Act(row, Strings.Get("StatusArchived"), r => actions.Archive(r, role));
+    }
+
+    async void OnDelete(object sender, RoutedEventArgs e) => await Delete();
+
+    // In the Trash, delete means for good, and asks first.
+    async Task Delete()
+    {
+        if (open is not { } row) return;
+        if (role == "trash") await Forever(row);
+        else await Act(row, Strings.Get("StatusTrashed"), r => actions.Trash(r, role));
+    }
+
+    async void OnDeleteForever(object sender, RoutedEventArgs e)
+    {
+        if (open is { } row) await Forever(row);
+    }
+
+    async Task Forever(MailRow row)
+    {
+        if (await Confirm(Strings.Get("ForeverTitle"), Strings.Get("ForeverBody"), Strings.Get("ForeverDelete")))
+            await Act(row, Strings.Get("StatusDeleted"), r => actions.DeleteForever(r, role));
+    }
+
+    async void OnEmptyTrash(object sender, RoutedEventArgs e)
+    {
+        if (!await Confirm(Strings.Get("EmptyTrashTitle"), Strings.Get("EmptyTrashBody"), Strings.Get("EmptyTrashDo"))) return;
+        try
+        {
+            await actions.EmptyTrash();
+            Say(Strings.Get("StatusTrashEmptied"));
+        }
+        catch (Exception)
+        {
+            Say(Strings.Get("ActionFailed"));
+        }
+        await Reload();
+    }
+
+    async void OnToggleRead(object sender, RoutedEventArgs e)
+    {
+        if (open is not { } row) return;
+        await Quietly(async () =>
+        {
+            await actions.MarkRead(row, role, row.Unread > 0);
+            await Refresh();
+        });
+        UpdateButtons();
+    }
+
+    async void OnFlag(object sender, RoutedEventArgs e)
+    {
+        if (open is not { } row) return;
+        await Quietly(async () =>
+        {
+            await actions.Flag(row, role);
+            await Refresh();
+        });
+    }
+
+    async Task Quietly(Func<Task> work)
+    {
+        try
+        {
+            await work();
+        }
+        catch (Exception)
+        {
+            Say(Strings.Get("ActionFailed"));
+        }
+    }
+
+    async void OnUndo(object sender, RoutedEventArgs e) => await Undo();
+
+    async Task Undo()
+    {
+        try
+        {
+            if (!await actions.Undo())
+            {
+                Say(Strings.Get("StatusNothingToUndo"));
+                return;
+            }
+            Say(Strings.Get("StatusUndone"));
+            await Refresh();
+        }
+        catch (CoreException.Busy)
+        {
+            Say(Strings.Get("StatusBusy"));
+        }
+        catch (Exception)
+        {
+            Say(Strings.Get("ActionFailed"));
+        }
+    }
+
+    void OnPopOut(object sender, RoutedEventArgs e)
+    {
+        if (open is { } row) new ThreadWindow(host, settings, row, async (account, message) =>
+        {
+            await actions.SetSeen(account, message);
+            await Refresh();
+        }).Activate();
+    }
+
+    async Task<bool> Confirm(string title, string body, string action)
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = XamlRoot,
+            Title = title,
+            Content = new TextBlock { Text = body, TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = action,
+            CloseButtonText = Strings.Get("LinkPromptCancel"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
+    // A sentence at the bottom of the reading pane.
+    void Say(string text)
+    {
+        StatusText.Text = text;
+        statusClear.Start(TimeSpan.FromSeconds(10), () => StatusText.Text = "");
+    }
+
+    void OnKey(object sender, KeyRoutedEventArgs e)
+    {
+        // A key typed into a box is the box's.
+        if (e.OriginalSource is TextBox or PasswordBox or ComboBox or RichEditBox) return;
+        var down = Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread;
+        var shift = down(VirtualKey.Shift).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        var other = down(VirtualKey.Control).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down)
+            || down(VirtualKey.Menu).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (shortcuts.Press(e.Key, shift, other) is not { } command) return;
+        e.Handled = true;
+        Run(command);
+    }
+
+    async void Run(MailCommand command)
+    {
+        switch (command)
+        {
+            case MailCommand.NextRow: Move(1); break;
+            case MailCommand.PreviousRow: Move(-1); break;
+            case MailCommand.Open:
+                if (open is not null) thread.Focus(FocusState.Keyboard);
+                break;
+            case MailCommand.Back: List.Focus(FocusState.Keyboard); break;
+            case MailCommand.Archive: await Archive(); break;
+            case MailCommand.Delete: await Delete(); break;
+            case MailCommand.Flag: OnFlag(this, new RoutedEventArgs()); break;
+            case MailCommand.MarkRead: if (open is { Unread: > 0 }) OnToggleRead(this, new RoutedEventArgs()); break;
+            case MailCommand.MarkUnread: if (open is { Unread: 0 }) OnToggleRead(this, new RoutedEventArgs()); break;
+            case MailCommand.Undo: await Undo(); break;
+            case MailCommand.GoInbox: SetRole("inbox"); break;
+            case MailCommand.GoSent: SetRole("sent"); break;
+            case MailCommand.GoDrafts: SetRole("drafts"); break;
+            case MailCommand.GoArchive: SetRole("archive"); break;
+            case MailCommand.GoTrash: SetRole("trash"); break;
+        }
+    }
+
+    void Move(int by)
+    {
+        var at = Math.Clamp(List.SelectedIndex + by, 0, pager.Items.Count - 1);
+        if (pager.Items.Count == 0 || at == List.SelectedIndex && List.SelectedIndex >= 0) return;
+        List.SelectedIndex = at;
+        List.ScrollIntoView(List.SelectedItem);
     }
 }
