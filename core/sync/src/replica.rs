@@ -110,6 +110,9 @@ pub struct Replica<F> {
     pub(crate) devices: HashMap<DeviceId, DeviceRecord>,
     /// Devices whose messages opened under the current key, record or not.
     senders: HashSet<DeviceId>,
+    /// Devices a rotation left out, until one wraps the key for them again. Kept to tell the
+    /// person when a device they removed asks to join.
+    left_out: HashSet<DeviceId>,
     /// Lease messages by message id.
     pub(crate) leases: HashMap<String, Lease>,
     /// Where each message stands in the folder, oldest first.
@@ -141,6 +144,8 @@ struct Saved {
     /// A rival rotation was seen and is not settled yet.
     #[serde(default)]
     conflict: bool,
+    #[serde(default)]
+    left_out: BTreeSet<DeviceId>,
 }
 
 /// Whether a saved state holds a rival rotation that is not settled yet, for a device that has
@@ -172,6 +177,7 @@ impl<F: Folder> Replica<F> {
             entries: BTreeMap::new(),
             devices: HashMap::new(),
             senders: HashSet::new(),
+            left_out: HashSet::new(),
             leases: HashMap::new(),
             order: HashMap::new(),
             lease_seen: HashMap::new(),
@@ -220,6 +226,7 @@ impl<F: Folder> Replica<F> {
             adopted: self.adopted.map(|s| s.to_vec()),
             own_rotation: self.own_rotation.clone(),
             conflict: self.conflict,
+            left_out: self.left_out.iter().copied().collect(),
         };
         serde_json::to_vec(&saved).expect("plain data serializes")
     }
@@ -253,6 +260,7 @@ impl<F: Folder> Replica<F> {
         self.adopted = adopted;
         self.own_rotation = s.own_rotation;
         self.conflict = s.conflict;
+        self.left_out = s.left_out.into_iter().collect();
     }
 
     /// Whether writing is stopped because of a rival rotation.
@@ -273,6 +281,26 @@ impl<F: Folder> Replica<F> {
         self.seen.clear();
     }
 
+    /// Called as a rotation takes over, while the devices of the old key are still known.
+    fn note_left_out(&mut self, kept: impl Iterator<Item = DeviceId>) {
+        let kept: HashSet<DeviceId> = kept.collect();
+        let me = self.me.id();
+        let gone: Vec<DeviceId> = self
+            .devices
+            .keys()
+            .chain(self.senders.iter())
+            .copied()
+            .filter(|d| *d != me && !kept.contains(d))
+            .collect();
+        self.left_out.extend(gone);
+        self.left_out.retain(|d| !kept.contains(d));
+    }
+
+    /// Whether a rotation left the device out, so a request from it is one the person removed.
+    pub(crate) fn was_removed(&self, id: DeviceId) -> bool {
+        self.left_out.contains(&id)
+    }
+
     fn clear_rotation(&mut self) {
         self.prev = None;
         self.adopted = None;
@@ -289,6 +317,7 @@ impl<F: Folder> Replica<F> {
         self.entries.clear();
         self.devices.clear();
         self.senders.clear();
+        self.left_out.clear();
         self.lease_high.clear();
         self.leases.clear();
     }
@@ -568,6 +597,7 @@ impl<F: Folder> Replica<F> {
                 let excludes = accepted.is_none() && self.rotation_ok(&r);
                 self.seen.insert(id, Meta::Rotation { excludes });
                 if let Some(key) = accepted {
+                    self.note_left_out(r.wraps.iter().map(|w| w.to));
                     rotated = true;
                     self.prev = self.key.replace(key);
                     self.adopted = Some(r.sig);
@@ -1105,6 +1135,7 @@ impl<F: Folder> Replica<F> {
         self.prev = Some(old.clone());
         self.adopted = Some(rotation.sig);
         self.own_rotation = Some((rotation_id.clone(), rotation));
+        self.note_left_out(keep.iter().map(|d| d.id));
         self.key = Some(new);
         self.seen.clear();
         self.devices.clear();

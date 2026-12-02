@@ -853,3 +853,37 @@ async fn the_conflict_survives_a_restart_after_the_rival_is_gone() {
         ));
     }
 }
+
+#[tokio::test]
+async fn a_removed_device_asking_again_is_marked() {
+    let folder = MemoryFolder::new();
+    let (mut a, _) = R::create(folder.clone(), Identity::generate("laptop"), clock())
+        .await
+        .unwrap();
+    let mut b = join(&mut a, &folder, "phone").await;
+    let mut thief = join(&mut a, &folder, "tablet").await;
+    a.pull().await.unwrap();
+    b.pull().await.unwrap();
+
+    let keep = [a.id(), b.id()];
+    a.remove_device(thief.id(), &keep).await.unwrap();
+    assert!(thief.pull().await.unwrap().needs_rejoin);
+    thief.request_join().await.unwrap();
+    let mut newcomer = Replica::new(folder.clone(), Identity::generate("new phone"), clock());
+    newcomer.request_join().await.unwrap();
+
+    // The device that rotated and the one that followed both know; so does one that restarts.
+    b.pull().await.unwrap();
+    a.pull().await.unwrap();
+    let key = b.key().unwrap().clone();
+    let mut back = R::with_key(folder.clone(), Identity::generate("phone"), clock(), key);
+    back.restore(&b.save());
+    back.pull().await.unwrap();
+    for host in [&a, &b, &back] {
+        let list = host.join_requests();
+        assert_eq!(list.len(), 2);
+        for r in list {
+            assert_eq!(r.was_removed, r.device == thief.id(), "{}", r.name);
+        }
+    }
+}

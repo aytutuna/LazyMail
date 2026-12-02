@@ -556,6 +556,8 @@ pub struct JoinRequest {
     pub name: String,
     /// Another request with the same name is open: ask which one is the person's.
     pub look_alike: bool,
+    /// The person removed this device earlier: a request from it needs a second look.
+    pub was_removed: bool,
 }
 
 /// A device that answered this device's request to join, with the code this device shows for it.

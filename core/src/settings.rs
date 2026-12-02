@@ -222,6 +222,7 @@ impl Shared {
                     device_id: q.device.to_string(),
                     name: q.name,
                     look_alike: q.look_alike,
+                    was_removed: q.was_removed,
                 })
                 .collect())
         })

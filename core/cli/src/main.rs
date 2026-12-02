@@ -820,7 +820,12 @@ fn devices(core: &Core, cmd: DevicesCmd) -> Result<(), Failure> {
                 } else {
                     ""
                 };
-                println!("{}  {}  {}{alike}", r.nonce, r.name, r.device_id);
+                let removed = if r.was_removed {
+                    "  (removed earlier)"
+                } else {
+                    ""
+                };
+                println!("{}  {}  {}{alike}{removed}", r.nonce, r.name, r.device_id);
             }
         }
         DevicesCmd::Offer { request } => core.offer_join(request)?,

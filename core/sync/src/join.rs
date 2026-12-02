@@ -59,6 +59,9 @@ pub struct JoinRequestInfo {
     /// Another request waiting now has the same name. Look-alikes are how
     /// someone with access to the mailbox would try to be picked.
     pub look_alike: bool,
+    /// A rotation left this device out: the person removed it, or someone who still has
+    /// its old key is asking.
+    pub was_removed: bool,
 }
 
 /// A device that offered to let this one in, with the code to compare with
@@ -261,6 +264,7 @@ impl<F: Folder> Replica<F> {
                 look_alike: live
                     .iter()
                     .any(|o| o.nonce != r.nonce && o.name.eq_ignore_ascii_case(&r.name)),
+                was_removed: self.was_removed(r.id),
             })
             .collect();
         all.sort_by_key(|r| (r.at, r.nonce));
