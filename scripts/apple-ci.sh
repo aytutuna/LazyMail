@@ -1,0 +1,133 @@
+#!/bin/bash
+# Apple jobs of the CI (macos, ios, store-apple). They run on the Mac, not on GitHub:
+#   scripts/apple-ci.sh [sha]
+# Works in a detached checkout of ~/LazyMail at the sha (default: HEAD of the checkout this
+# script sits in), so other sessions' work trees are untouched. Prints one result line per
+# job and exits non-zero if a job failed. Only one run at a time (~/apple-ci.lock).
+
+REPO_URL=https://github.com/aytutuna/LazyMail.git
+SRC=$HOME/LazyMail
+SIM=Alazy
+
+if [ -z "$APPLE_CI_LOCKED" ]; then
+  sha=${1:-$(git -C "$(dirname "$0")" rev-parse HEAD)} || exit 2
+  export APPLE_CI_LOCKED=1
+  exec lockf -k "$HOME/apple-ci.lock" caffeinate -i bash "$0" "$sha"
+fi
+
+main() {
+  sha=$1
+  export CARGO_HOME=$HOME/tools/rust/cargo RUSTUP_HOME=$HOME/tools/rust/rustup
+  cmake=$(find "$HOME/tools/cmake-dl" -name cmake -type f -path '*/bin/*' 2>/dev/null | head -1)
+  xcodegen=$(find "$HOME/tools" -maxdepth 4 -name xcodegen -type f -perm -u+x 2>/dev/null | head -1)
+  export PATH=$CARGO_HOME/bin:$(dirname "${cmake:-/nonexistent}"):$(dirname "${xcodegen:-/nonexistent}"):$PATH
+  [ -n "$xcodegen" ] && [ -n "$cmake" ] || { echo "apple-ci: xcodegen or cmake missing under ~/tools"; exit 2; }
+
+  if [ ! -d "$SRC/.git" ]; then git clone -q "$REPO_URL" "$SRC" || exit 2; fi
+  cd "$SRC" || exit 2
+  git fetch -q origin '+refs/heads/*:refs/remotes/origin/*' || exit 2
+  git checkout -q --detach "$sha" || exit 2
+  git clean -fdxq
+  echo "apple-ci: $(git rev-parse --short HEAD) on $(sw_vers -productVersion), $(xcodebuild -version | head -1)"
+
+  work=$(mktemp -d "${TMPDIR:-/tmp}/apple-ci.XXXXXX")
+  cleanup() {
+    [ -n "$sim_udid" ] && xcrun simctl shutdown "$sim_udid" 2>/dev/null
+    rm -rf "$work"
+    cd "$SRC" && git clean -fdxq   # target/, apple/build, the xcframework and the project
+  }
+  trap cleanup EXIT
+
+  version=$(grep -m1 '^version' Cargo.toml | cut -d '"' -f 2)
+  # Every cargo run uses the checkout's own target/, which build-core.sh expects
+  unset CARGO_TARGET_DIR
+  results=()
+
+  step() { # step <name> <command...>: records the first failing step of the job
+    local name=$1; shift
+    echo "=== $job: $name"
+    "$@" || { echo "=== $job: $name FAILED"; failed=$name; return 1; }
+  }
+  core_built=
+  build_core() {
+    [ -n "$core_built" ] && return "$([ "$core_built" = ok ] && echo 0 || echo 1)"
+    if apple/build-core.sh; then core_built=ok; else core_built=bad; return 1; fi
+  }
+  run_job() { # run_job <name> <function>
+    job=$1 failed=
+    if "$2"; then results+=("$job: passed"); else
+      results+=("$job: failed ($failed)"); any_failed=1; fi
+  }
+
+  macos() {
+    step "build the core" build_core || return 1
+    step "write the project" xcodegen generate --spec apple/project.yml || return 1
+    step "test the AI crate's memory probe" cargo test -p lazymail-ai --no-default-features -- memory || return 1
+    step "test on the Mac" xcodebuild test \
+      -project apple/LazyMail.xcodeproj -scheme LazyMail -destination "platform=macOS" \
+      -derivedDataPath "$work/dd-macos" -resultBundlePath "$work/macos.xcresult" \
+      CORE_VERSION="$version" CODE_SIGN_IDENTITY=- || return 1
+  }
+
+  ios() {
+    step "pick the simulators" pick_sims || return 1
+    # a cold boot takes minutes, let it run while the core builds
+    xcrun simctl boot "$sim_udid" 2>/dev/null
+    step "build the core" build_core || return 1
+    step "cross-build the network crates" cross_build_ios || return 1
+    step "write the project" xcodegen generate --spec apple/project.yml || return 1
+    step "build for the iPad" xcodebuild build \
+      -project apple/LazyMail.xcodeproj -scheme LazyMail \
+      -destination "platform=iOS Simulator,id=$ipad_udid" \
+      -derivedDataPath "$work/dd-ipad" CODE_SIGNING_ALLOWED=NO || return 1
+    step "boot the iPhone simulator" xcrun simctl bootstatus "$sim_udid" -b || return 1
+    step "test on the iPhone" xcodebuild test \
+      -project apple/LazyMail.xcodeproj -scheme LazyMail \
+      -destination "platform=iOS Simulator,id=$sim_udid" \
+      -derivedDataPath "$work/dd-ios" -resultBundlePath "$work/ios.xcresult" \
+      CORE_VERSION="$version" CODE_SIGNING_ALLOWED=NO || return 1
+  }
+
+  store_apple() {
+    step "test the store" cargo test -p lazymail-store || return 1
+    for t in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
+      step "build the store for $t" cargo build -p lazymail-store --target $t || return 1
+    done
+  }
+
+  sim_udid= ipad_udid=
+  pick_sims() {
+    local devices runtime
+    devices=$(xcrun simctl list devices available)
+    sim_udid=$(echo "$devices" | sed -n "s/^ *$SIM (\([0-9A-F-]*\)).*/\1/p" | head -1)
+    if [ -z "$sim_udid" ]; then
+      runtime=$(xcrun simctl list runtimes | sed -n 's/^iOS 26\.5 .* - \(com\.apple\.CoreSimulator\.SimRuntime\.[^ ]*\)$/\1/p' | head -1)
+      [ -n "$runtime" ] || { echo "no iOS 26.5 runtime"; return 1; }
+      sim_udid=$(xcrun simctl create "$SIM" "iPhone 17" "$runtime") || return 1
+    fi
+    ipad_udid=$(echo "$devices" | sed -n 's/^ *iPad.* (\([0-9A-F-]*\)) .*/\1/p' | head -1)
+    [ -n "$ipad_udid" ] || { echo "no iPad simulator"; return 1; }
+  }
+  cross_build_ios() {
+    cargo build -p lazymail-accounts -p lazymail-smtp -p lazymail-graph --target aarch64-apple-ios &&
+      cargo build -p lazymail-accounts -p lazymail-smtp -p lazymail-graph --target aarch64-apple-ios-sim
+  }
+
+  any_failed=
+  # the macOS UI test needs the console session of aytutuna
+  console=$(stat -f %Su /dev/console)
+  if [ "$console" != aytutuna ]; then
+    results+=("macos: not run: console is $console")
+  else
+    run_job macos macos
+  fi
+  run_job ios ios
+  run_job store-apple store_apple
+
+  echo
+  printf '%s\n' "${results[@]}"
+  [ -z "$any_failed" ]
+}
+
+main "$@"
+exit $?
