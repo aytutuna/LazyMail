@@ -603,7 +603,7 @@ public sealed partial class OrganizePage : Page
         {
             var id = accountId;
             var messageId = p.MessageId;
-            var pick = new CheckBox { IsChecked = !unticked.Contains(messageId) };
+            var pick = new CheckBox { IsChecked = !unticked.Contains(messageId), MinWidth = 0 };
             AutomationProperties.SetName(pick, string.Format(Strings.Get("ProposalPick"), p.Address, p.Subject));
             pick.Checked += (_, _) => unticked.Remove(messageId);
             pick.Unchecked += (_, _) => unticked.Add(messageId);
