@@ -2484,3 +2484,24 @@ fn indopak_waqf_signs_come_through_in_pairs_and_threes() {
         assert_eq!(fragment(&html).html, html);
     }
 }
+
+#[test]
+fn a_character_order_mark_at_a_chunk_start_stays() {
+    for at in [60, 61, 62, 63, 64] {
+        let html = format!("<p>{}\u{feff}z</p>", "a".repeat(at - 3));
+        let c = fragment(&html);
+        assert_eq!(c.html, html, "{at}");
+        assert!(!c.shortened);
+    }
+    let html = format!("<p>{}&lt;\u{feff}b&gt;shown as text</p>", "a".repeat(57));
+    let c = fragment(&html);
+    assert_eq!(c.html, html);
+    let email = format!(
+        "<p>{}<\u{feff}img src=http://x.test/a.png>tail",
+        "a".repeat(60)
+    );
+    for c in both(&email) {
+        assert_eq!(c.remote_images, 0);
+        assert!(!c.html.contains("<img"));
+    }
+}

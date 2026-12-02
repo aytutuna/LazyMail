@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use html5ever::driver::{parse_fragment, ParseOpts};
 use html5ever::interface::tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
 use html5ever::tendril::{StrTendril, TendrilSink};
+use html5ever::tokenizer::TokenizerOpts;
 use html5ever::{local_name, ns, Attribute, LocalName, QualName};
 use icu_normalizer::properties::CanonicalCombiningClassMapBorrowed;
 use icu_normalizer::DecomposingNormalizer;
@@ -1054,7 +1055,14 @@ fn run(html: &str, budget: Option<&Budget>, opts: Opts) -> (String, bool) {
     };
     let mut parser = parse_fragment(
         sink,
-        ParseOpts::default(),
+        // The tokenizer drops a U+FEFF the text it is fed starts with, and it is fed in pieces.
+        ParseOpts {
+            tokenizer: TokenizerOpts {
+                discard_bom: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
         QualName::new(None, ns!(html), local_name!("div")),
         vec![],
         false,
