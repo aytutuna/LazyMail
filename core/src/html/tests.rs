@@ -2427,6 +2427,22 @@ fn greek_capitals_do_not_take_three_marks_above() {
 }
 
 #[test]
+fn a_tibetan_stack_keeps_its_vowel_and_sign() {
+    for text in [
+        "\u{f40}\u{f71}\u{f62}\u{f9f}\u{fb6}\u{fa3}\u{fb1}\u{f7a}\u{f53}",
+        "\u{f40}\u{f71}\u{f62}\u{f9f}\u{fb6}\u{fa3}\u{fb1}\u{f7e}",
+    ] {
+        let html = format!("<p>{text}</p>");
+        let c = fragment(&html);
+        assert_eq!(c.html, html);
+        assert!(!c.shortened);
+    }
+    // a fifth subjoined letter is still too many
+    let c = fragment("<p>\u{f40}\u{f90}\u{f91}\u{f92}\u{f94}\u{f95}</p>");
+    assert!(c.shortened);
+}
+
+#[test]
 fn the_marchen_marks_are_marchens_own() {
     // sgru and sgrung, with a Marchen letter and its subjoined letters and vowel signs
     let sgrung = "\u{11c8d}\u{11c94}\u{11caa}\u{11cb2}\u{11cb5}";

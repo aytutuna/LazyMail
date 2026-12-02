@@ -320,7 +320,8 @@ struct Run {
     stacked: u32,
     /// A stacker came last, so a letter that follows is stacked under the base.
     pending: bool,
-    /// The base is alpha, iota or upsilon, the vowels that take length marks: a length mark, a breathing and an accent may all sit above it.
+    /// The base is alpha, iota or upsilon, the vowels that take length marks: a length mark, a
+    /// breathing and an accent may all sit above it.
     greek: bool,
     /// Which of those three kinds are above so far (1, 2 and 4), 8 for anything else.
     greek_kinds: u8,
@@ -337,7 +338,9 @@ impl Run {
         if let Some(slot) = self.seen.iter_mut().find(|s| s.is_none()) {
             *slot = Some(d);
         }
-        self.total += 1;
+        if !(subjoined(d) && d.script() == Script::Tibetan) {
+            self.total += 1;
+        }
         let ccc = CanonicalCombiningClassMapBorrowed::new().get_u8(d);
         // By canonical combining class: 200 to 213, 218 to 226, 233 (double below) and 240 draw
         // below, as do 29 and 32 (Arabic kasratan and kasra, which sit among the above classes);
