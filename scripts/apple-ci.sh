@@ -105,16 +105,23 @@ main() {
 
   sim_udid= ipad_udid=
   pick_sims() {
-    local devices runtime
+    local devices rt_id rt_ver type
+    # newest iOS runtime, an iPhone 17 on it (any iPhone if there is none), and the device "Alazy"
+    rt_ver=$(xcrun simctl list runtimes available | sed -n 's/^iOS \([0-9.]*\) .*/\1/p' | sort -V | tail -1)
+    [ -n "$rt_ver" ] || { echo "no iOS simulator runtime"; return 1; }
+    rt_id=com.apple.CoreSimulator.SimRuntime.iOS-${rt_ver//./-}
     devices=$(xcrun simctl list devices available)
     sim_udid=$(echo "$devices" | sed -n "s/^ *$SIM (\([0-9A-F-]*\)).*/\1/p" | head -1)
     if [ -z "$sim_udid" ]; then
-      runtime=$(xcrun simctl list runtimes | sed -n 's/^iOS 26\.5 .* - \(com\.apple\.CoreSimulator\.SimRuntime\.[^ ]*\)$/\1/p' | head -1)
-      [ -n "$runtime" ] || { echo "no iOS 26.5 runtime"; return 1; }
-      sim_udid=$(xcrun simctl create "$SIM" "iPhone 17" "$runtime") || return 1
+      type=$(xcrun simctl list devicetypes | sed -n 's/^iPhone 17 (\(.*\))$/\1/p' | head -1)
+      [ -n "$type" ] || type=$(xcrun simctl list devicetypes | sed -n 's/^iPhone.* (\(com\.apple\.[^)]*\))$/\1/p' | tail -1)
+      [ -n "$type" ] || { echo "no iPhone device type"; return 1; }
+      sim_udid=$(xcrun simctl create "$SIM" "$type" "$rt_id") || return 1
+      devices=$(xcrun simctl list devices available)
     fi
-    ipad_udid=$(echo "$devices" | sed -n 's/^ *iPad.* (\([0-9A-F-]*\)) .*/\1/p' | head -1)
-    [ -n "$ipad_udid" ] || { echo "no iPad simulator"; return 1; }
+    ipad_udid=$(echo "$devices" | awk -v v="$rt_ver" '$0 ~ "^-- iOS " v " --" {on=1; next} /^--/ {on=0} on && /^ *iPad/ {print}' |
+      sed -n 's/^ *iPad.* (\([0-9A-F-]*\)) .*/\1/p' | head -1)
+    [ -n "$ipad_udid" ] || { echo "no iPad simulator on iOS $rt_ver"; return 1; }
   }
   cross_build_ios() {
     cargo build -p lazymail-accounts -p lazymail-smtp -p lazymail-graph --target aarch64-apple-ios &&
