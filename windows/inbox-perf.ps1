@@ -5,7 +5,7 @@
 param(
     [Parameter(Mandatory)] [string] $Exe,
     [int] $Messages = 100000,
-    [int] $Seconds = 600
+    [int] $Seconds = 1500
 )
 
 $ErrorActionPreference = 'Stop'

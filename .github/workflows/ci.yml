@@ -229,7 +229,9 @@ jobs:
         shell: powershell
         run: ./windows/inbox-ui.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe')
       - name: Time the Inbox on 100,000 messages
-        # Reported, not a gate until M14.
+        # Reported, not a gate until M14: a slow runner must not fail the job.
+        continue-on-error: true
+        timeout-minutes: 30
         shell: powershell
         run: ./windows/inbox-perf.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe') -Messages 100000
       - name: Take pictures of the main window
