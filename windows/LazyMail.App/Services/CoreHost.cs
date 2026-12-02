@@ -27,6 +27,9 @@ sealed class CoreHost : IDisposable
             var host = new CoreHost(core);
             core.SetLazyAccount(new SignedOutLazyAccount());
             core.SetListener(new EventRelay(post, host.Deliver));
+#if FIXTURE
+            FixtureLaunch.Apply(core);
+#endif
             core.StartSync();
             return host;
         });

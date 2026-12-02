@@ -221,6 +221,12 @@ jobs:
         run: uniffi-bindgen-cs --library $env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/lazymail_core.dll --out-dir "$env:RUNNER_TEMP/fixture-binding"
       - name: Test the settings pages against the fixture core
         run: dotnet test windows/LazyMail.FixtureTests -c Release -p:Platform=x64 -p:FixtureBinding="$env:RUNNER_TEMP/fixture-binding" -p:FixtureCoreDir="$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release" -p:GgmlDir="$env:GGML_DIR"
+      - name: Publish the app against the fixture core
+        # Separate output, since it carries the demo calls; it is only run by the next step.
+        run: dotnet publish windows/LazyMail.App -c Release -r win-x64 -p:Platform=x64 -p:CoreDir=${{ env.CARGO_TARGET_DIR }}\x86_64-pc-windows-msvc\release\ -p:GgmlDir=$env:GGML_DIR -p:FixtureBinding="$env:RUNNER_TEMP/fixture-binding" -o "$env:RUNNER_TEMP/publish-fixture"
+      - name: Check the Devices page in each key state
+        shell: powershell
+        run: ./windows/devices.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe')
 
   ai-windows:
     # The built-in engine with Vulkan, tested on its own. The runner has no GPU, so the tests run on the CPU.
