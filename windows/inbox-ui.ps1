@@ -2,8 +2,9 @@
 # conversations, selecting one shows it, a message that is read stops being unread, archive takes
 # a conversation out of the Inbox and Undo brings it back, the same by keyboard, delete goes to
 # the Trash, and an attachment is offered for saving. An email whose picture lives on the web
-# shows how many were blocked, and the listener that serves that picture sees no request. The
-# fixture build has a demo account with generated mail, so no mail server is needed.
+# shows how many were blocked, and the listener that serves that picture sees no request until
+# Allow images is pressed, then exactly one. The fixture build has a demo account with generated
+# mail, so no mail server is needed.
 # Run with Windows PowerShell 5.1.
 #   powershell windows/inbox-ui.ps1 -Exe <path to the fixture LazyMail.exe> [-Seconds 90]
 param(
@@ -216,6 +217,27 @@ try {
     $hits = 0
     while ($pictures.Pending()) { $pictures.AcceptTcpClient().Close(); $hits++ }
     Check ($hits -eq 0) 'no picture was requested from the web'
+
+    # Allow images lets the email's picture host answer, once.
+    $allow = Wait-Until { By-Id $window 'AllowImages' } 'the Allow images button' 30
+    $allow.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $png = [Convert]::FromBase64String('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')
+    $head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: image/png`r`nContent-Length: $($png.Length)`r`nConnection: close`r`n`r`n")
+    $deadline = (Get-Date).AddSeconds(20)
+    $hits = 0
+    # A hit is answered with a picture so that the web view does not try again.
+    while (((Get-Date) -lt $deadline) -and ($hits -eq 0 -or (Get-Date) -lt $quiet)) {
+        if ($pictures.Pending()) {
+            $client = $pictures.AcceptTcpClient()
+            $stream = $client.GetStream()
+            $stream.Write($head, 0, $head.Length)
+            $stream.Write($png, 0, $png.Length)
+            $client.Close()
+            $hits++
+            $quiet = (Get-Date).AddSeconds(3)
+        } else { Start-Sleep -Milliseconds 200 }
+    }
+    Check ($hits -eq 1) "after Allow images the picture was requested exactly once ($hits)"
     Write-Host 'all inbox checks passed'
 } finally {
     $pictures.Stop()
