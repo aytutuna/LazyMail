@@ -176,6 +176,31 @@ public class DevicesTests : IDisposable
         guest.FinishJoin(offer.DeviceId, shown);
     }
 
+    // CoreHost holds one JoinProgress for the whole run, so an offer made before the Settings window
+    // closed is still waited for when it opens again and the new device has answered by then.
+    [Fact]
+    public async Task AnOfferWaitsForTheNewDevicesAnswerAcrossAClosedWindow()
+    {
+        Ready();
+        var second = SecondDevice();
+        var join = new JoinProgress(
+            nonce => Task.Run(() => core.OfferJoin(nonce)),
+            nonce => Task.Run(() => core.JoinCode(nonce)),
+            async () => (await Task.Run(() => core.JoinRequests())).Select(r => r.Nonce));
+
+        second.RequestJoin();
+        var request = core.JoinRequests().Single();
+        await join.Allow(request.Nonce);
+        Assert.Empty(await join.Answered());
+        Assert.True(join.Waiting(request.Nonce));
+
+        // The window is closed here; the new device answers meanwhile.
+        var offer = second.JoinOffers().Single();
+        var answered = Assert.Single(await join.Answered());
+        Assert.Equal(request.Nonce, answered.Nonce);
+        Assert.Equal(offer.Code, answered.Code);
+    }
+
     // The first device removes the second, which finds out on its next pull. Returns the new recovery code.
     (Core Second, string Code) RemovedSecond()
     {

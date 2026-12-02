@@ -7,11 +7,7 @@ using uniffi.lazymail_core;
 
 namespace LazyMail;
 
-sealed record SettingsContext(CoreHost Host, LocalSettings Local, Window Window, Action OpenOrganize)
-{
-    // Kept here so it survives moving to another section and back.
-    public JoinProgress? Join { get; set; }
-}
+sealed record SettingsContext(CoreHost Host, LocalSettings Local, Window Window, Action OpenOrganize);
 
 readonly record struct Choice(string Value, string Label)
 {
@@ -103,13 +99,20 @@ abstract class SettingsSection : UserControl
             foreach (var inner in Controls(child)) yield return inner;
     }
 
-    // What the person has typed, by the control's name, so a redraw does not wipe a half-typed code.
+    // What the person has typed, by the control's automation id or else its name, so a redraw does not
+    // wipe a half-typed code. Boxes that share a name need an id of their own.
+    static string Key(UIElement control)
+    {
+        var id = AutomationProperties.GetAutomationId(control);
+        return id.Length > 0 ? id : AutomationProperties.GetName(control);
+    }
+
     static Dictionary<string, string> Typed(UIElement root)
     {
         var typed = new Dictionary<string, string>();
         foreach (var control in Controls(root))
         {
-            var name = AutomationProperties.GetName(control);
+            var name = Key(control);
             if (name.Length == 0) continue;
             if (control is TextBox { Text.Length: > 0 } box) typed[name] = box.Text;
             else if (control is PasswordBox { Password.Length: > 0 } password) typed[name] = password.Password;
@@ -121,7 +124,7 @@ abstract class SettingsSection : UserControl
     {
         foreach (var control in Controls(root))
         {
-            if (!typed.TryGetValue(AutomationProperties.GetName(control), out var text)) continue;
+            if (!typed.TryGetValue(Key(control), out var text)) continue;
             if (control is TextBox box) box.Text = text;
             else if (control is PasswordBox password) password.Password = text;
         }

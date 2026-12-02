@@ -23,9 +23,16 @@ sealed class CoreHost : IDisposable
 
     public NotifyDefaults Notify { get; }
 
+    // Offers waiting for the new device's answer outlive the Settings window, so they are kept per app run.
+    public JoinProgress Join { get; }
+
     CoreHost(Core core, LocalSettings local)
     {
         this.core = core;
+        Join = new(
+            nonce => Write(SettingsQueue, c => c.OfferJoin(nonce)),
+            nonce => Read(c => c.JoinCode(nonce)),
+            async () => (await Read(c => c.JoinRequests())).Select(r => r.Nonce));
         Notify = new(local, SyncedValues, (k, v) => Write(SettingsQueue, c => c.SetSetting(k, v)));
     }
 

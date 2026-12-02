@@ -21,10 +21,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
 
     bool showingCodes;
 
-    JoinProgress Join => Ctx.Join ??= new(
-        nonce => Save(c => c.OfferJoin(nonce)),
-        nonce => Host.Read(c => c.JoinCode(nonce)),
-        async () => (await Host.Read(c => c.JoinRequests())).Select(r => r.Nonce));
+    JoinProgress Join => Host.Join;
 
     protected override async Task Fill(StackPanel into)
     {
@@ -91,6 +88,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         {
             var typed = new TextBox { Header = string.Format(Strings.Get("DevicesTypeCode"), offer.Name), MinWidth = 160 };
             AutomationProperties.SetName(typed, string.Format(Strings.Get("DevicesTypeCode"), offer.Name));
+            AutomationProperties.SetAutomationId(typed, "DevicesCode-" + offer.DeviceId);
             panel.Children.Add(Line(string.Format(Strings.Get("DevicesShowCode"), offer.Name, offer.Code)));
             panel.Children.Add(typed);
             panel.Children.Add(Act("DevicesJoinFinish", async () =>
