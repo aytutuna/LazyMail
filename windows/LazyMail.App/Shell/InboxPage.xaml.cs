@@ -132,8 +132,15 @@ public sealed partial class InboxPage : Page
     async Task UpdateCount()
     {
         var wanted = role;
-        var unread = await host.Read(c => c.Accounts().Sum(a => c.Views(a.Id).FirstOrDefault(v => v.Role == wanted)?.Unread ?? 0u));
-        if (wanted == role) UnreadCount.Text = unread > 0 ? string.Format(Strings.Get("ListUnread"), unread) : "";
+        try
+        {
+            var unread = await host.Read(c => c.Accounts().Sum(a => c.Views(a.Id).FirstOrDefault(v => v.Role == wanted)?.Unread ?? 0u));
+            if (wanted == role) UnreadCount.Text = unread > 0 ? string.Format(Strings.Get("ListUnread"), unread) : "";
+        }
+        catch (Exception)
+        {
+            // The count is a nicety; the list says when it cannot be read.
+        }
     }
 
     void UpdateTitle() => ListTitle.Text = Strings.Get(Mailboxes.First(m => m.Role == role).Name);
@@ -182,6 +189,12 @@ public sealed partial class InboxPage : Page
 
     async Task Load()
     {
+        // The core still holds the rows being acted on, so the next page would start too early.
+        if (acting > 0)
+        {
+            stale = true;
+            return;
+        }
         try
         {
             await pager.LoadMore();
