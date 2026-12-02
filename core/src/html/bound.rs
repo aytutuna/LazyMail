@@ -226,7 +226,9 @@ fn class(c: char) -> Class {
             | Script::Buginese
             | Script::Tai_Viet
             | Script::Rejang
-            | Script::Gurung_Khema => Class::Deep,
+            | Script::Gurung_Khema
+            | Script::Marchen
+            | Script::Kharoshthi => Class::Deep,
             _ => Class::Other,
         },
     }

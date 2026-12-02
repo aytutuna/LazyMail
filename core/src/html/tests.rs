@@ -1941,7 +1941,7 @@ fn real_text_comes_through_unchanged() {
 
 /// A script's marks that stack, a base letter for each, with the most one letter keeps in a
 /// fragment.
-const STACKS: [(&str, &str, &str, usize); 17] = [
+const STACKS: [(&str, &str, &str, usize); 19] = [
     (
         "generic",
         "a",
@@ -2032,6 +2032,18 @@ const STACKS: [(&str, &str, &str, usize); 17] = [
         "\u{10350}",
         "\u{10376}\u{10377}\u{10378}\u{10379}\u{1037a}",
         2,
+    ),
+    (
+        "marchen",
+        "\u{11c72}",
+        "\u{11c30}\u{11c31}\u{11c32}\u{11c33}\u{11c34}\u{11c35}",
+        4,
+    ),
+    (
+        "kharoshthi",
+        "\u{10a10}",
+        "\u{10a01}\u{10a02}\u{10a03}\u{10a05}\u{10a06}\u{10a0c}",
+        4,
     ),
     (
         "hanifi rohingya",
