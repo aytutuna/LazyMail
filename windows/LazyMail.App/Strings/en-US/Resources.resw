@@ -44,7 +44,7 @@
   <data name="Actions.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Message actions</value></data>
   <data name="ArchiveButton.Label" xml:space="preserve"><value>Archive</value></data>
   <data name="DeleteButton.Label" xml:space="preserve"><value>Delete</value></data>
-  <data name="MoveButton.Label" xml:space="preserve"><value>Move</value></data>
+  <data name="MoveMessageButton.Label" xml:space="preserve"><value>Move</value></data>
   <data name="FlagButton.Label" xml:space="preserve"><value>Flag</value></data>
   <data name="UndoButton.Label" xml:space="preserve"><value>Undo</value></data>
   <data name="PopOutButton.Label" xml:space="preserve"><value>Open in new window</value></data>

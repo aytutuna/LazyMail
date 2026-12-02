@@ -147,7 +147,7 @@
                             <FontIcon Glyph="&#xE74D;" />
                         </AppBarButton.Icon>
                     </AppBarButton>
-                    <AppBarButton x:Name="MoveButton" x:Uid="MoveButton" ap:AutomationProperties.AutomationId="Move">
+                    <AppBarButton x:Name="MoveButton" x:Uid="MoveMessageButton" ap:AutomationProperties.AutomationId="Move">
                         <AppBarButton.Icon>
                             <FontIcon Glyph="&#xE8DE;" />
                         </AppBarButton.Icon>
