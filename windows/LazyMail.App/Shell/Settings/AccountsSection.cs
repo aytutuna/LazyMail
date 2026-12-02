@@ -190,8 +190,8 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
         // The recovery code goes up only now, once this dialog has gone: WinUI refuses a second one.
         if (added is not null)
         {
-            await Report(added.Settings);
             await Host.Notify.Add(added.Account.Address, before);
+            await Report(added.Settings);
         }
         await Rebuild();
     }
