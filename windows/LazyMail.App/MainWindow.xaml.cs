@@ -71,7 +71,7 @@ public sealed partial class MainWindow : Window
             "Organize" => typeof(OrganizePage),
             _ => null,
         };
-        if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page);
+        if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page, new PageArgs(Host, settings));
     }
 
     // Up and Down move between the rail entries and select the one reached, as the navigation pane did.

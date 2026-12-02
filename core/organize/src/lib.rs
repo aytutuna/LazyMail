@@ -108,6 +108,12 @@ impl<'a> Organizer<'a> {
         self.store.lock().unwrap()
     }
 
+    /// The arrival number of the newest message in the store: what a look or a proposal
+    /// covers when it is given no bound.
+    pub fn last_arrival(&self) -> Result<i64> {
+        Ok(self.st().last_arrival()?)
+    }
+
     /// The set's own spelling of a folder name, or an error.
     pub(crate) fn folder(&self, name: &str) -> Result<String> {
         self.config

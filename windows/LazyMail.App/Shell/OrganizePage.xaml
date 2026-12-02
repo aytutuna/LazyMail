@@ -1,6 +1,211 @@
 <Page
     x:Class="LazyMail.OrganizePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <TextBlock x:Uid="OrganizeTitle" Margin="24" Style="{StaticResource TitleTextBlockStyle}" />
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ap="using:Microsoft.UI.Xaml.Automation">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel x:Name="Bar" Margin="24,12,24,0" Spacing="8" Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button
+                    x:Name="StopButton"
+                    x:Uid="StopButton"
+                    ap:AutomationProperties.AutomationId="OrganizeStop"
+                    Click="OnStop" />
+                <TextBlock
+                    x:Name="Status"
+                    VerticalAlignment="Center"
+                    ap:AutomationProperties.AutomationId="OrganizeStatus" />
+            </StackPanel>
+            <ProgressBar x:Name="Progress" x:Uid="OrganizeProgress" />
+        </StackPanel>
+        <ScrollViewer x:Name="Scroller" Grid.Row="1">
+            <StackPanel Margin="24" Spacing="24" MaxWidth="860" HorizontalAlignment="Left">
+                <TextBlock x:Uid="OrganizeTitle" Style="{StaticResource TitleTextBlockStyle}" />
+    
+                <ComboBox
+                    x:Name="AccountPicker"
+                    x:Uid="OrganizeAccount"
+                    Visibility="Collapsed"
+                    ap:AutomationProperties.AutomationId="OrganizeAccount"
+                    SelectionChanged="OnAccountChanged" />
+                <InfoBar
+                    x:Name="Problem"
+                    x:Uid="OrganizeProblem"
+                    Severity="Error"
+                    ap:AutomationProperties.AutomationId="OrganizeProblem" />
+    
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="LookHeading" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Uid="LookIntro" TextWrapping="Wrap" />
+                    <TextBlock x:Name="EngineLine" ap:AutomationProperties.AutomationId="OrganizeEngine" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Name="LookButton"
+                            x:Uid="LookButton"
+                            ap:AutomationProperties.AutomationId="OrganizeLook"
+                            Click="OnLook" />
+                    </StackPanel>
+                    <TextBlock
+                        x:Name="LookResult"
+                        TextWrapping="Wrap"
+                        ap:AutomationProperties.AutomationId="OrganizeLookResult" />
+                </StackPanel>
+    
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="PlanHeading" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Uid="PlanIntro" TextWrapping="Wrap" />
+                    <StackPanel
+                        x:Name="PlanRows"
+                        Spacing="4"
+                        ap:AutomationProperties.AutomationId="OrganizePlan" />
+                    <TextBlock
+                        x:Name="PlanTotals"
+                        ap:AutomationProperties.AutomationId="OrganizePlanTotals" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBox
+                            x:Name="NewFolder"
+                            x:Uid="NewFolder"
+                            Width="240"
+                            ap:AutomationProperties.AutomationId="OrganizeNewFolder" />
+                        <Button
+                            x:Uid="AddFolderButton"
+                            ap:AutomationProperties.AutomationId="OrganizeAddFolder"
+                            Click="OnAddFolder" />
+                    </StackPanel>
+                </StackPanel>
+    
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="ProtectedHeading" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Uid="ProtectedIntro" TextWrapping="Wrap" />
+                    <Expander
+                        x:Name="ProtectedExpander"
+                        HorizontalAlignment="Stretch"
+                        ap:AutomationProperties.AutomationId="OrganizeProtected">
+                        <StackPanel x:Name="ProtectedRows" Spacing="4" />
+                    </Expander>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBox
+                            x:Name="NewProtected"
+                            x:Uid="NewProtected"
+                            Width="240"
+                            ap:AutomationProperties.AutomationId="OrganizeNewProtected" />
+                        <Button
+                            x:Uid="ProtectButton"
+                            ap:AutomationProperties.AutomationId="OrganizeProtect"
+                            Click="OnProtect" />
+                        <Button
+                            x:Uid="UnprotectButton"
+                            ap:AutomationProperties.AutomationId="OrganizeUnprotect"
+                            Click="OnUnprotect" />
+                    </StackPanel>
+                </StackPanel>
+    
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="LabelsHeading" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Uid="LabelsIntro" TextWrapping="Wrap" />
+                    <Button
+                        x:Name="LabelButton"
+                        x:Uid="LabelButton"
+                        ap:AutomationProperties.AutomationId="OrganizeLabel"
+                        Click="OnLabel" />
+                    <TextBlock
+                        x:Name="LabelResult"
+                        TextWrapping="Wrap"
+                        ap:AutomationProperties.AutomationId="OrganizeLabelResult" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ComboBox
+                            x:Name="SampleLabel"
+                            x:Uid="SampleLabel"
+                            Width="240"
+                            ap:AutomationProperties.AutomationId="OrganizeSampleLabel" />
+                        <Button
+                            x:Uid="SampleButton"
+                            ap:AutomationProperties.AutomationId="OrganizeSample"
+                            Click="OnSample" />
+                    </StackPanel>
+                    <StackPanel
+                        x:Name="SampleRows"
+                        Spacing="4"
+                        ap:AutomationProperties.AutomationId="OrganizeSampleRows" />
+                </StackPanel>
+    
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="MoveHeading" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Uid="MoveIntro" TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="MoveSummary"
+                        ap:AutomationProperties.AutomationId="OrganizeMoveSummary" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Name="MoveButton"
+                            x:Uid="MoveButton"
+                            ap:AutomationProperties.AutomationId="OrganizeMove"
+                            Click="OnMove" />
+                        <Button
+                            x:Name="ContinueButton"
+                            x:Uid="ContinueButton"
+                            Visibility="Collapsed"
+                            ap:AutomationProperties.AutomationId="OrganizeContinue"
+                            Click="OnContinue" />
+                        <Button
+                            x:Name="UndoAllButton"
+                            x:Uid="UndoAllButton"
+                            ap:AutomationProperties.AutomationId="OrganizeUndoAll"
+                            Click="OnUndoAll" />
+                    </StackPanel>
+                    <TextBlock
+                        x:Name="MoveResult"
+                        TextWrapping="Wrap"
+                        ap:AutomationProperties.AutomationId="OrganizeMoveResult" />
+                    <StackPanel
+                        x:Name="UndoRows"
+                        Spacing="4"
+                        ap:AutomationProperties.AutomationId="OrganizeUndoRows" />
+                </StackPanel>
+    
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="UnsureHeading" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Uid="UnsureIntro" TextWrapping="Wrap" />
+                    <Expander
+                        x:Name="UnsureExpander"
+                        HorizontalAlignment="Stretch"
+                        ap:AutomationProperties.AutomationId="OrganizeUnsure">
+                        <StackPanel x:Name="UnsureRows" Spacing="4" />
+                    </Expander>
+                </StackPanel>
+    
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="NewMailHeading" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock x:Uid="NewMailIntro" TextWrapping="Wrap" />
+                    <Button
+                        x:Name="CheckNewButton"
+                        x:Uid="CheckNewButton"
+                        ap:AutomationProperties.AutomationId="OrganizeCheckNew"
+                        Click="OnCheckNew" />
+                    <TextBlock
+                        x:Name="NoProposals"
+                        x:Uid="NoProposals"
+                        ap:AutomationProperties.AutomationId="OrganizeNoProposals" />
+                    <StackPanel
+                        x:Name="ProposalRows"
+                        Spacing="4"
+                        ap:AutomationProperties.AutomationId="OrganizeProposals" />
+                    <StackPanel x:Name="ProposalButtons" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
+                        <Button
+                            x:Uid="ConfirmProposalsButton"
+                            ap:AutomationProperties.AutomationId="OrganizeConfirmProposals"
+                            Click="OnConfirmProposals" />
+                        <Button
+                            x:Uid="DismissProposalsButton"
+                            ap:AutomationProperties.AutomationId="OrganizeDismissProposals"
+                            Click="OnDismissProposals" />
+                    </StackPanel>
+                </StackPanel>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
 </Page>

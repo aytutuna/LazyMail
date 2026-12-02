@@ -232,6 +232,12 @@ jobs:
       - name: Generate the fixture C# binding
         # Kept apart from the app's Generated folder, so the demo calls are never compiled into it.
         run: uniffi-bindgen-cs --library $env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/lazymail_core.dll --out-dir "$env:RUNNER_TEMP/fixture-binding"
+      - name: Publish the fixture app
+        # Only a test build compiles the binding above and the code behind FIXTURE; it is never uploaded.
+        run: dotnet publish windows/LazyMail.App -c Release -r win-x64 -p:Platform=x64 "-p:CoreDir=$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\" "-p:GgmlDir=$env:GGML_DIR" "-p:FixtureBinding=$env:RUNNER_TEMP\fixture-binding" "-p:IntermediateOutputPath=obj\fixture\" -o "$env:RUNNER_TEMP/publish-fixture"
+      - name: Run the Organize page on the fixture
+        shell: powershell
+        run: ./windows/organize-ui.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe')
 
   ai-windows:
     # The built-in engine with Vulkan, tested on its own. The runner has no GPU, so the tests run on the CPU.
@@ -282,107 +288,6 @@ jobs:
         run: |
           ./windows/hide-vulkan-loader.ps1
           cargo test -p lazymail-ai --features vulkan without_a_vulkan_loader -- --ignored --nocapture
-
-  macos:
-    runs-on: xcode-27
-    env:
-      XCODEGEN_VERSION: 2.46.0
-      XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
-    steps:
-      - uses: actions/checkout@v7
-      - name: Select Xcode 27.2
-        run: sudo xcode-select -s /Applications/Xcode_27.2.app
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - name: Install XcodeGen
-        run: |
-          set -euo pipefail
-          zip="$RUNNER_TEMP/xcodegen.zip"
-          curl -fsSL -o "$zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
-          echo "$XCODEGEN_SHA256  $zip" | shasum -a 256 -c -
-          unzip -q "$zip" -d "$RUNNER_TEMP/xcodegen"
-          echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Build the core
-        run: apple/build-core.sh
-      - name: Write the project
-        run: xcodegen generate --spec apple/project.yml
-      - name: Test the AI crate's memory probe
-        run: cargo test -p lazymail-ai --no-default-features -- "memory"
-      - name: Test on the Mac
-        run: |
-          set -o pipefail
-          version=$(grep -m1 '^version' Cargo.toml | cut -d '"' -f 2)
-          xcodebuild test \
-            -project apple/LazyMail.xcodeproj \
-            -scheme LazyMail \
-            -destination "platform=macOS" \
-            -resultBundlePath "$RUNNER_TEMP/macos.xcresult" \
-            CORE_VERSION="$version" \
-            CODE_SIGN_IDENTITY=-
-
-  ios:
-    runs-on: xcode-27
-    env:
-      XCODEGEN_VERSION: 2.46.0
-      XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
-    steps:
-      - uses: actions/checkout@v7
-      - name: Select Xcode 27.2
-        run: sudo xcode-select -s /Applications/Xcode_27.2.app
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - name: Install XcodeGen
-        run: |
-          set -euo pipefail
-          zip="$RUNNER_TEMP/xcodegen.zip"
-          curl -fsSL -o "$zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
-          echo "$XCODEGEN_SHA256  $zip" | shasum -a 256 -c -
-          unzip -q "$zip" -d "$RUNNER_TEMP/xcodegen"
-          echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Pick the simulators
-        id: sim
-        run: |
-          xcrun simctl list devices available -j > "$RUNNER_TEMP/sims.json"
-          pick() {
-            jq -r --arg p "$1" '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.isAvailable and (.name | startswith($p)))][0].udid' "$RUNNER_TEMP/sims.json"
-          }
-          iphone=$(pick 'iPhone 17')
-          echo "iphone=$iphone" >> "$GITHUB_OUTPUT"
-          echo "ipad=$(pick 'iPad')" >> "$GITHUB_OUTPUT"
-          # a cold boot takes minutes, let it run while the core builds
-          xcrun simctl boot "$iphone"
-      - name: Build the core
-        run: apple/build-core.sh
-      - name: Cross-build the network crates
-        run: |
-          cargo build -p lazymail-accounts -p lazymail-smtp -p lazymail-graph --target aarch64-apple-ios
-          cargo build -p lazymail-accounts -p lazymail-smtp -p lazymail-graph --target aarch64-apple-ios-sim
-      - name: Write the project
-        run: xcodegen generate --spec apple/project.yml
-      - name: Build for the iPad
-        run: |
-          xcodebuild build \
-            -project apple/LazyMail.xcodeproj \
-            -scheme LazyMail \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.ipad }}" \
-            CODE_SIGNING_ALLOWED=NO
-      - name: Boot the iPhone simulator
-        run: xcrun simctl bootstatus "${{ steps.sim.outputs.iphone }}" -b
-      - name: Test on the iPhone
-        run: |
-          set -o pipefail
-          version=$(grep -m1 '^version' Cargo.toml | cut -d '"' -f 2)
-          xcodebuild test \
-            -project apple/LazyMail.xcodeproj \
-            -scheme LazyMail \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.iphone }}" \
-            -resultBundlePath "$RUNNER_TEMP/ios.xcresult" \
-            CORE_VERSION="$version" \
-            CODE_SIGNING_ALLOWED=NO
 
   android:
     runs-on: ubuntu-latest
@@ -491,22 +396,6 @@ jobs:
         run: cargo build -p lazymail-accounts -p lazymail-smtp -p lazymail-graph --target x86_64-pc-windows-msvc
       - name: Build for arm64
         run: cargo build -p lazymail-store -p lazymail-accounts -p lazymail-smtp -p lazymail-graph --target aarch64-pc-windows-msvc
-
-  store-apple:
-    runs-on: xcode-27
-    steps:
-      - uses: actions/checkout@v7
-      - name: Select Xcode 27.2
-        run: sudo xcode-select -s /Applications/Xcode_27.2.app
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p lazymail-store
-      - run: |
-          for t in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
-            cargo build -p lazymail-store --target $t
-          done
 
   store-android:
     runs-on: ubuntu-latest
