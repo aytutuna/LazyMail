@@ -68,7 +68,8 @@
   <data name="SizeKilobytes" xml:space="preserve"><value>{0} KB</value></data>
   <data name="SizeMegabytes" xml:space="preserve"><value>{0:0.#} MB</value></data>
   <data name="ListFailed" xml:space="preserve"><value>The list could not be loaded.</value></data>
-  <data name="ActionFailed" xml:space="preserve"><value>That did not work. Nothing was changed.</value></data>
+  <data name="ActionFailed" xml:space="preserve"><value>That did not work.</value></data>
+  <data name="ActionPartial" xml:space="preserve"><value>Only {0} of {1} messages were moved. Undo puts them back. The list was loaded again.</value></data>
   <data name="StatusMoved" xml:space="preserve"><value>Moved</value></data>
   <data name="StatusArchived" xml:space="preserve"><value>Archived</value></data>
   <data name="StatusTrashed" xml:space="preserve"><value>Moved to Trash</value></data>

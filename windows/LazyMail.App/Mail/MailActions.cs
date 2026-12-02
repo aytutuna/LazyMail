@@ -4,6 +4,13 @@ namespace LazyMail;
 
 // What the person does to the mail the list shows. A conversation is acted on through its
 // messages that are in the list's view: archiving one from the Inbox leaves the replies they sent.
+// An action that moved some of a conversation's messages before it failed; Undo puts those back.
+sealed class PartialActionException(int done, int total, Exception inner) : Exception(null, inner)
+{
+    public int Done { get; } = done;
+    public int Total { get; } = total;
+}
+
 sealed class MailActions(CoreHost host)
 {
     // What the last action wrote to the core's Undo list, so Undo puts back all of it and only it.
@@ -44,6 +51,10 @@ sealed class MailActions(CoreHost host)
                 }
                 return 0;
             });
+        }
+        catch (Exception e) when (written.Count > 0 && written.Count < messages.Count)
+        {
+            throw new PartialActionException(written.Count, messages.Count, e);
         }
         finally
         {

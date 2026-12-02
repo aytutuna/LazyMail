@@ -338,6 +338,11 @@ public sealed partial class InboxPage : Page
             await work(row);
             Say(said);
         }
+        catch (PartialActionException p)
+        {
+            stale = true;
+            Say(string.Format(Strings.Get("ActionPartial"), p.Done, p.Total));
+        }
         catch (Exception)
         {
             stale = true;
