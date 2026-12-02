@@ -561,31 +561,3 @@ fn the_unified_list_merges_accounts_by_date_with_one_offset_and_limit() {
     // An account without a view of the role adds nothing.
     assert!(core.all_threads("sent".into(), 0, 10).unwrap().is_empty());
 }
-
-#[test]
-fn the_addresses_of_remote_images_come_from_the_email() {
-    let (_dir, core) = core_with(Provider::Other);
-    let inbox = folder(&core, "INBOX", "inbox");
-    let id = body(
-        &core,
-        "a1",
-        inbox,
-        "<i>",
-        "<img src=\"https://pix.example/a.png\"><p style=\"background:url(//cdn.example/b.png)\">         x</p><img src=\"https://pix.example/a.png\"><a href=\"http://t.example:8080/x?y=1\">go</a>         <img src=\"cid:logo\"><img src=\"data:image/png;base64,AAAA\">",
-    );
-    let page = core.message_html("a1".into(), id).unwrap();
-    assert_eq!(page.remote_images, 3);
-    assert_eq!(
-        core.message_image_addresses("a1".into(), id).unwrap(),
-        [
-            "https://pix.example/a.png",
-            "https://cdn.example/b.png",
-            "http://t.example:8080/x?y=1"
-        ]
-    );
-    let none = body(&core, "a1", inbox, "<n>", "<p>no pictures</p>");
-    assert!(core
-        .message_image_addresses("a1".into(), none)
-        .unwrap()
-        .is_empty());
-}

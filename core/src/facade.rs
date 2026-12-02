@@ -267,16 +267,6 @@ impl Core {
         self.run(self.shared.message_html(&account_id, message_id))
     }
 
-    /// The web addresses the email's HTML names, which `message_html` left out. The person's
-    /// "Allow images" lets these hosts answer image requests for that one email.
-    pub fn message_image_addresses(
-        &self,
-        account_id: String,
-        message_id: i64,
-    ) -> Result<Vec<String>, CoreError> {
-        self.shared.image_addresses(&account_id, message_id)
-    }
-
     /// The email's body for a reply or a forward: cleaned HTML that can only style itself, with
     /// the links' real addresses and no style blocks. None when the email has no HTML part.
     pub fn quote_html(
