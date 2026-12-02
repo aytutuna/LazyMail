@@ -48,12 +48,14 @@ sealed class Pager<T>(int pageSize, Func<int, int, Task<IReadOnlyList<T>>> fetch
 
     // Brings the top of the list up to date without moving the rows the person is looking at:
     // rows that are gone are removed, new ones inserted where they belong, changed ones replaced.
-    public async Task Refresh()
+    // False when a page load was running, so nothing was done and the caller tries again after it.
+    public async Task<bool> Refresh()
     {
+        if (loading) return false;
         var mine = generation;
         var count = Math.Clamp(Items.Count, pageSize, RefreshLimit);
         var fresh = await fetch(0, count);
-        if (mine != generation || loading) return;
+        if (mine != generation || loading) return mine != generation;
         // New mail pushes rows past the fetched part, and rows kept beyond it would leave a gap.
         var cut = Items.Count > count;
         while (Items.Count > count) Items.RemoveAt(Items.Count - 1);
@@ -72,6 +74,7 @@ sealed class Pager<T>(int pageSize, Func<int, int, Task<IReadOnlyList<T>>> fetch
             else Items.Insert(Math.Min(i, Items.Count), fresh[i]);
         }
         HasMore = cut || fresh.Count >= count;
+        return true;
     }
 
     int IndexOf(T item, int from)

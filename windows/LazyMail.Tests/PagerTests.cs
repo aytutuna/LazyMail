@@ -118,6 +118,21 @@ public class PagerTests
     }
 
     [Fact]
+    public async Task ARefreshDuringAPageLoadSaysItDidNothing()
+    {
+        var source = new Source(25);
+        var pager = Make(source);
+        await pager.Reset();
+        source.Hold = new TaskCompletionSource();
+        var load = pager.LoadMore();
+        Assert.False(await pager.Refresh());
+        source.Hold.SetResult();
+        await load;
+        source.Hold = null;
+        Assert.True(await pager.Refresh());
+    }
+
+    [Fact]
     public async Task RefreshLeavesRowsBeyondTheLoadedPartAlone()
     {
         var source = new Source(25);

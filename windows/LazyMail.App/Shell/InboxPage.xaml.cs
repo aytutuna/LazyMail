@@ -162,7 +162,8 @@ public sealed partial class InboxPage : Page
         quiet = true;
         try
         {
-            await pager.Refresh();
+            // A page that was loading at the time is not lost: Load refreshes once it is in.
+            if (!await pager.Refresh()) stale = true;
             // The row is a new object when its counts changed; the open one follows it.
             if (keep is { } key && pager.Items.FirstOrDefault(r => r.Key == key) is { } row)
             {
@@ -204,6 +205,11 @@ public sealed partial class InboxPage : Page
             Say(Strings.Get("ListFailed"));
         }
         AfterLoad();
+        if (stale && acting == 0)
+        {
+            stale = false;
+            await Refresh();
+        }
     }
 
     async void OnSelected(object sender, SelectionChangedEventArgs e)
