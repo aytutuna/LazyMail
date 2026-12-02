@@ -54,7 +54,7 @@
   <data name="AccountsMakeSync" xml:space="preserve"><value>Keep settings here</value></data>
   <data name="AccountsRemove" xml:space="preserve"><value>Remove</value></data>
   <data name="AccountsAppPassword" xml:space="preserve"><value>App password</value></data>
-  <data name="AccountsMakeSyncAsk" xml:space="preserve"><value>Alazy will keep your settings in the mailbox of {0} from now on. Your other devices follow once they have synced.</value></data>
+  <data name="AccountsMakeSyncAsk" xml:space="preserve"><value>Alazy will keep your settings in the mailbox of {0} from now on, with a new key, and shows you a new recovery code. Your other devices keep using the old mailbox until you make the same change on each of them.</value></data>
   <data name="AccountsRemoveTitle" xml:space="preserve"><value>Remove this account?</value></data>
   <data name="AccountsRemoveAsk" xml:space="preserve"><value>Removing {0} from this PC deletes its mail, its search index, its AI log entries and its saved passwords here. It does not sign anything out at the provider, and your other devices keep the account.</value></data>
   <data name="AddAccountAddress" xml:space="preserve"><value>Email address</value></data>
