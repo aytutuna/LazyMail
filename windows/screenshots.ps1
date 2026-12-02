@@ -67,7 +67,8 @@ function Shot($window, [string] $name) {
 
 # The page is longer than the window; the end of it holds the moves and the proposals.
 function Scroll-Down($window) {
-    $scroller = $window.FindFirst($Descendants, (Condition $AE::IsScrollPatternAvailableProperty $true))
+    # The page is rebuilt while a step settles, so the scroller may take a moment to come back.
+    $scroller = Wait-Until { $window.FindFirst($Descendants, (Condition $AE::IsScrollPatternAvailableProperty $true)) } 'the scrolling page' 15
     $scroller.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern).SetScrollPercent(-1, 100)
 }
 
