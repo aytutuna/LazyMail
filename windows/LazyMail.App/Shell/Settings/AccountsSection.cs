@@ -175,7 +175,7 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
                     : null;
                 var setup = new AccountSetup(address.Text.Trim(), name.Text.Trim(), chosen, checkedPassword,
                     chosen == ProviderKind.Other ? found.Server : null, null, false);
-                added = await Host.Read(c => c.AddAccount(setup));
+                added = await Save(c => c.AddAccount(setup));
                 dialog.Hide();
             }
             catch (Exception e)

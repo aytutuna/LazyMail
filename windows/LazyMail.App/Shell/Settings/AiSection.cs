@@ -268,9 +268,13 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
         }
     }
 
+    // Loading and deleting change which model is in use, so they go in order. Downloads and their cancel stay
+    // unqueued: the core refuses a second download of the same model, and a queued cancel would wait for it.
+    const string ModelQueue = "ai-models";
+
     async Task Load(AiModelInfo model)
     {
-        var loaded = await Host.Read(c => c.AiLoadModel(model.Id));
+        var loaded = await Host.Write(ModelQueue, c => c.AiLoadModel(model.Id));
         var text = string.Format(Strings.Get(loaded.OnGpu ? "AiModelLoadedGpu" : "AiModelLoadedCpu"), loaded.Label);
         if (loaded.LicenceIsTheirs) text += "\n\n" + Strings.Get("AiModelOwnLicence");
         await Tell("AiModelLoad", text);
@@ -280,7 +284,7 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
     async Task Delete(AiModelInfo model)
     {
         if (!await Ask("AiModelDelete", string.Format(Strings.Get("AiModelDeleteAsk"), model.Title), "AiModelDelete")) return;
-        await Host.Read(c => c.AiDeleteModel(model.Id));
+        await Host.Write(ModelQueue, c => c.AiDeleteModel(model.Id));
         await Rebuild();
     }
 
