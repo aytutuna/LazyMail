@@ -84,7 +84,7 @@ function Open-Organize($run) {
     $window = Wait-Until { Window-Named $run.Process 'Alazy' } 'the main window' 60
     $item = Wait-Until {
         $named = Condition $AE::NameProperty 'Organize'
-        $entry = Condition $AE::ControlTypeProperty $ControlType::ListItem
+        $entry = Condition $AE::ControlTypeProperty $ControlType::RadioButton
         $window.FindFirst($Descendants, (New-Object Windows.Automation.AndCondition($named, $entry)))
     } 'the Organize entry of the left rail' 60
     $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()

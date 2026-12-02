@@ -7,7 +7,7 @@ namespace LazyMail;
 
 // Puts the person's accent into the theme brushes. The brushes are the ones Colors.xaml defines, so
 // every control that refers to them follows without being rebuilt.
-static class Appearance
+static partial class Appearance
 {
     static readonly string[] Shade =
     [
