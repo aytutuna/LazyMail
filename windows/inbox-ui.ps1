@@ -176,8 +176,19 @@ try {
         for ($e = $window.FindFirst($Descendants, (Condition $AE::AutomationIdProperty 'AttachmentSave')); $e -and $e.Current.AutomationId -eq 'AttachmentSave'; $e = $walker.GetNextSibling($e)) { $names += $e.Current.Name }
         $names
     }
-    $deadline = (Get-Date).AddSeconds(10)
-    while (@((Offered) -match '^Save photo\d+\.png$').Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
+    # The window's list of children can lag behind the page, so a conversation that shows no files is opened
+    # again before it counts as missing them.
+    $rowName = $item.Current.Name
+    for ($attempt = 1; $attempt -le 3; $attempt++) {
+        $deadline = (Get-Date).AddSeconds(6)
+        while (@((Offered) -match '^Save photo\d+\.png$').Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
+        if (@((Offered) -match '^Save photo\d+\.png$').Count -gt 0) { break }
+        Write-Host "attempt $attempt: no photo offered, opening the conversation again"
+        $other = (List-Items $window) | Where-Object { $_.Current.Name -ne $rowName } | Select-Object -First 1
+        Select-It $other
+        Start-Sleep -Seconds 1
+        Select-It (Wait-Until { Item-Like $window ([regex]::Escape($rowName)) } 'the conversation row' 15)
+    }
     $offered = @(Offered)
     if (@($offered -match '^Save photo\d+\.png$').Count -eq 0) {
         # What is on screen instead, for the log.
