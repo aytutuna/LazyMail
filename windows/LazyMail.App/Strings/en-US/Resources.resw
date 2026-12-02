@@ -86,6 +86,7 @@
   <data name="EmptyTrashDo" xml:space="preserve"><value>Empty Trash</value></data>
   <data name="MessageHeaderName" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="MessageLoadFailed" xml:space="preserve"><value>This message could not be loaded.</value></data>
+  <data name="MessageShortened" xml:space="preserve"><value>Part of this message is not shown because it is very long or complex.</value></data>
   <data name="MessageTo" xml:space="preserve"><value>To: {0}</value></data>
   <data name="ThreadName" xml:space="preserve"><value>Conversation</value></data>
   <data name="ThreadOne" xml:space="preserve"><value>1 message</value></data>

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -113,7 +112,7 @@ sealed class MessageItem : UserControl
             var (message, html) = await host.Read(c => (c.Message(accountId, Summary.Id), c.MessageHtml(accountId, Summary.Id)));
             if (!Expanded || mine != load) return;
             failure.Visibility = Visibility.Collapsed;
-            ShowFiles(message);
+            ShowFiles(message, html.InlineAttachments);
             view = new MailView();
             view.LinkRequested += d => LinkRequested?.Invoke(d);
             var to = new TextBlock
@@ -124,7 +123,17 @@ sealed class MessageItem : UserControl
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
             body.Children.Insert(0, to);
-            body.Children.Insert(1, view);
+            if (html.Shortened)
+            {
+                body.Children.Insert(1, new TextBlock
+                {
+                    Text = Strings.Get("MessageShortened"),
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                    Foreground = (Brush)Application.Current.Resources["AlazyTextSecondary"],
+                });
+            }
+            body.Children.Insert(body.Children.Count - 2, view);
             await view.Show(ToContent(html));
             if (Expanded && mine == load) StartReading();
         }
@@ -153,19 +162,19 @@ sealed class MessageItem : UserControl
         body.Visibility = Visibility.Collapsed;
     }
 
-    // The email as the view wants it. A message with no HTML part is shown as its text, with its line breaks.
+    // The email as the view wants it. A message with no HTML part comes from the core as its text in HTML, with links.
     internal static MailContent ToContent(MessageHtml html)
     {
-        var page = html.Html ?? $"<div style=\"white-space:pre-wrap;font-family:Segoe UI\">{WebUtility.HtmlEncode(html.Text)}</div>";
+        var page = html.Html ?? "";
         var links = html.Links.Select(l => new MailLink(l.Url, l.Text, l.Mismatch)).ToList();
         return new MailContent(page, links, (int)html.RemoteImages, html.OwnColours);
     }
 
-    void ShowFiles(MessageDetail message)
+    void ShowFiles(MessageDetail message, IReadOnlyCollection<long> inline)
     {
         files.Children.Clear();
-        // Pictures that belong to the email's own layout are shown in it, not offered as files.
-        foreach (var a in message.Attachments.Where(a => !(a.ContentId is not null && a.Mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase))))
+        // Only a picture the email shows inside itself is left out; any other is offered as a file.
+        foreach (var a in message.Attachments.Where(a => !inline.Contains(a.Id)))
         {
             var shown = AttachmentFile.CleanName(a.Filename);
             var button = new Button
