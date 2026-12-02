@@ -19,6 +19,7 @@ public class DevicesTests : IDisposable
 
     readonly string dir = Path.Combine(Path.GetTempPath(), "alazy-fixture-" + Guid.NewGuid());
     readonly Core core;
+    readonly List<(Core Core, string Dir)> others = [];
 
     public DevicesTests()
     {
@@ -30,6 +31,11 @@ public class DevicesTests : IDisposable
     {
         core.Dispose();
         Directory.Delete(dir, true);
+        foreach (var (other, otherDir) in others)
+        {
+            other.Dispose();
+            Directory.Delete(otherDir, true);
+        }
     }
 
     string AddLocalAccount() => core.AddAccount(new AccountSetup("me@demo.test", "Me", ProviderKind.Local, null, null, null, false)).Account.Id;
@@ -143,6 +149,75 @@ public class DevicesTests : IDisposable
         }
         core.SetDemoSettingsState(null);
         Assert.Equal(SettingsState.Ready, core.SettingsState());
+    }
+
+    // A second device on the first one's settings folder: it has no key until it joins or recovers.
+    Core SecondDevice()
+    {
+        var otherDir = Path.Combine(Path.GetTempPath(), "alazy-fixture-" + Guid.NewGuid());
+        Directory.CreateDirectory(otherDir);
+        var other = new Core(otherDir, "Second PC", new PlainKey(), new NoTokens());
+        others.Add((other, otherDir));
+        var id = other.AddAccount(new AccountSetup("me@demo.test", "Me", ProviderKind.Local, null, null, null, false)).Account.Id;
+        other.JoinDemoSettingsOf(id, core);
+        Assert.Equal(SettingsState.NoKey, other.SettingsState());
+        return other;
+    }
+
+    // The steps a person takes on both screens, with the 4-digit code read out and typed.
+    void LetIn(Core guest)
+    {
+        guest.RequestJoin();
+        var request = core.JoinRequests().Single(r => r.Name == "Second PC");
+        core.OfferJoin(request.Nonce);
+        var offer = guest.JoinOffers().Single();
+        var shown = core.JoinCode(request.Nonce)!;
+        core.ApproveJoin(request.Nonce, offer.Code);
+        guest.FinishJoin(offer.DeviceId, shown);
+    }
+
+    // The first device removes the second, which finds out on its next pull. Returns the new recovery code.
+    (Core Second, string Code) RemovedSecond()
+    {
+        Ready();
+        var second = SecondDevice();
+        LetIn(second);
+        Assert.Equal(SettingsState.Ready, second.SettingsState());
+        var devices = core.Devices();
+        var gone = devices.Single(d => d.Name == "Second PC");
+        var code = core.RemoveDevice(gone.Id, DevicesKeep(devices).Where(i => i != gone.Id).ToArray());
+        Assert.True(second.PullSettings().NeedsRejoin);
+        Assert.Equal(SettingsState.NeedsRejoin, second.SettingsState());
+        var view = DevicesView.For(SettingsState.NeedsRejoin);
+        Assert.True(view.CanJoin && view.CanRecover && view.CanStartNewKey);
+        return (second, code);
+    }
+
+    [Fact]
+    public void ARemovedDeviceThatAsksToJoinIsLetBackIn()
+    {
+        var (second, _) = RemovedSecond();
+        LetIn(second);
+        Assert.Equal(SettingsState.Ready, second.SettingsState());
+        Assert.Equal(2, second.Devices().Length);
+    }
+
+    [Fact]
+    public void ARemovedDeviceThatTypesTheRecoveryCodeIsLetBackIn()
+    {
+        var (second, code) = RemovedSecond();
+        second.Recover(code);
+        Assert.Equal(SettingsState.Ready, second.SettingsState());
+    }
+
+    [Fact]
+    public void ARemovedDeviceThatStartsANewKeyGetsAnEmptyFolderAndACode()
+    {
+        var (second, _) = RemovedSecond();
+        var warning = second.NewKeyWarning();
+        Assert.NotEmpty(warning.Devices);
+        Assert.False(string.IsNullOrWhiteSpace(second.StartNewKey()));
+        Assert.Equal(SettingsState.Ready, second.SettingsState());
     }
 
     // The same rule as the Devices section: every device with a record stays.
