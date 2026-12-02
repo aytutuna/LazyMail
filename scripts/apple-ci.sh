@@ -22,6 +22,14 @@ main() {
   xcodegen=$(find "$HOME/tools" -maxdepth 4 -name xcodegen -type f -perm -u+x 2>/dev/null | head -1)
   export PATH=$CARGO_HOME/bin:$(dirname "${cmake:-/nonexistent}"):$(dirname "${xcodegen:-/nonexistent}"):$PATH
   [ -n "$xcodegen" ] && [ -n "$cmake" ] || { echo "apple-ci: xcodegen or cmake missing under ~/tools"; exit 2; }
+  rustc -V
+  xcodegen --version
+  xcodebuild -version
+  [ "$(xcodegen --version | grep -o '[0-9][0-9.]*' | head -1)" = 2.46.0 ] || { echo "apple-ci: XcodeGen 2.46.0 is required"; exit 2; }
+  installed=$(rustup target list --installed)
+  for t in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios aarch64-apple-darwin x86_64-apple-darwin; do
+    echo "$installed" | grep -qx "$t" || { echo "apple-ci: rust target $t is not installed"; exit 2; }
+  done
 
   if [ ! -d "$SRC/.git" ]; then git clone -q "$REPO_URL" "$SRC" || exit 2; fi
   cd "$SRC" || exit 2
