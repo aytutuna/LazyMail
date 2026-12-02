@@ -254,7 +254,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
     // The glyph is there so the warning does not rest on its color alone.
     static StackPanel Warning(string text)
     {
-        var glyph = new FontIcon { Glyph = "E7BA", FontSize = 14, Foreground = CautionBrush, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 3, 0, 0) };
+        var glyph = new FontIcon { Glyph = "", FontSize = 14, Foreground = CautionBrush, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 3, 0, 0) };
         AutomationProperties.SetAccessibilityView(glyph, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         var line = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = CautionBrush };
         return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { glyph, line } };
