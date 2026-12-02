@@ -1856,6 +1856,7 @@ name = "lazymail-core"
 version = "0.1.0"
 dependencies = [
  "ammonia",
+ "async-trait",
  "base64 0.22.1",
  "chacha20poly1305",
  "cssparser",
