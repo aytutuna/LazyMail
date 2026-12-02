@@ -310,11 +310,16 @@ impl<F: Folder> Replica<F> {
 
     /// Drops a key that turned out not to be the person's, and what was read with it.
     pub(crate) fn forget_key(&mut self) {
+        self.drop_key();
+        self.seen.clear();
+        self.entries.clear();
+    }
+
+    /// Drops the key and what the folder said under it, but keeps this device's own settings.
+    pub(crate) fn drop_key(&mut self) {
         self.key = None;
         self.rejoin = false;
         self.clear_rotation();
-        self.seen.clear();
-        self.entries.clear();
         self.devices.clear();
         self.senders.clear();
         self.left_out.clear();
@@ -721,6 +726,7 @@ impl<F: Folder> Replica<F> {
             return 0;
         };
         self.senders.insert(from);
+        self.left_out.remove(&from);
         match self.apply(&id, what, from, &plain) {
             Some((meta, changed)) => {
                 self.seen.insert(id, meta);
@@ -831,7 +837,7 @@ impl<F: Folder> Replica<F> {
     /// After following a rotation: this device's own settings, in case it
     /// wrote one under the old key after the rotating device had read the
     /// folder, which nobody reads any more.
-    async fn republish_own(&mut self) -> Result<()> {
+    pub(crate) async fn republish_own(&mut self) -> Result<()> {
         let me = self.me.id();
         let entries: BTreeMap<String, Entry> = self
             .entries

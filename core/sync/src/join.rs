@@ -146,12 +146,7 @@ impl<F: Folder> Replica<F> {
     /// `join_offers` lists a device, then `finish_join` with the code that
     /// device shows, once it has approved.
     pub async fn request_join(&mut self) -> Result<()> {
-        // A key that was replaced under this device is no key to keep: the device
-        // has to be let in again.
-        if self.rejoin {
-            self.forget_key();
-        }
-        if self.key.is_some() {
+        if self.key.is_some() && !self.rejoin {
             return Err(Error::AlreadyJoined);
         }
         if let Some(old) = self.join.pending.take() {
@@ -181,8 +176,14 @@ impl<F: Folder> Replica<F> {
             commit,
             revealed: None,
             wrong: 0,
-            request_id,
+            request_id: request_id.clone(),
         });
+        // A key that was replaced under this device is no key to keep: the device has to be
+        // let in again. Its own settings stay, and the key goes only once the request is out.
+        if self.rejoin {
+            self.drop_key();
+            self.seen.retain(|id, _| *id == request_id);
+        }
         Ok(())
     }
 
@@ -463,7 +464,8 @@ impl<F: Folder> Replica<F> {
         ids.dedup();
         self.join = JoinState::default();
         self.delete_all(&ids).await?;
-        self.publish_device().await
+        self.publish_device().await?;
+        self.republish_own().await
     }
 
     /// New device: gives up the request.
