@@ -31,6 +31,10 @@ pub enum AutomationCmd {
         #[arg(default_value_t = 200)]
         count: u32,
     },
+    /// Make a local account the second device of a throwaway core's demo settings and print its state
+    /// (demo build only)
+    #[cfg(feature = "dev-fixture")]
+    JoinDemo { account: String },
 }
 
 pub fn automation(core: &Core, cmd: AutomationCmd) -> Result<(), Failure> {
@@ -92,6 +96,50 @@ pub fn automation(core: &Core, cmd: AutomationCmd) -> Result<(), Failure> {
                 core.seed_demo_mailbox(account, count)?
             )
         }
+        #[cfg(feature = "dev-fixture")]
+        AutomationCmd::JoinDemo { account } => join_demo(core, account)?,
     }
     Ok(())
+}
+
+// The demo settings folder lives in memory, so the first device is a core made here and dropped
+// when the command ends.
+#[cfg(feature = "dev-fixture")]
+fn join_demo(core: &Core, account: String) -> Result<(), Failure> {
+    use lazymail_core::{AccountSetup, DevKey, ProviderKind};
+
+    let address = core
+        .accounts()
+        .into_iter()
+        .find(|a| a.id == account)
+        .ok_or("no such account")?
+        .address;
+    let dir = std::env::temp_dir().join(format!("lazymail-join-demo-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    let first = Core::new(
+        dir.join("data").to_string_lossy().into_owned(),
+        "demo".to_string(),
+        Box::new(DevKey::open(dir.join("dev.key"))?),
+        Box::new(crate::NoTokens),
+    );
+    let result = first.map_err(Failure::from).and_then(|first| {
+        let id = first
+            .add_account(AccountSetup {
+                address,
+                name: "Demo".into(),
+                provider: Some(ProviderKind::Local),
+                password: None,
+                server: None,
+                pinned_certificate: None,
+                use_graph: false,
+            })?
+            .account
+            .id;
+        first.seed_demo_mailbox(id, 1)?;
+        core.join_demo_settings_of(account, first)?;
+        println!("{:?}", core.settings_state());
+        Ok(())
+    });
+    std::fs::remove_dir_all(&dir)?;
+    result
 }
