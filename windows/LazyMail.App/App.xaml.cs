@@ -57,7 +57,11 @@ public partial class App : Application
 #endif
         Appearance.Apply(Appearance.Current(settings));
         window = new MainWindow(host, settings);
-        window.Closed += (_, _) => host.Dispose();
+        window.Closed += (_, _) =>
+        {
+            ThreadWindow.CloseAll();
+            host.Dispose();
+        };
         window.Activate();
     }
 
