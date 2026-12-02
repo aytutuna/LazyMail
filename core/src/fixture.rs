@@ -148,13 +148,19 @@ const PIXEL: &[u8] = &[
 
 const PDF: &[u8] = b"%PDF-1.4\n% demo statement\n";
 
+/// Where the demo mails' remote pictures point; a UI test sets it to a listener of its own.
+fn picture_host() -> String {
+    std::env::var("LAZYMAIL_DEMO_IMAGES").unwrap_or_else(|_| "https://images.example.test".into())
+}
+
 fn html_body(i: usize, subject: &str) -> String {
+    let pictures = picture_host();
     format!(
         "<html><head><style>.hero{{background:url(https://tracker.example.test/bg-{i}.png)}}\
          p{{color:#333}}</style></head><body><div class=\"hero\"><h1>{subject}</h1>\
          <p>Thanks for being with us. Here is what happened this week.</p>\
          <img src=\"cid:logo{i}\" alt=\"Logo\">\
-         <img src=\"https://images.example.test/banner-{i}.png\" width=\"600\" alt=\"Banner\">\
+         <img src=\"{pictures}/banner-{i}.png\" width=\"600\" alt=\"Banner\">\
          <p><a href=\"https://shop.example.test/view/{i}\">View in your browser</a></p>\
          </div></body></html>"
     )

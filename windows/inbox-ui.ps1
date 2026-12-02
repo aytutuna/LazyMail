@@ -1,8 +1,9 @@
 # Drives the Inbox page of the fixture build through UI Automation: the list shows the generated
 # conversations, selecting one shows it, a message that is read stops being unread, archive takes
 # a conversation out of the Inbox and Undo brings it back, the same by keyboard, delete goes to
-# the Trash, and an attachment is offered for saving. The fixture build has a demo account with
-# generated mail, so no mail server is needed.
+# the Trash, and an attachment is offered for saving. An email whose picture lives on the web
+# shows how many were blocked, and the listener that serves that picture sees no request. The
+# fixture build has a demo account with generated mail, so no mail server is needed.
 # Run with Windows PowerShell 5.1.
 #   powershell windows/inbox-ui.ps1 -Exe <path to the fixture LazyMail.exe> [-Seconds 90]
 param(
@@ -60,6 +61,10 @@ function Check([bool] $ok, [string] $what) {
 $local = Join-Path ([IO.Path]::GetTempPath()) ("alazy-inbox-" + [guid]::NewGuid())
 New-Item -ItemType Directory $local | Out-Null
 $env:LOCALAPPDATA = $local
+# The demo mails point their remote pictures here; any connection to it is a request for one.
+$pictures = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
+$pictures.Start()
+$env:LAZYMAIL_DEMO_IMAGES = 'http://127.0.0.1:' + $pictures.LocalEndpoint.Port
 $process = Start-Process $Exe -ArgumentList '--seed', '60' -PassThru
 try {
     $window = Wait-Until {
@@ -147,8 +152,28 @@ try {
     Check ($null -ne $found) 'a conversation with a file offers it for saving'
     Check ($found.Current.Name -match '^Save statement-\d+\.pdf$') "the file is offered by name ($($found.Current.Name))"
     Check ($null -eq ($window.FindFirst($Descendants, (Condition $AE::NameProperty 'Save logo*')))) 'a picture that belongs to the email is not offered as a file'
+
+    # An email with a picture on the web shows the blocked count and fetches nothing.
+    $blockedText = $null
+    foreach ($item in (List-Items $window)) {
+        Select-It $item
+        $deadline = (Get-Date).AddSeconds(3)
+        while (-not $blockedText -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 300
+            foreach ($text in $window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text))) {
+                if ($text.Current.Name -match '^Images from the web are blocked \(\d+\)$') { $blockedText = $text.Current.Name }
+            }
+        }
+        if ($blockedText) { break }
+    }
+    Check ($null -ne $blockedText) "an email with a picture on the web shows the blocked count ($blockedText)"
+    Start-Sleep -Seconds 2
+    $hits = 0
+    while ($pictures.Pending()) { $pictures.AcceptTcpClient().Close(); $hits++ }
+    Check ($hits -eq 0) 'no picture was requested from the web'
     Write-Host 'all inbox checks passed'
 } finally {
+    $pictures.Stop()
     if (-not $process.HasExited) {
         [void]$process.CloseMainWindow()
         if (-not $process.WaitForExit(5000)) { $process.Kill(); $process.WaitForExit() }
