@@ -53,7 +53,10 @@ fn every_action_answers_on_an_account_with_no_mail_server() {
     }
 
     // A build with the test fixture treats this account as the demo account and handles these
-    // itself; either way each call answers instead of failing in the core.
+    // itself; either way each call answers instead of failing in the core. The fixture shows in
+    // the engine list, since a workspace test run gives the binary the fixture without giving it
+    // to this crate.
+    let fixture = out(&lazymail(dir.path(), &["ai", "engines"])).contains("fixture-local");
     for args in [
         vec!["delete-forever", "1"],
         vec!["archive", "1"],
@@ -62,9 +65,7 @@ fn every_action_answers_on_an_account_with_no_mail_server() {
     ] {
         let o = act(&args);
         assert_ne!(o.status.code(), Some(101), "{args:?}");
-        // Without the fixture nothing is behind the account.
-        #[cfg(not(feature = "dev-fixture"))]
-        if args[0] != "delete-forever" {
+        if !fixture && args[0] != "delete-forever" {
             assert!(err(&o).contains("no mail server"), "{args:?}: {}", err(&o));
         }
     }
