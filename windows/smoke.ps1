@@ -10,7 +10,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRootdpi.ps1"
+. "$PSScriptRoot\dpi.ps1"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 
 $cargo = Join-Path $PSScriptRoot '..\Cargo.toml'
