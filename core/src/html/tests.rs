@@ -2420,9 +2420,32 @@ fn tibetan_keeps_one_vowel_above_and_one_sign() {
 }
 
 #[test]
-fn greek_capitals_do_not_take_three_marks_above() {
-    let c = fragment("<p>\u{3a9}\u{304}\u{313}\u{342}</p>");
-    assert_eq!(c.html, "<p>\u{3a9}\u{304}\u{313}</p>");
+fn greek_capitals_take_three_marks_only_when_they_are_real() {
+    // two breathings are not a combination any text has
+    let c = fragment("<p>\u{391}\u{304}\u{313}\u{314}</p>");
+    assert_eq!(c.html, "<p>\u{391}\u{304}\u{313}</p>");
+    assert!(c.shortened);
+    // length mark, breathing and accent on a capital, as in headwords
+    for html in [
+        "<p>\u{1fb8}\u{313}\u{301}\u{3c1}\u{3c4}\u{3b5}\u{3bc}\u{1fd0}\u{3c2}</p>",
+        "<p>\u{391}\u{304}\u{313}\u{301}</p>",
+        "<p>\u{399}\u{306}\u{313}\u{301}</p>",
+    ] {
+        let c = fragment(html);
+        assert_eq!(c.html, html);
+        assert!(!c.shortened);
+    }
+}
+
+#[test]
+fn a_diaeresis_takes_the_place_of_a_breathing() {
+    let html =
+        "<p>\u{3c0}\u{3c1}\u{3bf}\u{3b9}\u{304}\u{308}\u{301}\u{3b7}\u{3bc}\u{3b9}\u{306}</p>";
+    let c = fragment(html);
+    assert_eq!(c.html, html);
+    assert!(!c.shortened);
+    let c = fragment("<p>\u{3b9}\u{304}\u{308}\u{313}\u{301}</p>");
+    assert_eq!(c.html, "<p>\u{3b9}\u{304}\u{308}\u{301}</p>");
     assert!(c.shortened);
 }
 

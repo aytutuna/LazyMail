@@ -419,7 +419,7 @@ impl Run {
         }
         let kind = match d {
             '\u{304}' | '\u{306}' => 1,
-            '\u{313}' | '\u{314}' => 2,
+            '\u{308}' | '\u{313}' | '\u{314}' => 2,
             '\u{300}' | '\u{301}' | '\u{342}' => 4,
             _ => 8,
         };
@@ -468,7 +468,10 @@ fn cap_marks(run: &mut Run, text: &str, cut: &mut bool) -> String {
                     fits &= marks.spacing <= MAX_MARKS;
                 } else {
                     (base, marks, fits) = (true, Run::default(), true);
-                    marks.greek = matches!(d, '\u{3b1}' | '\u{3b9}' | '\u{3c5}');
+                    marks.greek = matches!(
+                        d,
+                        '\u{391}' | '\u{399}' | '\u{3a5}' | '\u{3b1}' | '\u{3b9}' | '\u{3c5}'
+                    );
                     earlier = [None; 6];
                 }
             }
