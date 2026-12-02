@@ -2085,7 +2085,7 @@ fn a_sukun_and_a_waqf_sign_both_stay_on_one_letter() {
     let html = "<p>\u{645}\u{6e1}\u{6d6}\u{645}\u{6e1}\u{6d6}\u{6d7}\u{6d8}\u{6d9}\u{6da}</p>";
     assert_eq!(
         fragment(html).html,
-        "<p>\u{645}\u{6e1}\u{6d6}\u{645}\u{6e1}\u{6d6}\u{6d7}\u{6d8}\u{6d9}</p>"
+        "<p>\u{645}\u{6e1}\u{6d6}\u{645}\u{6e1}\u{6d6}\u{6d7}\u{6d8}</p>"
     );
 }
 
@@ -2394,11 +2394,11 @@ fn waqf_and_annotation_marks_are_capped_together() {
     for (text, kept) in [
         (
             "\u{628}\u{8d4}\u{6d6}\u{6d7}\u{6d8}\u{6d9}",
-            "\u{628}\u{8d4}\u{6d6}\u{6d7}\u{6d8}",
+            "\u{628}\u{8d4}\u{6d6}\u{6d7}",
         ),
         (
             "\u{644}\u{8d4}\u{6d6}\u{6d7}\u{6da}\u{6db}",
-            "\u{644}\u{8d4}\u{6d6}\u{6d7}\u{6da}",
+            "\u{644}\u{8d4}\u{6d6}\u{6d7}",
         ),
         // five waqf signs, three annotation marks, two and three waqf signs
         (
@@ -2408,7 +2408,7 @@ fn waqf_and_annotation_marks_are_capped_together() {
         ("\u{628}\u{610}\u{611}\u{612}", "\u{628}\u{610}\u{611}"),
         (
             "\u{628}\u{610}\u{611}\u{6d6}\u{6d7}\u{6d8}",
-            "\u{628}\u{610}\u{611}\u{6d6}\u{6d7}",
+            "\u{628}\u{610}\u{611}\u{6d6}",
         ),
     ] {
         let c = fragment(&format!("<p>{text}</p>"));
@@ -2492,7 +2492,7 @@ fn a_doubled_subjoined_tibetan_letter_is_a_letter() {
     let c = fragment(&format!("<p>\u{f62}{}</p>", "\u{fa8}".repeat(20)));
     assert_eq!(c.html.matches('\u{fa8}').count(), 7);
     assert!(c.shortened);
-    let c = fragment("<p>\u{f40}\u{f90}\u{f91}\u{f92}\u{f94}\u{f71}\u{f74}\u{f39}\u{f39}</p>");
+    let c = fragment("<p>\u{f40}\u{f90}\u{f91}\u{f92}\u{f94}\u{f71}\u{f39}\u{f39}</p>");
     assert_eq!(c.html.matches('\u{f39}').count(), 1);
     assert!(c.shortened);
 }
@@ -2537,7 +2537,7 @@ fn a_hebrew_letter_keeps_its_dot_and_four_more_marks() {
 }
 
 #[test]
-fn a_character_order_mark_at_a_chunk_start_stays() {
+fn a_byte_order_mark_at_a_chunk_start_stays() {
     for at in [60, 61, 62, 63, 64] {
         let html = format!("<p>{}\u{feff}z</p>", "a".repeat(at - 3));
         let c = fragment(&html);
@@ -2650,4 +2650,126 @@ fn indopak_waqf_signs_come_through_in_pairs_and_threes() {
         let html = format!("<p>{text}</p>");
         assert_eq!(fragment(&html).html, html);
     }
+}
+
+#[test]
+fn tall_arabic_marks_count_together_with_the_maddah_and_the_superscript_alef() {
+    // five tall marks, 79 px above the line at 32 px
+    for (text, kept) in [
+        (
+            "\u{628}\u{670}\u{616}\u{617}\u{6d7}\u{6d6}",
+            "\u{628}\u{670}\u{616}\u{617}",
+        ),
+        (
+            "\u{628}\u{670}\u{6d6}\u{6d7}\u{6d8}\u{6d9}",
+            "\u{628}\u{670}\u{6d6}\u{6d7}\u{6d8}",
+        ),
+        (
+            "\u{628}\u{670}\u{6da}\u{6db}\u{6d6}\u{6d9}",
+            "\u{628}\u{670}\u{6da}\u{6db}\u{6d6}",
+        ),
+        (
+            "\u{628}\u{653}\u{654}\u{6d6}\u{6d7}\u{6d8}",
+            "\u{628}\u{653}\u{654}\u{6d6}\u{6d7}",
+        ),
+    ] {
+        let html = format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+        let c = fragment(&html);
+        let want = format!("<p><span style=\"font-size:32px\">{kept}</span></p>");
+        assert_eq!(c.html, want, "{text:?}");
+        assert!(c.shortened, "{text:?}");
+    }
+}
+
+#[test]
+fn a_fifth_arabic_mark_needs_a_harakah_or_a_shadda() {
+    // the IndoPak line with a fatha and four waqf signs stays
+    let html = "<p>\u{646}\u{64e}\u{6da}\u{6db}\u{6d6}\u{6d9}</p>";
+    assert_eq!(fragment(html).html, html);
+    // four waqf signs and a fifth mark that is no harakah
+    let c = fragment("<p>\u{646}\u{6da}\u{6db}\u{6d6}\u{6d9}\u{655}</p>");
+    assert_eq!(c.html, "<p>\u{646}\u{6da}\u{6db}\u{6d6}\u{6d9}</p>");
+    assert!(c.shortened);
+}
+
+#[test]
+fn a_tibetan_stack_of_more_than_four_subjoined_letters_takes_one_mark_below() {
+    let html = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+    // seven subjoined letters with the signs below that no monogram carries
+    for tail in [
+        "\u{f19}\u{f35}\u{f37}\u{fc6}",
+        "\u{f35}\u{f37}",
+        "\u{f71}\u{f74}",
+        "\u{f75}\u{f84}",
+    ] {
+        let text = format!("\u{f40}{}{tail}", "\u{f90}".repeat(7));
+        let c = fragment(&html(&text));
+        assert!(c.shortened, "{tail:?}");
+        let marks = c.html.chars().filter(|&m| tibetan_below(m)).count();
+        assert_eq!(
+            marks,
+            7 + usize::from(tail.starts_with("\u{f71}")),
+            "{tail:?}"
+        );
+    }
+    // four letters take two marks below, not a third
+    let c = fragment(&html(
+        "\u{f40}\u{f90}\u{f91}\u{f92}\u{f94}\u{f71}\u{f19}\u{f35}",
+    ));
+    assert_eq!(
+        c.html,
+        html("\u{f40}\u{f90}\u{f91}\u{f92}\u{f94}\u{f71}\u{f19}")
+    );
+    assert!(c.shortened);
+    // the mark below may come before the letters
+    let c = fragment(&html(
+        "\u{f40}\u{f35}\u{f90}\u{f91}\u{f92}\u{f94}\u{f95}\u{f96}",
+    ));
+    assert!(c.shortened);
+    // the monogram with its a-chung stays, and so do four letters and several marks below
+    for text in [
+        "\u{f67}\u{f90}\u{fb5}\u{fa8}\u{fb3}\u{fad}\u{fb2}\u{fb1}\u{f71}\u{f7e}",
+        "\u{f40}\u{f90}\u{f91}\u{f92}\u{f94}\u{f71}\u{f74}",
+    ] {
+        let want = html(text);
+        let c = fragment(&want);
+        assert_eq!(c.html, want, "{text:?}");
+        assert!(!c.shortened, "{text:?}");
+    }
+}
+
+fn tibetan_below(c: char) -> bool {
+    matches!(c, '\u{f71}'..='\u{f84}' | '\u{f90}'..='\u{fbc}' | '\u{f18}' | '\u{f19}' | '\u{f35}' | '\u{f37}' | '\u{fc6}')
+}
+
+#[test]
+fn a_fifth_syriac_mark_needs_a_latin_dot_or_line() {
+    // two vowels, a dot and two Latin dots on a dalath (the Peshitta, line 89010 of the corpus)
+    let html = "<p>\u{715}\u{739}\u{331}\u{323}\u{742}\u{73f}</p>";
+    let c = fragment(html);
+    assert_eq!(c.html, html);
+    assert!(!c.shortened);
+    // five Syriac marks, or four of them and a dot from the Syriac block, are too many
+    let c = fragment("<p>\u{715}\u{739}\u{742}\u{73f}\u{730}\u{731}</p>");
+    assert_eq!(c.html, "<p>\u{715}\u{739}\u{742}\u{73f}</p>");
+    assert!(c.shortened);
+    let c = fragment("<p>\u{715}\u{739}\u{742}\u{73f}\u{323}\u{331}\u{324}</p>");
+    assert_eq!(c.html, "<p>\u{715}\u{739}\u{742}\u{73f}\u{323}\u{331}</p>");
+    assert!(c.shortened);
+}
+
+#[test]
+fn only_a_shin_keeps_a_dot_outside_the_total() {
+    let c = fragment("<p>a\u{5c1}\u{323}\u{331}\u{300}\u{301}</p>");
+    assert_eq!(c.html.chars().filter(|&m| is_mark_char(m)).count(), 4);
+    assert!(c.shortened);
+    let c = fragment("<p>\u{628}\u{5c1}\u{64e}\u{650}\u{651}\u{652}\u{6da}</p>");
+    assert!(c.shortened);
+    // the dot of a sin
+    let html = "<p>\u{5e9}\u{5c2}\u{5bc}\u{5b8}\u{59d}\u{597}</p>";
+    assert_eq!(fragment(html).html, html);
+}
+
+fn is_mark_char(c: char) -> bool {
+    c >= '\u{300}'
 }
