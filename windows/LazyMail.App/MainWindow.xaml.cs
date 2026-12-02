@@ -1,143 +1,133 @@
-using Microsoft.UI;
-using Microsoft.UI.Windowing;
-using Microsoft.UI.Xaml;
-using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
-using uniffi.lazymail_core;
-using Windows.Graphics;
-using Windows.System;
-
-namespace LazyMail;
-
-public sealed partial class MainWindow : Window
-{
-    readonly LocalSettings settings;
-    SettingsWindow? settingsWindow;
-
-    internal CoreHost Host { get; }
-
-    internal MainWindow(CoreHost host, LocalSettings settings)
-    {
-        Host = host;
-        this.settings = settings;
-        InitializeComponent();
-        Title = Strings.Get("AppName");
-        Version.Text = LazymailCoreMethods.CoreVersion();
-        Root.KeyboardAccelerators.Add(OpenSettingsAccelerator());
-        Appearance.Register(this, settings);
-        ExtendsContentIntoTitleBar = true;
-        SetTitleBar(TitleBar);
-        AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
-        AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
-        Root.ActualThemeChanged += (_, _) => MatchCaptionButtons();
-        MatchCaptionButtons();
-        RestoreLayout();
-        Closed += (_, _) =>
-        {
-            SaveLayout();
-            settingsWindow?.Close();
-        };
-        ((RadioButton)Rail.Children[0]).IsChecked = true;
-    }
-
-    KeyboardAccelerator OpenSettingsAccelerator()
-    {
-        // 188 is the comma key.
-        var accelerator = new KeyboardAccelerator { Key = (VirtualKey)188, Modifiers = VirtualKeyModifiers.Control };
-        accelerator.Invoked += (_, e) =>
-        {
-            OpenSettings();
-            e.Handled = true;
-        };
-        return accelerator;
-    }
-
-    // The caption buttons follow the system theme unless told, which shows when the app forces its own.
-    void MatchCaptionButtons()
+using Microsoft.UI;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using uniffi.lazymail_core;
+using Windows.Graphics;
+using Windows.System;
+
+namespace LazyMail;
+
+public sealed partial class MainWindow : Window
+{
+    readonly LocalSettings settings;
+    SettingsWindow? settingsWindow;
+
+    internal CoreHost Host { get; }
+
+    internal MainWindow(CoreHost host, LocalSettings settings)
     {
-        var dark = Root.ActualTheme == ElementTheme.Dark;
-        var text = dark ? Colors.White : Colors.Black;
-        var bar = AppWindow.TitleBar;
-        bar.ButtonForegroundColor = text;
-        bar.ButtonHoverForegroundColor = text;
-        bar.ButtonPressedForegroundColor = text;
-        bar.ButtonInactiveForegroundColor = dark ? ColorHelper.FromArgb(255, 150, 150, 150) : ColorHelper.FromArgb(255, 120, 120, 120);
-        bar.ButtonHoverBackgroundColor = ColorHelper.FromArgb(26, text.R, text.G, text.B);
-        bar.ButtonPressedBackgroundColor = ColorHelper.FromArgb(51, text.R, text.G, text.B);
+        Host = host;
+        this.settings = settings;
+        InitializeComponent();
+        Title = Strings.Get("AppName");
+        Version.Text = LazymailCoreMethods.CoreVersion();
+        Root.KeyboardAccelerators.Add(OpenSettingsAccelerator());
+        Appearance.Register(this, settings);
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(TitleBar);
+        AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
+        AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+        Root.ActualThemeChanged += (_, _) => MatchCaptionButtons();
+        MatchCaptionButtons();
+        RestoreLayout();
+        Closed += (_, _) =>
+        {
+            SaveLayout();
+            settingsWindow?.Close();
+        };
+        ((RadioButton)Rail.Children[0]).IsChecked = true;
     }
 
-    internal void BringForward()
-    {
-        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
-            presenter.Restore();
-        Activate();
-    }
-
-    void OnNavigate(object sender, RoutedEventArgs e)
-    {
-        var page = ((RadioButton)sender).Tag switch
-        {
-            "Today" => typeof(TodayPage),
-            "Inbox" => typeof(InboxPage),
-            "Organize" => typeof(OrganizePage),
-            _ => null,
-        };
-        if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page, new PageArgs(Host, settings));
-    }
-
-    // Up and Down move between the rail entries and select the one reached, as the navigation pane did.
-    void OnRailKey(object sender, KeyRoutedEventArgs e)
-    {
-        var step = e.Key switch { VirtualKey.Up => -1, VirtualKey.Down => 1, _ => 0 };
-        if (step == 0 || e.OriginalSource is not RadioButton from) return;
-        var next = Rail.Children.IndexOf(from) + step;
-        if (next < 0 || next >= Rail.Children.Count) return;
-        var item = (RadioButton)Rail.Children[next];
-        item.IsChecked = true;
-        item.Focus(FocusState.Keyboard);
-        e.Handled = true;
-    }
-
-    void OnOpenSettings(object sender, RoutedEventArgs e) => OpenSettings();
-
-    void OpenSettings()
-    {
-        if (settingsWindow is null)
-        {
-            settingsWindow = new SettingsWindow(Host, settings, OpenOrganize);
-            settingsWindow.Closed += (_, _) => settingsWindow = null;
-        }
-        settingsWindow.Activate();
-    }
-
-    void OpenOrganize()
-    {
-        Rail.Children.OfType<RadioButton>().First(i => i.Tag as string == "Organize").IsChecked = true;
-        BringForward();
-    }
-
-    void RestoreLayout()
-    {
-        var width = settings.Get(LocalKeys.WindowWidth, 0);
-        var height = settings.Get(LocalKeys.WindowHeight, 0);
-        if (width > 0 && height > 0)
-        {
-            var rect = new RectInt32(settings.Get(LocalKeys.WindowX, 0), settings.Get(LocalKeys.WindowY, 0), width, height);
-            // A window saved on a screen that is gone would open out of reach.
-            if (DisplayArea.GetFromRect(rect, DisplayAreaFallback.None) is not null) AppWindow.MoveAndResize(rect);
-        }
-        if (settings.Get(LocalKeys.WindowMaximized, false) && AppWindow.Presenter is OverlappedPresenter presenter)
-            presenter.Maximize();
-    }
-
-    void SaveLayout()
-    {
-        if (AppWindow.Presenter is not OverlappedPresenter presenter) return;
-        settings.Set(LocalKeys.WindowMaximized, presenter.State == OverlappedPresenterState.Maximized);
-        if (presenter.State != OverlappedPresenterState.Restored) return;
-        settings.Set(LocalKeys.WindowX, AppWindow.Position.X);
-        settings.Set(LocalKeys.WindowY, AppWindow.Position.Y);
-        settings.Set(LocalKeys.WindowWidth, AppWindow.Size.Width);
-        settings.Set(LocalKeys.WindowHeight, AppWindow.Size.Height);
-    }
-}
+    KeyboardAccelerator OpenSettingsAccelerator()
+    {
+        // 188 is the comma key.
+        var accelerator = new KeyboardAccelerator { Key = (VirtualKey)188, Modifiers = VirtualKeyModifiers.Control };
+        accelerator.Invoked += (_, e) =>
+        {
+            OpenSettings();
+            e.Handled = true;
+        };
+        return accelerator;
+    }
+
+    // The caption buttons follow the system theme unless told, which shows when the app forces its own.
+    void MatchCaptionButtons() =>
+        AppWindow.TitleBar.ButtonForegroundColor = Root.ActualTheme == ElementTheme.Dark ? Colors.White : Colors.Black;
+
+    internal void BringForward()
+    {
+        if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+            presenter.Restore();
+        Activate();
+    }
+
+    void OnNavigate(object sender, RoutedEventArgs e)
+    {
+        var page = ((RadioButton)sender).Tag switch
+        {
+            "Today" => typeof(TodayPage),
+            "Inbox" => typeof(InboxPage),
+            "Organize" => typeof(OrganizePage),
+            _ => null,
+        };
+        if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page, new PageArgs(Host, settings));
+    }
+
+    // Up and Down move between the rail entries and select the one reached, as the navigation pane did.
+    void OnRailKey(object sender, KeyRoutedEventArgs e)
+    {
+        var step = e.Key switch { VirtualKey.Up => -1, VirtualKey.Down => 1, _ => 0 };
+        if (step == 0 || e.OriginalSource is not RadioButton from) return;
+        var next = Rail.Children.IndexOf(from) + step;
+        if (next < 0 || next >= Rail.Children.Count) return;
+        var item = (RadioButton)Rail.Children[next];
+        item.IsChecked = true;
+        item.Focus(FocusState.Keyboard);
+        e.Handled = true;
+    }
+
+    void OnOpenSettings(object sender, RoutedEventArgs e) => OpenSettings();
+
+    void OpenSettings()
+    {
+        if (settingsWindow is null)
+        {
+            settingsWindow = new SettingsWindow(Host, settings, OpenOrganize);
+            settingsWindow.Closed += (_, _) => settingsWindow = null;
+        }
+        settingsWindow.Activate();
+    }
+
+    void OpenOrganize()
+    {
+        Rail.Children.OfType<RadioButton>().First(i => i.Tag as string == "Organize").IsChecked = true;
+        BringForward();
+    }
+
+    void RestoreLayout()
+    {
+        var width = settings.Get(LocalKeys.WindowWidth, 0);
+        var height = settings.Get(LocalKeys.WindowHeight, 0);
+        if (width > 0 && height > 0)
+        {
+            var rect = new RectInt32(settings.Get(LocalKeys.WindowX, 0), settings.Get(LocalKeys.WindowY, 0), width, height);
+            // A window saved on a screen that is gone would open out of reach.
+            if (DisplayArea.GetFromRect(rect, DisplayAreaFallback.None) is not null) AppWindow.MoveAndResize(rect);
+        }
+        if (settings.Get(LocalKeys.WindowMaximized, false) && AppWindow.Presenter is OverlappedPresenter presenter)
+            presenter.Maximize();
+    }
+
+    void SaveLayout()
+    {
+        if (AppWindow.Presenter is not OverlappedPresenter presenter) return;
+        settings.Set(LocalKeys.WindowMaximized, presenter.State == OverlappedPresenterState.Maximized);
+        if (presenter.State != OverlappedPresenterState.Restored) return;
+        settings.Set(LocalKeys.WindowX, AppWindow.Position.X);
+        settings.Set(LocalKeys.WindowY, AppWindow.Position.Y);
+        settings.Set(LocalKeys.WindowWidth, AppWindow.Size.Width);
+        settings.Set(LocalKeys.WindowHeight, AppWindow.Size.Height);
+    }
+}
