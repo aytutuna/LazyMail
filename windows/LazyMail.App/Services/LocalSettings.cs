@@ -18,6 +18,10 @@ static class LocalKeys
     public const string Appearance = "appearance";
     public const string Language = "language";
     public const string PendingNotify = "pendingNotify";
+    public const string AccentChoice = "accent";
+    // Followed by hosted. and the account address: the person has seen who receives the mail
+    // Organize sends through Alazy's hosted AI.
+    public const string OrganizeNotice = "organize.notice.";
 }
 
 sealed class LocalSettings

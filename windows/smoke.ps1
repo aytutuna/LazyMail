@@ -1,4 +1,4 @@
-# Starts the app and checks the window title, the core version from Cargo.toml, that the Inbox page
+# Starts the app and checks the window title, that the window is per-monitor v2 DPI aware, the core version from Cargo.toml, that the Inbox page
 # opens with no message selected, that the Settings window opens from the gear and from Ctrl+, with
 # every section, and that a second launch hands over to the first instead of opening
 # another process. Then takes the device key away and checks that the app stops with a message and
@@ -11,7 +11,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+. "$PSScriptRoot\dpi.ps1"
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 
 $cargo = Join-Path $PSScriptRoot '..\Cargo.toml'
 $section = (Get-Content $cargo -Raw) -split '(?m)^\[workspace\.package\]' | Select-Object -Last 1
@@ -30,7 +31,7 @@ function Find-Version([System.Diagnostics.Process] $process) {
 function Open-Inbox([System.Diagnostics.Process] $process, [int] $seconds) {
     $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
     $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Inbox')
-    $entry = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+    $entry = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::RadioButton)
     $item = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.AndCondition($named, $entry)))
     if (-not $item) { throw 'the Inbox entry of the left rail was not found' }
     $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
@@ -91,6 +92,21 @@ function Close-Window([Windows.Automation.AutomationElement] $window) {
     $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
 }
 
+# Each entry of the left rail is a 58 by 54 tile that fits the 72 wide column; a control's own minimum
+# width once made them 120 and cut the labels.
+function Test-Rail([System.Diagnostics.Process] $process) {
+    $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+    $entry = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::RadioButton)
+    $scale = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero).DpiX / 96
+    $items = $window.FindAll([Windows.Automation.TreeScope]::Descendants, $entry)
+    if ($items.Count -ne 3) { throw "the left rail has $($items.Count) entries, not 3" }
+    foreach ($item in $items) {
+        $width = $item.Current.BoundingRectangle.Width / $scale
+        if ($width -gt 72 -or [Math]::Abs($width - 58) -gt 1) { throw "the rail entry '$($item.Current.Name)' is $width wide, not 58" }
+    }
+    Write-Host 'the rail entries are 58 wide'
+}
+
 function Stop-App([System.Diagnostics.Process] $process) {
     if (-not $process.HasExited) {
         [void]$process.CloseMainWindow()
@@ -121,10 +137,15 @@ try {
         if ($found -ne $expected) { throw 'core version mismatch' }
         if ($process.MainWindowTitle -ne 'Alazy') { throw "the window title is '$($process.MainWindowTitle)', not 'Alazy'" }
 
+        $dpi = Get-WindowDpi $process.MainWindowHandle
+        Write-Host "the window is $($dpi.Awareness) aware at $($dpi.Dpi) dpi"
+        if ($dpi.Awareness -ne 'per-monitor-v2') { throw "the window is $($dpi.Awareness) aware, not per-monitor-v2" }
+
         $none = Open-Inbox $process $Seconds
         if (-not $none) { throw 'the Inbox page did not open with no message selected' }
         if ($none.Current.Name -ne 'No message selected') { throw "the Inbox page says '$($none.Current.Name)'" }
         Write-Host 'the Inbox page opens with no message selected'
+        Test-Rail $process
 
         # The gear opens Settings.
         $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
@@ -142,7 +163,8 @@ try {
         Add-Type -Namespace Smoke -Name Native -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr handle);'
         [void][Smoke.Native]::SetForegroundWindow($process.MainWindowHandle)
         $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Inbox')
-        $rail = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+        $radio = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::RadioButton)
+        $rail = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.AndCondition($named, $radio)))
         $rail.SetFocus()
         Start-Sleep -Milliseconds 500
         [System.Windows.Forms.SendKeys]::SendWait('^,')

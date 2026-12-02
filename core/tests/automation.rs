@@ -169,7 +169,7 @@ fn a_pass_runs_the_rules_and_proposes_without_moving_anything() {
     let (core, id) = demo(&dir, &time, 60);
     local_organizer(&core);
     core.rule_save(flag_rule("friends.example.test")).unwrap();
-    core.organize_look(id.clone()).unwrap();
+    core.organize_look(id.clone(), None).unwrap();
 
     // The first pass only marks where the Inbox stands.
     let first = core.automation_pass(id.clone()).unwrap();
@@ -209,7 +209,7 @@ fn on_battery_the_rules_run_and_the_model_does_not() {
     let (core, id) = demo(&dir, &time, 60);
     local_organizer(&core);
     core.rule_save(flag_rule("friends.example.test")).unwrap();
-    core.organize_look(id.clone()).unwrap();
+    core.organize_look(id.clone(), None).unwrap();
     core.automation_pass(id.clone()).unwrap();
     let calls = core.ai_log(0, 100).unwrap().len();
 
@@ -364,21 +364,56 @@ fn organize_shows_what_a_look_would_cost_before_it_runs() {
     core.ai_set_task_engine("organize".into(), Some("fixture-cloud".into()))
         .unwrap();
 
-    let estimate = core.organize_estimate(id.clone()).unwrap();
+    let estimate = core.organize_estimate(id.clone()).unwrap().estimate;
     assert_eq!(estimate.class, AiEngineClass::Cloud);
     assert_eq!(estimate.recipient, "Fixture cloud");
     assert!(estimate.items_sent > 0);
     let most = estimate.max_cost_usd.unwrap();
 
     // The fixture calls the bulk senders mixed, so single emails follow the sender requests.
-    let report = core.organize_look(id.clone()).unwrap();
+    let report = core.organize_look(id.clone(), None).unwrap();
     assert!(report.mixed > 0 && report.emails > 0, "{report:?}");
     assert!(report.cost_usd.unwrap() <= most);
     assert!(report.asked + report.emails <= estimate.items_sent);
 
     // Once every sender has an answer there is nothing left to send.
-    let again = core.organize_estimate(id).unwrap();
+    let again = core.organize_estimate(id).unwrap().estimate;
     assert_eq!(again.items_sent, 0);
+}
+
+#[test]
+fn organize_shows_what_proposing_would_cost_before_it_runs() {
+    let dir = TempDir::new().unwrap();
+    let time = Time::now();
+    let (core, id) = demo(&dir, &time, 60);
+    core.ai_set_account_allows_cloud(id.clone(), true).unwrap();
+    core.ai_set_task_engine("organize".into(), Some("fixture-cloud".into()))
+        .unwrap();
+    core.organize_look(id.clone(), None).unwrap();
+
+    // No new mail, nothing to send.
+    let none = core.organize_estimate_propose(id.clone()).unwrap().estimate;
+    assert_eq!(none.items_sent, 0);
+
+    time.advance_secs(DAY);
+    core.seed_demo_mailbox(id.clone(), 30).unwrap();
+    let estimate = core.organize_estimate_propose(id.clone()).unwrap().estimate;
+    assert_eq!(estimate.class, AiEngineClass::Cloud);
+    assert_eq!(estimate.recipient, "Fixture cloud");
+    assert!(estimate.items_sent > 0);
+    let most = estimate.max_cost_usd.unwrap();
+
+    let total = |core: &Core| -> f64 {
+        core.ai_log(0, 100)
+            .unwrap()
+            .iter()
+            .filter_map(|l| l.cost_usd)
+            .sum()
+    };
+    let before = total(&core);
+    core.organize_propose(id, None).unwrap();
+    let spent = total(&core) - before;
+    assert!(spent <= most, "{spent} > {most}");
 }
 
 #[test]
@@ -449,4 +484,91 @@ fn a_demo_account_can_be_made_a_second_device_of_another_cores_settings() {
     second.finish_join(offer.device_id, shown).unwrap();
     assert_eq!(second.settings_state(), SettingsState::Ready);
     assert_eq!(second.devices().unwrap().len(), 2);
+}
+
+fn in_folder(core: &Core, id: &str, role: &str) -> usize {
+    let folder = core
+        .folders(id.to_string())
+        .unwrap()
+        .into_iter()
+        .find(|f| f.role.as_deref() == Some(role))
+        .unwrap();
+    core.messages(id.to_string(), folder.id, 0, 5000)
+        .unwrap()
+        .len()
+}
+
+#[test]
+fn the_demo_account_is_labelled_moved_and_put_back() {
+    let dir = TempDir::new().unwrap();
+    let (core, id) = demo(&dir, &Time::now(), 60);
+    local_organizer(&core);
+    let inbox = in_folder(&core, &id, "inbox");
+    assert!(core.organize_look(id.clone(), None).unwrap().decided > 0);
+
+    // The demo account keeps no labels on a server, so the organizer keeps them.
+    assert!(core.organize_apply_labels(id.clone()).unwrap().local);
+    let plan = core.organize_plan(id.clone()).unwrap();
+    let run = core
+        .organize_queue_moves(id.clone(), plan.through)
+        .unwrap()
+        .expect("something to move");
+    let moved = core.organize_run_moves(id.clone(), run).unwrap();
+    assert!(moved.moved > 0 && moved.pending == 0, "{moved:?}");
+    assert_eq!(in_folder(&core, &id, "inbox"), inbox - moved.moved as usize);
+
+    let undone = core.organize_undo_all(id.clone(), None).unwrap();
+    assert!(undone.restored >= moved.moved, "{undone:?}");
+    assert_eq!(in_folder(&core, &id, "inbox"), inbox);
+}
+
+#[test]
+fn organize_look_sends_only_the_mail_the_estimate_counted() {
+    let dir = TempDir::new().unwrap();
+    let time = Time::now();
+    let (core, id) = demo(&dir, &time, 60);
+    core.ai_set_account_allows_cloud(id.clone(), true).unwrap();
+    core.ai_set_task_engine("organize".into(), Some("fixture-cloud".into()))
+        .unwrap();
+
+    let shown = core.organize_estimate(id.clone()).unwrap();
+    // Mail that syncs in while the person reads the estimate.
+    time.advance_secs(DAY);
+    core.seed_demo_mailbox(id.clone(), 30).unwrap();
+
+    let report = core.organize_look(id.clone(), Some(shown.through)).unwrap();
+    assert!(report.asked + report.emails <= shown.estimate.items_sent);
+    assert!(report.cost_usd.unwrap() <= shown.estimate.max_cost_usd.unwrap());
+
+    // The late mail was not read; the next estimate still has it to send.
+    let next = core.organize_estimate(id).unwrap();
+    assert!(next.through > shown.through);
+    assert!(next.estimate.items_sent > 0);
+}
+
+#[test]
+fn organize_propose_leaves_mail_that_came_after_the_estimate_for_the_next_run() {
+    let dir = TempDir::new().unwrap();
+    let time = Time::now();
+    let (core, id) = demo(&dir, &time, 60);
+    core.ai_set_account_allows_cloud(id.clone(), true).unwrap();
+    core.ai_set_task_engine("organize".into(), Some("fixture-cloud".into()))
+        .unwrap();
+    core.organize_look(id.clone(), None).unwrap();
+
+    time.advance_secs(DAY);
+    core.seed_demo_mailbox(id.clone(), 30).unwrap();
+    let shown = core.organize_estimate_propose(id.clone()).unwrap();
+    assert!(shown.estimate.items_sent > 0);
+    time.advance_secs(DAY);
+    core.seed_demo_mailbox(id.clone(), 30).unwrap();
+
+    let list = core
+        .organize_propose(id.clone(), Some(shown.through))
+        .unwrap();
+    assert!(!list.is_empty());
+    let late = core.organize_estimate_propose(id.clone()).unwrap();
+    assert!(late.estimate.items_sent > 0);
+    let all = core.organize_propose(id, Some(late.through)).unwrap();
+    assert!(all.len() > list.len());
 }

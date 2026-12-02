@@ -176,7 +176,7 @@ impl Shared {
             Ok(_) => return AutomationModel::EngineNotLocal,
             Err(e) => return failed(e),
         }
-        match self.organize_propose(account_id).await {
+        match self.organize_propose(account_id, None).await {
             Ok(list) => AutomationModel::Ran {
                 pending: list.len() as u32,
             },

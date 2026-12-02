@@ -77,10 +77,16 @@ impl Core {
     // Organize: looking and planning
 
     /// Asks the model once per sender about the Inbox mail that has no decision yet. Decisions
-    /// are saved as they come, so a stopped or failed look continues when called again.
+    /// are saved as they come, so a stopped or failed look continues when called again. With
+    /// `through` (from the estimate the person saw) only mail that had arrived by then is sent;
+    /// none takes everything there is.
     /// Progress comes as `OrganizeProgress` events.
-    pub fn organize_look(&self, account_id: String) -> Result<OrganizeLookReport, CoreError> {
-        self.run(self.shared.organize_look(&account_id))
+    pub fn organize_look(
+        &self,
+        account_id: String,
+        through: Option<i64>,
+    ) -> Result<OrganizeLookReport, CoreError> {
+        self.run(self.shared.organize_look(&account_id, through))
     }
 
     /// Stops the account's running organizer job at its next step; what was done stays done.
@@ -214,19 +220,34 @@ impl Core {
     }
 
     /// What a look at the mail would send and cost on the engine chosen for Organize, so the
-    /// person sees who receives it before the first hosted or cloud request. It counts the sender
+    /// person sees who receives it before the first hosted or cloud request. `through` is what it
+    /// counted; pass it to `organize_look`. It counts the sender
     /// requests, one for every 25 senders without a decision, and as the worst case the single
     /// emails of every sender that could come back mixed.
-    pub fn organize_estimate(&self, account_id: String) -> Result<crate::AiEstimate, CoreError> {
+    pub fn organize_estimate(&self, account_id: String) -> Result<OrganizeEstimate, CoreError> {
         self.run(self.shared.organize_estimate(&account_id))
     }
 
     // Organize: new mail
 
-    /// Proposes a folder for each new email since the last sort. Nothing moves until
+    /// What `organize_propose` would send and cost, shown before it runs, with the `through` to
+    /// pass it.
+    pub fn organize_estimate_propose(
+        &self,
+        account_id: String,
+    ) -> Result<OrganizeEstimate, CoreError> {
+        self.run(self.shared.organize_estimate_propose(&account_id))
+    }
+
+    /// Proposes a folder for each new email since the last sort, up to `through` as for
+    /// `organize_look`. Nothing moves until
     /// `organize_confirm_proposals` and `organize_run_moves`.
-    pub fn organize_propose(&self, account_id: String) -> Result<Vec<OrganizeProposal>, CoreError> {
-        self.run(self.shared.organize_propose(&account_id))
+    pub fn organize_propose(
+        &self,
+        account_id: String,
+        through: Option<i64>,
+    ) -> Result<Vec<OrganizeProposal>, CoreError> {
+        self.run(self.shared.organize_propose(&account_id, through))
     }
 
     pub fn organize_proposals(

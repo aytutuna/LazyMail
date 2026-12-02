@@ -329,3 +329,11 @@ impl From<org::Proposal> for OrganizeProposal {
         }
     }
 }
+
+/// An estimate with the arrival number it counted through. Passing `through` to
+/// `organize_look` or `organize_propose` keeps the request to the mail the estimate showed.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct OrganizeEstimate {
+    pub estimate: crate::AiEstimate,
+    pub through: i64,
+}

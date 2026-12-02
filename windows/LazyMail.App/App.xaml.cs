@@ -18,11 +18,22 @@ public partial class App : Application
         return GetCurrentPackageFullName(ref length, null) != 15700;
     }
 
+    // Runs the automation pass for the person's accounts while the app is open.
+    internal AutomationRunner? Automation { get; private set; }
+
     private MainWindow? window;
     private Window? stopped;
 
     public App()
     {
+#if SHOTS
+        // For screenshots; otherwise the theme follows Windows. Windows only takes it before the XAML loads.
+        switch (Environment.GetEnvironmentVariable("ALAZY_THEME"))
+        {
+            case "light": RequestedTheme = ApplicationTheme.Light; break;
+            case "dark": RequestedTheme = ApplicationTheme.Dark; break;
+        }
+#endif
         InitializeComponent();
         Running = this;
     }
@@ -57,9 +68,17 @@ public partial class App : Application
             stopped.Activate();
             return;
         }
+        Appearance.Apply(Appearance.Current(settings));
+#if FIXTURE
+        var demo = await Fixture.Prepare(host);
+#endif
+        Automation = new AutomationRunner(host, queue);
         window = new MainWindow(host, settings);
         window.Closed += (_, _) => host.Dispose();
         window.Activate();
+#if FIXTURE
+        Fixture.ShowTools(host, demo);
+#endif
     }
 
     internal void Show() => (window?.DispatcherQueue ?? stopped?.DispatcherQueue)?.TryEnqueue(() =>
