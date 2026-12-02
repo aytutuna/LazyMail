@@ -225,7 +225,10 @@ fn class(c: char) -> Class {
             | Script::Cham
             | Script::Buginese
             | Script::Tai_Viet
-            | Script::Rejang => Class::Deep,
+            | Script::Rejang
+            | Script::Gurung_Khema
+            | Script::Marchen
+            | Script::Kharoshthi => Class::Deep,
             _ => Class::Other,
         },
     }
@@ -246,9 +249,11 @@ struct Run {
 }
 
 impl Run {
-    /// Counts a nonspacing mark and says whether the letter is still within every cap.
-    fn add(&mut self, d: char) -> bool {
-        if self.seen.contains(&Some(d)) {
+    /// Counts a nonspacing mark and says whether the letter is still within every cap. `earlier`
+    /// holds the marks that came before the character `d` is a part of: a repeat of one of those
+    /// is crafted, while two equal marks in one character's decomposition are real text.
+    fn add(&mut self, d: char, earlier: &[Option<char>; 6]) -> bool {
+        if earlier.contains(&Some(d)) {
             return false;
         }
         if let Some(slot) = self.seen.iter_mut().find(|s| s.is_none()) {
@@ -257,10 +262,11 @@ impl Run {
         self.total += 1;
         let within = match class(d) {
             Class::Generic => {
-                // Canonical combining class 233 is double below, though it sits among the above
-                // classes; 200 to 228 and 240 are below or attached.
+                // By canonical combining class: 200 to 213, 218 to 226, 233 (double below) and 240
+                // draw below, as do 29 and 32 (Arabic kasratan and kasra, which sit among the
+                // above classes); 214, 216 and 228 are attached above, the rest above.
                 let ccc = CanonicalCombiningClassMapBorrowed::new().get_u8(d);
-                let side = if matches!(ccc, 200..=228 | 233 | 240) {
+                let side = if matches!(ccc, 29 | 32 | 200..=213 | 218..=226 | 233 | 240) {
                     &mut self.below
                 } else {
                     &mut self.above
@@ -288,8 +294,9 @@ impl Run {
 
 /// The text without the marks a base letter has too many of (a repeated nonspacing mark, one past
 /// its class's cap or the four in all, a spacing mark past four), counting a letter written out in
-/// parts by its decomposition and carrying `run` on into the next text.
-fn cap_marks(run: &mut Run, text: &str) -> String {
+/// parts by its decomposition and carrying `run` on into the next text. `cut` is set when a mark
+/// was dropped.
+fn cap_marks(run: &mut Run, text: &str, cut: &mut bool) -> String {
     let nfd = DecomposingNormalizer::new_nfd();
     let mut out = String::with_capacity(text.len());
     let mut buf = [0; 4];
@@ -304,19 +311,23 @@ fn cap_marks(run: &mut Run, text: &str) -> String {
             out.push(c);
         } else {
             let (mut base, mut marks, mut fits) = (false, *run, true);
+            let mut earlier = run.seen;
             for d in nfd.normalize(c.encode_utf8(&mut buf)).chars() {
                 if is_mark(d) {
-                    fits &= marks.add(d);
+                    fits &= marks.add(d, &earlier);
                 } else if spacing_mark(d) {
                     marks.spacing += 1;
                     fits &= marks.spacing <= MAX_MARKS;
                 } else {
                     (base, marks, fits) = (true, Run::default(), true);
+                    earlier = [None; 6];
                 }
             }
             if base || fits {
                 *run = marks;
                 out.push(c);
+            } else {
+                *cut = true;
             }
         }
     }
@@ -712,7 +723,7 @@ impl Writer {
             value = Cow::Owned(value[..end].to_string());
         }
         if self.opts.marks && name.ns == ns!() && matches!(&*name.local, "alt" | "title") {
-            value = Cow::Owned(cap_marks(&mut Run::default(), &value));
+            value = Cow::Owned(cap_marks(&mut Run::default(), &value, &mut self.cut));
         }
         Some(value)
     }
@@ -817,7 +828,7 @@ fn write(dom: &Dom, opts: Opts, input: usize) -> (String, bool) {
                     w.out.push_str(t);
                     w.run_len = 0;
                 } else if opts.marks {
-                    let capped = cap_marks(&mut run, t);
+                    let capped = cap_marks(&mut run, t, &mut w.cut);
                     w.text(&capped);
                 } else {
                     w.text(t);

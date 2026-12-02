@@ -1773,7 +1773,8 @@ fn marks_kept(html: &str) -> usize {
 fn marks_that_stack_in_any_script_count_as_generic() {
     assert_eq!(marks_kept("a\u{483}\u{484}\u{485}\u{486}"), 2);
     assert_eq!(marks_kept("\u{e01}\u{e31}\u{e48}\u{e49}\u{e4a}"), 2);
-    assert_eq!(marks_kept("\u{628}\u{651}\u{64e}\u{64f}\u{650}"), 2);
+    // Two above and the kasra below.
+    assert_eq!(marks_kept("\u{628}\u{651}\u{64e}\u{64f}\u{650}"), 3);
     // A Thai vowel with its tone is ordinary.
     assert_eq!(marks_kept("\u{e01}\u{e31}\u{e48}"), 2);
 }
@@ -1854,7 +1855,7 @@ fn quranic_marks_are_script_marks() {
         kept.chars()
             .filter(|c| ('\u{64e}'..='\u{651}').contains(c))
             .count(),
-        2
+        3
     );
 }
 
@@ -1941,7 +1942,7 @@ fn real_text_comes_through_unchanged() {
 
 /// A script's marks that stack, a base letter for each, with the most one letter keeps in a
 /// fragment.
-const STACKS: [(&str, &str, &str, usize); 17] = [
+const STACKS: [(&str, &str, &str, usize); 19] = [
     (
         "generic",
         "a",
@@ -1963,7 +1964,7 @@ const STACKS: [(&str, &str, &str, usize); 17] = [
     (
         "arabic harakat",
         "\u{628}",
-        "\u{64b}\u{64c}\u{64d}\u{64e}\u{64f}\u{650}",
+        "\u{64b}\u{64c}\u{64e}\u{64f}\u{651}\u{652}",
         2,
     ),
     (
@@ -2032,6 +2033,18 @@ const STACKS: [(&str, &str, &str, usize); 17] = [
         "\u{10350}",
         "\u{10376}\u{10377}\u{10378}\u{10379}\u{1037a}",
         2,
+    ),
+    (
+        "marchen",
+        "\u{11c72}",
+        "\u{11c30}\u{11c31}\u{11c32}\u{11c33}\u{11c34}\u{11c35}",
+        4,
+    ),
+    (
+        "kharoshthi",
+        "\u{10a10}",
+        "\u{10a01}\u{10a02}\u{10a03}\u{10a05}\u{10a06}\u{10a0c}",
+        4,
     ),
     (
         "hanifi rohingya",
@@ -2112,4 +2125,99 @@ fn generic_marks_are_capped_on_each_side() {
     assert_eq!(three_below.html, "<p>a\u{316}\u{317}</p>");
     let mixed = fragment("<p>a\u{300}\u{316}\u{301}\u{317}\u{302}\u{318}</p>");
     assert_eq!(mixed.html, "<p>a\u{300}\u{316}\u{301}\u{317}</p>");
+}
+
+#[test]
+fn gurung_khema_vowel_signs_keep_their_marks() {
+    for sign in ['\u{16121}', '\u{16126}', '\u{16127}', '\u{16128}'] {
+        let html = format!("<p>\u{16100}{sign}</p>");
+        for c in both(&html) {
+            assert_eq!(c.html, html, "{sign:?}");
+            assert!(!c.shortened);
+        }
+    }
+}
+
+fn is_mark_or_spacing(c: char) -> bool {
+    use unicode_general_category::{get_general_category, GeneralCategory as G};
+    matches!(
+        get_general_category(c),
+        G::NonspacingMark | G::SpacingMark | G::EnclosingMark
+    )
+}
+
+#[test]
+fn every_mark_alone_on_a_letter_of_its_script_comes_through() {
+    use unicode_general_category::{get_general_category, GeneralCategory as G};
+    use unicode_script::{Script, UnicodeScript};
+    let mut bases = std::collections::HashMap::new();
+    for c in (0..0x11_0000).filter_map(char::from_u32) {
+        if matches!(
+            get_general_category(c),
+            G::OtherLetter | G::UppercaseLetter | G::LowercaseLetter | G::ModifierLetter
+        ) {
+            bases.entry(c.script()).or_insert(c);
+        }
+    }
+    let mut bad = Vec::new();
+    for c in (0..0x11_0000).filter_map(char::from_u32) {
+        if !is_mark_or_spacing(c) {
+            continue;
+        }
+        let base = match c.script() {
+            Script::Inherited | Script::Common | Script::Unknown => 'a',
+            s => bases.get(&s).copied().unwrap_or('a'),
+        };
+        let html = format!("<p>{base}{c}</p>");
+        if fragment(&html).html != html || email(&html).html != html {
+            bad.push(format!("U+{:04X} on U+{:04X}", c as u32, base as u32));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn every_precomposed_letter_alone_comes_through() {
+    use unicode_general_category::{get_general_category, GeneralCategory as G};
+    let nfd = icu_normalizer::DecomposingNormalizer::new_nfd();
+    let mut bad = Vec::new();
+    let mut buf = [0; 4];
+    for c in (0xc0..0x11_0000).filter_map(char::from_u32) {
+        if !matches!(
+            get_general_category(c),
+            G::OtherLetter | G::UppercaseLetter | G::LowercaseLetter | G::ModifierLetter
+        ) || nfd.normalize(c.encode_utf8(&mut buf)).chars().count() == 1
+        {
+            continue;
+        }
+        let html = format!("<p>{c}</p>");
+        if fragment(&html).html != html {
+            bad.push(format!("U+{:04X}", c as u32));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn an_arabic_letter_cannot_keep_four_marks_that_all_draw_below() {
+    // kasratan, kasra, subscript alef and vowel sign dot below
+    let html = "<p>\u{628}\u{64d}\u{650}\u{656}\u{65c}</p>";
+    assert_eq!(fragment(html).html, "<p>\u{628}\u{64d}\u{650}</p>");
+    // a horn and a dot above the horn's own class are above, so two of each fit
+    let above = "<p>o\u{31b}\u{1dce}\u{301}\u{302}</p>";
+    assert_eq!(fragment(above).html, "<p>o\u{31b}\u{1dce}</p>");
+}
+
+#[test]
+fn dropping_a_mark_says_the_text_was_shortened() {
+    for html in [
+        "<p>a\u{300}\u{301}\u{302}</p>",
+        "<p>\u{628}\u{6d6}\u{6d7}</p>",
+        "<p>a\u{301}\u{301}</p>",
+        "<img alt=\"a\u{300}\u{301}\u{302}\" title=\"x\">",
+    ] {
+        assert!(fragment(html).shortened, "{html}");
+    }
+    let kept = fragment("<p>a\u{300}\u{316}</p><img alt=\"\u{628}\u{64e}\">");
+    assert!(!kept.shortened);
 }
