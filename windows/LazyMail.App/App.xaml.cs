@@ -13,7 +13,7 @@ public partial class App : Application
 
     public App()
     {
-#if FIXTURE
+#if SHOTS
         // For screenshots; otherwise the theme follows Windows. Windows only takes it before the XAML loads.
         switch (Environment.GetEnvironmentVariable("ALAZY_THEME"))
         {

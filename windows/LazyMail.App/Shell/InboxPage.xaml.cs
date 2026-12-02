@@ -10,7 +10,7 @@ public sealed partial class InboxPage : Page
     public InboxPage()
     {
         InitializeComponent();
-#if FIXTURE
+#if SHOTS
         // For the screenshot runs: WinUI's own accent controls should follow the accent.
         if (Environment.GetEnvironmentVariable("ALAZY_THEME") is not null)
         {
