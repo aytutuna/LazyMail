@@ -6,12 +6,18 @@ namespace LazyMail;
 // messages that are in the list's view: archiving one from the Inbox leaves the replies they sent.
 sealed class MailActions(CoreHost host)
 {
-    // The last thing done, so Undo can put back all of it and not only its newest message.
-    record Batch(string AccountId, int Count);
+    // The last thing done, so Undo can put back all of it and not only its newest message. Count is
+    // the number of rows actually written and not yet put back.
+    sealed class Batch(string accountId)
+    {
+        public string AccountId { get; } = accountId;
+        public int Count;
+    }
 
     Batch? last;
+    Task pending = Task.CompletedTask;
 
-    public bool CanUndo => last is not null;
+    public bool CanUndo => last is { Count: > 0 };
 
     // The messages of the row that the list's view holds.
     public async Task<List<MessageSummary>> InView(MailRow row, string role)
@@ -40,13 +46,20 @@ sealed class MailActions(CoreHost host)
     async Task Each(MailRow row, string role, Action<Core, long> act, bool undoable)
     {
         var messages = await InView(row, role);
-        // The writes of one account run one after another; the batch is the account's own.
-        await host.Write(row.AccountId, core =>
+        var batch = undoable ? new Batch(row.AccountId) : null;
+        last = batch;
+        // The writes of one account run one after another; the batch counts only what was written.
+        var write = host.Write(row.AccountId, core =>
         {
-            foreach (var m in messages) act(core, m.Id);
+            foreach (var m in messages)
+            {
+                act(core, m.Id);
+                if (batch is not null) batch.Count++;
+            }
             return 0;
         });
-        last = undoable && messages.Count > 0 ? new Batch(row.AccountId, messages.Count) : null;
+        pending = write;
+        await write;
     }
 
     public async Task MarkRead(MailRow row, string role, bool read)
@@ -74,7 +87,9 @@ sealed class MailActions(CoreHost host)
     public Task SetSeen(string accountId, MessageSummary message) =>
         host.Write(accountId, core =>
         {
-            core.SetFlags(accountId, message.Id, message.Flags with { Seen = true });
+            // The flags may have changed since the message was listed; only Seen is this call's.
+            var flags = core.Message(accountId, message.Id).Summary.Flags;
+            if (!flags.Seen) core.SetFlags(accountId, message.Id, flags with { Seen = true });
             return 0;
         });
 
@@ -94,15 +109,23 @@ sealed class MailActions(CoreHost host)
     // usually outlast it.
     public async Task<bool> Undo()
     {
-        if (last is not { } batch) return false;
-        for (var done = 0; done < batch.Count; done++)
+        // The action's writes finish before its rows are counted; its caller reports a failure.
+        try
+        {
+            await pending;
+        }
+        catch (Exception)
+        {
+        }
+        if (last is not { Count: > 0 } batch) return false;
+        while (batch.Count > 0)
         {
             for (var attempt = 0; ; attempt++)
             {
                 try
                 {
                     var result = await host.Write(batch.AccountId, core => core.UndoLast(batch.AccountId));
-                    if (result is null) done = batch.Count;
+                    batch.Count = result is null ? 0 : batch.Count - 1;
                     break;
                 }
                 catch (CoreException.Busy) when (attempt < 4)
