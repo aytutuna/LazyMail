@@ -179,6 +179,11 @@ try {
     $deadline = (Get-Date).AddSeconds(10)
     while (@((Offered) -match '^Save photo\d+\.png$').Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
     $offered = @(Offered)
+    if (@($offered -match '^Save photo\d+\.png$').Count -eq 0) {
+        # What is on screen instead, for the log.
+        $buttons = @($window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Button)) | ForEach-Object { $_.Current.AutomationId + '=' + $_.Current.Name })
+        Write-Host "app running: $(-not $process.HasExited); buttons: $($buttons -join ' | ')"
+    }
     Check (@($offered -match '^Save photo\d+\.png$').Count -gt 0) "a photo with a content id the email does not use is offered ($($offered -join ', '))"
     Check (@($offered -match '^Save logo').Count -eq 0) 'a picture that belongs to the email is not offered as a file'
 
