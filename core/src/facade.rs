@@ -277,7 +277,18 @@ impl Core {
         account_id: String,
         message_id: i64,
     ) -> Result<MessageHtml, CoreError> {
-        self.run(self.shared.message_html(&account_id, message_id))
+        self.run(self.shared.message_html(&account_id, message_id, false))
+    }
+
+    /// `message_html` for an email whose images the person allowed: the web addresses of its
+    /// images (img, srcset, background attributes, CSS backgrounds and list images) stay in the
+    /// markup, so the host can build the sources it lets answer, and nothing else that loads does.
+    pub fn message_html_with_images(
+        &self,
+        account_id: String,
+        message_id: i64,
+    ) -> Result<MessageHtml, CoreError> {
+        self.run(self.shared.message_html(&account_id, message_id, true))
     }
 
     /// The email's body for a reply or a forward: cleaned HTML that can only style itself, with

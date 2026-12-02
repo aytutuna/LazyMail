@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::{clean, text_to_html, to_text, Cleaned, Mode};
+use super::{clean, clean_with, text_to_html, to_text, Cleaned, Mode};
 
 fn email(html: &str) -> Cleaned {
     clean(html, Mode::Email, Arc::default())
@@ -152,6 +152,43 @@ fn remote_images_are_counted_and_never_left_in_the_markup() {
         assert!(!c.html.contains("srcset"));
         assert!(!c.html.contains("background"));
     }
+}
+
+fn allowed(html: &str) -> Cleaned {
+    clean_with(html, Mode::Email, Arc::default(), true)
+}
+
+#[test]
+fn allowed_images_keep_their_addresses_in_image_positions_and_count_the_same() {
+    let html = "<img src=\"http://t.example/p.gif\"><img src=\"//t.example/r.gif\">         <img src=\"x.gif\" srcset=\"http://t.example/a.png 1x, https://t.example/b.png 2x\">         <table background=\"http://t.example/bg.png\"><tr><td>x</td></tr></table>         <p style=\"color:blue;background-image:url('https://t.example/s.png')\">s</p>         <style>li{list-style-image:url(http://t.example/l.png)}</style><li>l</li>";
+    let c = allowed(html);
+    for kept in [
+        "p.gif", "r.gif", "a.png", "b.png", "bg.png", "s.png", "l.png",
+    ] {
+        assert!(c.html.contains(kept), "{kept} in {}", c.html);
+    }
+    assert!(c.html.contains("color:blue"));
+    assert_eq!(c.remote_images, email(html).remote_images);
+}
+
+#[test]
+fn allowed_images_leave_everything_else_that_loads_out() {
+    let c = allowed(
+        "<img src=\"\\t.example/p.gif\"><img src=\"ftp://t.example/q.gif\">         <img srcset=\"http://t.example/a.png 1x, javascript:x 2x\">         <p style=\"content:url(http://t.example/c.png);color:red;         border-image:url(http://t.example/b.png);background:image-set('http://t.example/i.png' 1x);         background-image:url(ftp://t.example/f.png)\">x</p>         <style>@import url(http://t.example/a.css); @font-face{font-family:f;src:url(http://t.example/f.woff)}         p{behavior:url(http://t.example/x.htc)}</style>         <a href=\"http://l.example/link\">l</a><iframe src=\"http://t.example/\"></iframe>         <link rel=stylesheet href=\"http://t.example/s.css\">",
+    );
+    assert!(!c.html.contains("t.example"), "{}", c.html);
+    assert!(c.html.contains("color:red"));
+}
+
+#[test]
+fn a_quoted_part_never_keeps_image_addresses() {
+    let c = clean_with(
+        "<img src=\"http://t.example/p.gif\"><table background=\"http://t.example/bg.png\"></table>",
+        Mode::Fragment,
+        Arc::default(),
+        true,
+    );
+    assert!(!c.html.contains("t.example"), "{}", c.html);
 }
 
 #[test]

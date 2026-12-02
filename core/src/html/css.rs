@@ -1,7 +1,8 @@
 //! Style sheets and style attributes from email, read with a CSS tokenizer and written back from
 //! its tokens, so the browser parses exactly what was checked. Nothing here slices or searches the
-//! input text. In an email nothing that loads from the network is kept; a quoted part also keeps
-//! only the few properties that cannot change the size or position of a box.
+//! input text. In an email nothing that loads from the network is kept, except that the person can
+//! allow the web addresses of background and list images; a quoted part also keeps only the few
+//! properties that cannot change the size or position of a box.
 
 use cssparser::{
     AtRuleParser, CowRcStr, DeclarationParser, ParseError, Parser, ParserState,
@@ -13,7 +14,7 @@ use super::{is_remote, Mode};
 
 pub(super) struct Css {
     pub text: String,
-    /// Remote images named by the declarations that were dropped.
+    /// Remote images the declarations name, dropped or kept.
     pub remote: u32,
     /// A kept declaration sets a text or background colour.
     pub colour: bool,
@@ -21,6 +22,8 @@ pub(super) struct Css {
 
 struct Cx {
     mode: Mode,
+    /// Web addresses in image properties stay.
+    images: bool,
     remote: u32,
     colour: bool,
 }
@@ -181,18 +184,31 @@ fn only_string<'a>(inner: &'a [Node]) -> Option<&'a str> {
     }
 }
 
+/// A plain web address; the other spellings browsers read as remote stay out.
+fn is_web_image(s: &str) -> bool {
+    let s = lower(s.trim_start_matches(|c| c <= ' '));
+    s.starts_with("https://") || s.starts_with("http://") || s.starts_with("//")
+}
+
 /// What an email may not keep: anything that names an address other than a picture inside the
-/// markup, and the old scripting hooks.
-fn email_bad(name: &str, nodes: &[Node]) -> bool {
+/// markup, and the old scripting hooks. With `images`, a web address in the url of a background or
+/// list image is kept too.
+fn email_bad(name: &str, nodes: &[Node], images: bool) -> bool {
+    let image_property = images
+        && matches!(
+            name,
+            "background" | "background-image" | "list-style" | "list-style-image"
+        );
+    let picture = |s: &str| is_data_image(s) || image_property && is_web_image(s);
     matches!(unprefixed(name), "behavior" | "binding")
         || any(nodes, &|n| match n {
-            Tok(Token::UnquotedUrl(u)) => !is_data_image(u),
+            Tok(Token::UnquotedUrl(u)) => !picture(u),
             Block(open, inner) => {
                 let Some(f) = function_name(open) else {
                     return matches!(open, Token::CurlyBracketBlock);
                 };
                 if f == "url" {
-                    !only_string(inner).is_some_and(is_data_image)
+                    !only_string(inner).is_some_and(picture)
                 } else {
                     f == "expression" || IMAGE_FUNCTIONS.contains(&unprefixed(&f))
                 }
@@ -430,10 +446,10 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
             && if fragment {
                 fragment_ok(&name, &nodes)
             } else {
-                !email_bad(&name, &nodes)
+                !email_bad(&name, &nodes, self.cx.images)
             };
+        self.cx.remote += count_remote(&nodes);
         if !ok {
-            self.cx.remote += count_remote(&nodes);
             return Ok(None);
         }
         if matches!(
@@ -485,7 +501,7 @@ struct Rules<'c> {
 fn prelude(input: &mut Parser) -> Result<String, ParseError<()>> {
     let mut bad = false;
     let nodes = collect(input, &mut bad);
-    if bad || email_bad("", &nodes) {
+    if bad || email_bad("", &nodes, false) {
         return Err(invalid());
     }
     Ok(render(&nodes))
@@ -565,10 +581,11 @@ fn finish(cx: Cx, css: String) -> Css {
 /// A style sheet from a `style` element of an email: the rules that stay, with no external
 /// reference, and the number of images that were dropped. Fonts, imports and every at-rule other
 /// than `@media` go entirely.
-pub(super) fn sheet(css: &str) -> Css {
+pub(super) fn sheet(css: &str, images: bool) -> Css {
     let css = newlines(css);
     let mut cx = Cx {
         mode: Mode::Email,
+        images,
         remote: 0,
         colour: false,
     };
@@ -584,10 +601,11 @@ pub(super) fn sheet(css: &str) -> Css {
 }
 
 /// The value of a `style` attribute. In `Mode::Fragment` only the allowed properties stay.
-pub(super) fn declarations(css: &str, mode: Mode) -> Css {
+pub(super) fn declarations(css: &str, mode: Mode, images: bool) -> Css {
     let css = newlines(css);
     let mut cx = Cx {
         mode,
+        images,
         remote: 0,
         colour: false,
     };

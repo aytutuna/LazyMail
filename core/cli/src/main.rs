@@ -88,7 +88,13 @@ enum Command {
     /// Show one message
     Show { account: String, message: i64 },
     /// Show the cleaned HTML of a message, the images left out and its links
-    Html { account: String, message: i64 },
+    Html {
+        account: String,
+        message: i64,
+        /// Keep the web addresses of images, as when the person allows them
+        #[arg(long)]
+        images: bool,
+    },
     /// Show a message's HTML as a reply or a forward quotes it
     QuoteHtml { account: String, message: i64 },
     /// Clean HTML read from standard input the way pasted text is cleaned
@@ -502,7 +508,11 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
             }
             Ok(())
         }
-        Command::Html { account, message } => html(&core, account, message),
+        Command::Html {
+            account,
+            message,
+            images,
+        } => html(&core, account, message, images),
         Command::Search {
             account,
             words,
@@ -765,8 +775,12 @@ fn print_thread(t: &ThreadSummary) {
     );
 }
 
-fn html(core: &Core, account: String, message: i64) -> Result<(), Failure> {
-    let m = core.message_html(account, message)?;
+fn html(core: &Core, account: String, message: i64, images: bool) -> Result<(), Failure> {
+    let m = if images {
+        core.message_html_with_images(account, message)?
+    } else {
+        core.message_html(account, message)?
+    };
     println!("remote images left out: {}", m.remote_images);
     println!("own colours: {}", m.own_colours);
     println!("shortened: {}", m.shortened);

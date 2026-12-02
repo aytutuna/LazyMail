@@ -274,11 +274,13 @@ impl Shared {
     }
 
     /// The email's HTML made safe to show, with the images it carries put in place. Images
-    /// the account has not downloaded yet are fetched, when the server can be reached.
+    /// the account has not downloaded yet are fetched, when the server can be reached. With
+    /// `allow_images` the web addresses of its images stay in the markup too.
     pub(crate) async fn message_html(
         &self,
         account_id: &str,
         message_id: i64,
+        allow_images: bool,
     ) -> Result<MessageHtml> {
         let acc = self.account(account_id)?;
         let m = acc
@@ -350,7 +352,7 @@ impl Shared {
             cids.insert(key, uri);
         }
 
-        let cleaned = html::clean(source, Mode::Email, Arc::new(cids));
+        let cleaned = html::clean_with(source, Mode::Email, Arc::new(cids), allow_images);
         let inline_attachments = put_in
             .into_iter()
             .filter(|(_, uri)| cleaned.html.contains(uri.as_str()))

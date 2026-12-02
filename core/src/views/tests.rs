@@ -474,6 +474,35 @@ fn body(core: &Core, account: &str, folder: i64, id: &str, html: &str) -> i64 {
 }
 
 #[test]
+fn images_stay_in_the_shown_html_only_when_allowed() {
+    let (_dir, core) = core_with(Provider::Other);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let id = body(
+        &core,
+        "a1",
+        inbox,
+        "<i>",
+        "<img src=\"https://pix.example/a.png\"><p style=\"background:url(//cdn.example/b.png)\">x</p>         <a href=\"http://t.example:8080/x\">go</a><img src=\"cid:logo\">",
+    );
+    let shown = core.message_html("a1".into(), id).unwrap();
+    assert_eq!(shown.remote_images, 2);
+    let html = shown.html.unwrap();
+    assert!(
+        !html.contains("pix.example") && !html.contains("cdn.example"),
+        "{html}"
+    );
+    let allowed = core.message_html_with_images("a1".into(), id).unwrap();
+    assert_eq!(allowed.remote_images, 2);
+    let html = allowed.html.unwrap();
+    assert!(
+        html.contains("https://pix.example/a.png") && html.contains("//cdn.example/b.png"),
+        "{html}"
+    );
+    // The link still goes through its slot.
+    assert!(!html.contains("t.example"), "{html}");
+}
+
+#[test]
 fn links_leave_the_shown_html_and_stay_in_the_list() {
     let (_dir, core) = core_with(Provider::Other);
     let inbox = folder(&core, "INBOX", "inbox");
