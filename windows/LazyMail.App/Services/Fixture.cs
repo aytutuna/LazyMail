@@ -88,8 +88,7 @@ static class Fixture
             inbox.Text = "Inbox: ?";
             var n = await host.Read(core =>
             {
-                var folder = core.Folders(accountId).First(f => f.Role == "inbox");
-                return core.Messages(accountId, folder.Id, 0, 5000).Length;
+                return core.Messages(accountId, new uniffi.lazymail_core.MailView.Inbox(), 0, 5000).Length;
             });
             inbox.Text = $"Inbox: {n}";
         };
