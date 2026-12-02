@@ -38,7 +38,8 @@ main() {
   if [ ! -d "$SRC/.git" ]; then git clone -q "$REPO_URL" "$SRC" || exit 2; fi
   cd "$SRC" || exit 2
   git fetch -q origin '+refs/heads/*:refs/remotes/origin/*' || exit 2
-  git checkout -q --detach "$sha" || exit 2
+  # forced: a run stopped half way can leave tracked files changed (Cargo.lock)
+  git checkout -qf --detach "$sha" || exit 2
   git clean -fdxq -e target
   echo "apple-ci: $(git rev-parse --short HEAD) on $(sw_vers -productVersion), $(xcodebuild -version | head -1)"
 
