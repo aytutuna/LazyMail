@@ -114,7 +114,7 @@ foreach ($run in @('light', ''), @('dark', ''), @('light', 'plum'), @('dark', 'p
     }
     $env:LOCALAPPDATA = $local
     $env:ALAZY_THEME = $theme
-    $process = Start-Process $Exe -PassThru
+    $process = Start-Process $Exe -ArgumentList "--fixture", "local" -PassThru
     try {
         $window = Wait-Until { if ($process.HasExited) { throw "$Exe stopped with exit code $($process.ExitCode)" }; Window-Named $process 'Alazy' } 'the main window'
         $fixture = Wait-Until { Window-Named $process 'Fixture tools' } 'the fixture tools window'
