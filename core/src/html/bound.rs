@@ -262,10 +262,11 @@ impl Run {
         self.total += 1;
         let within = match class(d) {
             Class::Generic => {
-                // Canonical combining class 233 is double below, though it sits among the above
-                // classes; 200 to 228 and 240 are below or attached.
+                // By canonical combining class: 200 to 213, 218 to 226, 233 (double below) and 240
+                // draw below, as do 29 and 32 (Arabic kasratan and kasra, which sit among the
+                // above classes); 214, 216 and 228 are attached above, the rest above.
                 let ccc = CanonicalCombiningClassMapBorrowed::new().get_u8(d);
-                let side = if matches!(ccc, 200..=228 | 233 | 240) {
+                let side = if matches!(ccc, 29 | 32 | 200..=213 | 218..=226 | 233 | 240) {
                     &mut self.below
                 } else {
                     &mut self.above

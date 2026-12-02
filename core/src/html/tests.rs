@@ -1773,7 +1773,8 @@ fn marks_kept(html: &str) -> usize {
 fn marks_that_stack_in_any_script_count_as_generic() {
     assert_eq!(marks_kept("a\u{483}\u{484}\u{485}\u{486}"), 2);
     assert_eq!(marks_kept("\u{e01}\u{e31}\u{e48}\u{e49}\u{e4a}"), 2);
-    assert_eq!(marks_kept("\u{628}\u{651}\u{64e}\u{64f}\u{650}"), 2);
+    // Two above and the kasra below.
+    assert_eq!(marks_kept("\u{628}\u{651}\u{64e}\u{64f}\u{650}"), 3);
     // A Thai vowel with its tone is ordinary.
     assert_eq!(marks_kept("\u{e01}\u{e31}\u{e48}"), 2);
 }
@@ -1854,7 +1855,7 @@ fn quranic_marks_are_script_marks() {
         kept.chars()
             .filter(|c| ('\u{64e}'..='\u{651}').contains(c))
             .count(),
-        2
+        3
     );
 }
 
@@ -1963,7 +1964,7 @@ const STACKS: [(&str, &str, &str, usize); 19] = [
     (
         "arabic harakat",
         "\u{628}",
-        "\u{64b}\u{64c}\u{64d}\u{64e}\u{64f}\u{650}",
+        "\u{64b}\u{64c}\u{64e}\u{64f}\u{651}\u{652}",
         2,
     ),
     (
@@ -2195,4 +2196,14 @@ fn every_precomposed_letter_alone_comes_through() {
         }
     }
     assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn an_arabic_letter_cannot_keep_four_marks_that_all_draw_below() {
+    // kasratan, kasra, subscript alef and vowel sign dot below
+    let html = "<p>\u{628}\u{64d}\u{650}\u{656}\u{65c}</p>";
+    assert_eq!(fragment(html).html, "<p>\u{628}\u{64d}\u{650}</p>");
+    // a horn and a dot above the horn's own class are above, so two of each fit
+    let above = "<p>o\u{31b}\u{1dce}\u{301}\u{302}</p>";
+    assert_eq!(fragment(above).html, "<p>o\u{31b}\u{1dce}</p>");
 }
