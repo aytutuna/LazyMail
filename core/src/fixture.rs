@@ -223,6 +223,15 @@ impl Shared {
                         inline: false,
                         part: "3".into(),
                     });
+                    // Sent as a file from a client that gives every attachment a content id.
+                    attachments.push(NewAttachment {
+                        filename: format!("photo{i}.png"),
+                        mime: "image/png".into(),
+                        size: PIXEL.len() as u32,
+                        content_id: Some(format!("photo{i}")),
+                        inline: false,
+                        part: "4".into(),
+                    });
                 }
                 let id = s.insert_message(&NewMessage {
                     folder_id: if own_mail {

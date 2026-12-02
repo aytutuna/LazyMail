@@ -305,12 +305,14 @@ impl Shared {
                 links: Vec::new(),
                 own_colours: false,
                 shortened: false,
+                inline_attachments: Vec::new(),
             });
         };
 
         let wanted = html::cid_references(source);
         let mut cids = Cids::new();
         let mut total = 0;
+        let mut put_in = Vec::new();
         for a in &m.attachments {
             let Some(key) = a.content_id.as_deref().map(html::cid_key) else {
                 continue;
@@ -330,13 +332,17 @@ impl Shared {
                 continue;
             }
             total += data.len();
-            cids.insert(
-                key,
-                format!("data:{};base64,{}", a.mime, STANDARD.encode(data)),
-            );
+            let uri = format!("data:{};base64,{}", a.mime, STANDARD.encode(data));
+            put_in.push((a.id, uri.clone()));
+            cids.insert(key, uri);
         }
 
         let cleaned = html::clean(source, Mode::Email, Arc::new(cids));
+        let inline_attachments = put_in
+            .into_iter()
+            .filter(|(_, uri)| cleaned.html.contains(uri.as_str()))
+            .map(|(id, _)| id)
+            .collect();
         Ok(MessageHtml {
             html: Some(cleaned.with_link_slots()),
             text: text(Some(source)),
@@ -344,6 +350,7 @@ impl Shared {
             links: cleaned.links,
             own_colours: cleaned.own_colours,
             shortened: cleaned.shortened,
+            inline_attachments,
         })
     }
 }

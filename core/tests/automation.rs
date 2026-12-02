@@ -90,6 +90,29 @@ fn the_demo_mailbox_has_folders_threads_attachments_and_html() {
         .attachment(id.clone(), html.summary.id, logo.id)
         .unwrap();
     assert_eq!(&png[1..4], b"PNG");
+
+    // Only the picture the page shows is inline; a photo with a content id the page never uses
+    // is an attachment to offer.
+    let with_photo = all
+        .iter()
+        .map(|m| core.message(id.clone(), m.id).unwrap())
+        .find(|d| {
+            d.body_html.is_some() && d.attachments.iter().any(|a| a.filename.starts_with("photo"))
+        })
+        .expect("an HTML message with a photo attached");
+    let shown = core.message_html(id.clone(), with_photo.summary.id).unwrap();
+    let photo = with_photo
+        .attachments
+        .iter()
+        .find(|a| a.filename.starts_with("photo"))
+        .unwrap();
+    let logo = with_photo
+        .attachments
+        .iter()
+        .find(|a| a.filename.starts_with("logo"))
+        .unwrap();
+    assert_eq!(shown.inline_attachments, vec![logo.id]);
+    assert!(!shown.inline_attachments.contains(&photo.id));
 }
 
 #[test]

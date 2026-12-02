@@ -675,6 +675,8 @@ pub struct MessageHtml {
     pub own_colours: bool,
     /// The email was too deeply nested or too large in tags, so only its first part is shown.
     pub shortened: bool,
+    /// Attachments whose image is shown inside `html`; the rest still need to be offered.
+    pub inline_attachments: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]

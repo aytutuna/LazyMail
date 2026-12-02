@@ -770,6 +770,7 @@ fn html(core: &Core, account: String, message: i64) -> Result<(), Failure> {
     println!("remote images left out: {}", m.remote_images);
     println!("own colours: {}", m.own_colours);
     println!("shortened: {}", m.shortened);
+    println!("inline attachments: {:?}", m.inline_attachments);
     for l in &m.links {
         let warn = if l.mismatch {
             " (names another site)"
