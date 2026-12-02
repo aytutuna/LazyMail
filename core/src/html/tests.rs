@@ -2510,3 +2510,17 @@ See"
     );
     assert!(c.html.contains("white-space:pre-wrap"), "{}", c.html);
 }
+
+#[test]
+fn text_mail_with_many_addresses_is_made_in_one_pass() {
+    for part in ["https://a ", "http://b ", "http http https "] {
+        let text = part.repeat(4_000_000 / part.len());
+        let start = std::time::Instant::now();
+        let html = text_to_html(&text);
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+        assert!(html.matches("<a href").count() <= 2000);
+        let c = clean(&html, Mode::Email, Arc::default());
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+        assert!(c.links.len() <= 2000);
+    }
+}

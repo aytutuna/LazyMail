@@ -231,25 +231,34 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
     }
 }
 
+/// The most addresses made into links; the rest of a text stays as it is.
+const MAX_TEXT_LINKS: usize = 2000;
+
 /// An email that came as text only, as HTML for the same cleaning: lines kept, web addresses made
 /// into links.
 pub(crate) fn text_to_html(text: &str) -> String {
     let mut out =
         String::from("<div style=\"white-space:pre-wrap;font-family:system-ui,sans-serif\">");
     let mut rest = text;
-    while !rest.is_empty() {
-        let at = ["http://", "https://"]
-            .iter()
-            .filter_map(|p| rest.find(p))
-            .min();
-        let Some(at) = at else { break };
-        push_escaped(&mut out, &rest[..at]);
+    let mut made = 0;
+    // One pass: each step moves past the "http" it found, so no stretch of text is searched twice.
+    while made < MAX_TEXT_LINKS {
+        let Some(at) = rest.find("http") else { break };
         let tail = &rest[at..];
+        let scheme = if tail.starts_with("https://") {
+            8
+        } else if tail.starts_with("http://") {
+            7
+        } else {
+            push_escaped(&mut out, &rest[..at + 4]);
+            rest = &tail[4..];
+            continue;
+        };
+        push_escaped(&mut out, &rest[..at]);
         let end = tail
             .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"'))
             .unwrap_or(tail.len());
         let url = tail[..end].trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '\'']);
-        let scheme = if tail.starts_with("https://") { 8 } else { 7 };
         if url.len() <= scheme {
             push_escaped(&mut out, &tail[..scheme]);
             rest = &tail[scheme..];
@@ -260,6 +269,7 @@ pub(crate) fn text_to_html(text: &str) -> String {
         out.push_str("\">");
         push_escaped(&mut out, url);
         out.push_str("</a>");
+        made += 1;
         rest = &tail[url.len()..];
     }
     push_escaped(&mut out, rest);
