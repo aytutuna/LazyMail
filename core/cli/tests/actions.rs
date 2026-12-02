@@ -60,6 +60,12 @@ fn every_action_answers_on_an_account_with_no_mail_server() {
         vec!["label", "1", "Receipts"],
         vec!["folder-new", "Receipts"],
     ] {
-        assert_ne!(act(&args).status.code(), Some(101), "{args:?}");
+        let o = act(&args);
+        assert_ne!(o.status.code(), Some(101), "{args:?}");
+        // Without the fixture nothing is behind the account.
+        #[cfg(not(feature = "dev-fixture"))]
+        if args[0] != "delete-forever" {
+            assert!(err(&o).contains("no mail server"), "{args:?}: {}", err(&o));
+        }
     }
 }
