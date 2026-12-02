@@ -63,6 +63,7 @@ public partial class App : Application
         await OvertakenRenders();
         await RefreshFromOldPage();
         await FollowDuringRender();
+        await OldPageBlankedBeforeTheWipe();
         await AbortedNavigation();
         await CookiesStayWithTheEmail();
         await ViewsKeepTheirCookies();
@@ -72,6 +73,7 @@ public partial class App : Application
         await WheelScrollsTheThread();
         await BrowserLostWhileHeld();
         await NewViewAfterBrowserLost();
+        await ShowAfterBrowserLost();
     }
 
     // A page with no policy header of its own asks for every kind of subresource there is. The
@@ -586,6 +588,26 @@ public partial class App : Application
         foreach (var view in views) view.Close();
     }
 
+    // The old email's page is replaced by an empty one before the profile is wiped, so a late image
+    // answer of the old email cannot arrive after the wipe.
+    async Task OldPageBlankedBeforeTheWipe()
+    {
+        var view = new MailView(check: true);
+        stage.Children.Add(view);
+        await view.Show(new MailContent("<p>first</p>", [], 0, false));
+        Expect(view.Core!.Source.StartsWith($"https://{RequestPolicy.MailHost}/"), "the first email's page is on screen");
+        var at = "";
+        view.BeforeOpen = () =>
+        {
+            view.BeforeOpen = null;
+            at = view.Core!.Source;
+            return Task.CompletedTask;
+        };
+        await view.Show(new MailContent("<p>second</p>", [], 0, false));
+        Expect(at == "about:blank", $"the old page was blank when the next one was about to open (was {at})");
+        stage.Children.Remove(view);
+    }
+
     // The browser process dies while the host still owes the page an answer. The late answer cannot be
     // given any more, and that must not take this process down; Show finishes and shows the failure.
     // The web view environment is gone afterwards, so this runs last.
@@ -627,6 +649,23 @@ public partial class App : Application
         var shown = fresh.Show(new MailContent("<p>after</p>", [], 0, false));
         Expect(await Task.WhenAny(shown, Task.Delay(30000)) == shown && fresh.ContentHeight > 0 && !fresh.NoticeShown, "a new view shows an email after another view lost the browser process");
         stage.Children.Remove(fresh);
+    }
+
+    // The browser process goes while the email is on screen and nothing is waiting on it. The next
+    // email gets a new web view in the same place and shows.
+    async Task ShowAfterBrowserLost()
+    {
+        var view = new MailView(check: true);
+        stage.Children.Add(view);
+        await view.Show(new MailContent("<p>before</p>", [], 0, false));
+        var old = view.Core!;
+        var process = old.BrowserProcessId;
+        Expect(await Kill(old, CoreWebView2ProcessKind.Browser) > 0 && process > 0, "the browser process was killed under an email on screen");
+        Expect(await WaitFor(() => view.NoticeShown && view.NoticeText == Strings.Get("MailViewFailed")), "the view shows the failure when its browser process goes");
+        var next = view.Show(new MailContent("<p>after</p>", [], 0, false));
+        Expect(await Task.WhenAny(next, Task.Delay(30000)) == next && view.ContentHeight > 0 && !view.NoticeShown, "the next email shows after the browser process went");
+        Expect(view.Core is { } now && now != old && now.BrowserProcessId != process, "the next email runs in a new web view and a new browser process");
+        stage.Children.Remove(view);
     }
 
     static async Task<int> Kill(CoreWebView2 web, CoreWebView2ProcessKind kind)
