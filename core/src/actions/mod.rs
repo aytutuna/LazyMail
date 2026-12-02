@@ -68,10 +68,22 @@ fn is_gmail(acc: &AccountRt) -> bool {
     acc.account.lock().unwrap().provider == Provider::Gmail
 }
 
+#[cfg_attr(feature = "dev-fixture", allow(dead_code))]
 fn no_server() -> CoreError {
     CoreError::Unsupported {
         detail: "this account has no mail server".into(),
     }
+}
+
+/// The demo account has no server, so its folders are made in the store, through the same
+/// mailbox the organizer uses on it.
+#[cfg(feature = "dev-fixture")]
+async fn demo_folder(acc: &AccountRt, name: &str) -> Result<i64> {
+    use lazymail_organize::Mailbox;
+    crate::fixture::LocalMailbox { store: &acc.store }
+        .ensure_folder(name)
+        .await
+        .map_err(|e| invalid(e.to_string()))
 }
 
 fn role_folder(acc: &AccountRt, role: &str) -> Result<Option<Folder>> {
@@ -341,6 +353,9 @@ impl Shared {
                         .ok_or_else(|| invalid("this account has no Archive folder")),
                 }
             }
+            #[cfg(feature = "dev-fixture")]
+            MailAccess::None => demo_folder(acc, NAME).await,
+            #[cfg(not(feature = "dev-fixture"))]
             MailAccess::None => Err(no_server()),
         }
     }
@@ -380,6 +395,14 @@ impl Shared {
         }
         let acc = self.account(account_id)?;
         refuse_settings(&acc.store, message_id)?;
+        #[cfg(feature = "dev-fixture")]
+        if acc.mode() == MailAccess::None {
+            let mut ops = crate::fixture::LocalOps { store: &acc.store };
+            return ops
+                .set_label(message_id, label, on)
+                .await
+                .map_err(|e| self.rules_error(e));
+        }
         let done = on_server!(self, acc, ImapOps, GraphOps, |ops| ops
             .set_label(message_id, label, on)
             .await);
@@ -439,6 +462,20 @@ impl Shared {
                     .await?;
                 (MailView::Folder { id }, None)
             }
+            #[cfg(feature = "dev-fixture")]
+            MailAccess::None => {
+                let taken = acc.store.lock().unwrap().folders()?;
+                if taken.iter().any(|f| f.name.eq_ignore_ascii_case(name)) {
+                    return Err(invalid("that folder exists already"));
+                }
+                (
+                    MailView::Folder {
+                        id: demo_folder(&acc, name).await?,
+                    },
+                    None,
+                )
+            }
+            #[cfg(not(feature = "dev-fixture"))]
             MailAccess::None => return Err(no_server()),
         };
         Ok(ViewInfo {
@@ -487,6 +524,14 @@ impl Shared {
                 self.graph_call(&acc, acc.graph.rename_folder(&store, f.id, name))
                     .await
             }
+            #[cfg(feature = "dev-fixture")]
+            (MailAccess::None, Target::Folder(f)) => {
+                Ok(acc
+                    .store
+                    .lock()
+                    .unwrap()
+                    .rename_folder(f.id, name, Some("/"))?)
+            }
             _ => Err(invalid("this account cannot rename that")),
         }
     }
@@ -530,6 +575,17 @@ impl Shared {
                 } else {
                     self.graph_call(&acc, acc.graph.delete_folder(&store, f.id))
                         .await?;
+                    None
+                }
+            }
+            #[cfg(feature = "dev-fixture")]
+            (MailAccess::None, Target::Folder(f)) => {
+                let store = acc.store.lock().unwrap();
+                let held = store.folder_message_ids(f.id)?.len() as u32;
+                if held > 0 && !confirm {
+                    Some((held, 0))
+                } else {
+                    store.remove_folder(f.id)?;
                     None
                 }
             }

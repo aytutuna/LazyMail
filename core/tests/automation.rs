@@ -470,9 +470,14 @@ fn in_folder(core: &Core, id: &str, role: &str) -> usize {
         .into_iter()
         .find(|f| f.role.as_deref() == Some(role))
         .unwrap();
-    core.messages(id.to_string(), folder.id, 0, 5000)
-        .unwrap()
-        .len()
+    core.messages(
+        id.to_string(),
+        lazymail_core::MailView::Folder { id: folder.id },
+        0,
+        5000,
+    )
+    .unwrap()
+    .len()
 }
 
 #[test]
@@ -548,4 +553,67 @@ fn organize_propose_leaves_mail_that_came_after_the_estimate_for_the_next_run() 
     assert!(late.estimate.items_sent > 0);
     let all = core.organize_propose(id, Some(late.through)).unwrap();
     assert!(all.len() > list.len());
+}
+
+#[test]
+fn the_demo_account_makes_renames_and_deletes_folders_and_edits_labels() {
+    let dir = TempDir::new().unwrap();
+    let (core, id) = demo(&dir, &Time::now(), 20);
+    let named = |core: &Core, name: &str| {
+        core.views(id.clone())
+            .unwrap()
+            .into_iter()
+            .find(|v| v.name == name)
+    };
+
+    let made = core.create_folder(id.clone(), "Receipts".into()).unwrap();
+    assert!(named(&core, "Receipts").is_some());
+    assert!(core.create_folder(id.clone(), "receipts".into()).is_err());
+
+    let message = core
+        .messages(id.clone(), MailView::Inbox, 0, 1)
+        .unwrap()
+        .remove(0)
+        .id;
+    core.edit_label(id.clone(), message, "Taxes".into(), true)
+        .unwrap();
+    assert_eq!(core.message(id.clone(), message).unwrap().labels, ["Taxes"]);
+    core.edit_label(id.clone(), message, "Taxes".into(), false)
+        .unwrap();
+    assert!(core.message(id.clone(), message).unwrap().labels.is_empty());
+
+    core.rename_folder(id.clone(), made.view.clone(), "Bills".into())
+        .unwrap();
+    assert!(named(&core, "Receipts").is_none());
+    assert!(named(&core, "Bills").is_some());
+    assert!(core
+        .rename_folder(id.clone(), MailView::Inbox, "Elsewhere".into())
+        .is_err());
+
+    core.move_message(id.clone(), message, folder_id(&made.view))
+        .unwrap();
+    assert!(core
+        .delete_folder(id.clone(), made.view.clone(), false)
+        .is_err());
+    assert!(named(&core, "Bills").is_some());
+    core.delete_folder(id.clone(), made.view.clone(), true)
+        .unwrap();
+    assert!(named(&core, "Bills").is_none());
+    assert!(core.message(id.clone(), message).is_err());
+
+    // Archiving needs no server on the demo account.
+    let next = core
+        .messages(id.clone(), MailView::Inbox, 0, 1)
+        .unwrap()
+        .remove(0)
+        .id;
+    core.archive_message(id.clone(), next).unwrap();
+    assert!(core.undo_last(id.clone()).unwrap().is_some());
+}
+
+fn folder_id(view: &MailView) -> i64 {
+    match view {
+        MailView::Folder { id } => *id,
+        other => panic!("not a folder: {other:?}"),
+    }
 }
