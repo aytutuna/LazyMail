@@ -13,7 +13,7 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
 
     protected override async Task Fill(StackPanel into)
     {
-        await WritePendingNotify();
+        await Host.Notify.Flush();
         var accounts = await Host.Read(c => c.Accounts());
         into.Children.Add(Heading("AccountsMail"));
         if (accounts.Length == 0) into.Children.Add(Note(Strings.Get("AccountsNone")));
@@ -192,27 +192,9 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
         if (added is not null)
         {
             await Report(added.Settings);
-            await SetNotify(added.Account.Address, before);
+            await Host.Notify.Add(added.Account.Address, before);
         }
         await Rebuild();
-    }
-
-    // Written here, once, so the value does not depend on where the account sits in the list later.
-    // The default is kept on this PC until the settings sync is ready, and only written for a key no device has set.
-    async Task SetNotify(string address, int accountsBefore)
-    {
-        var pending = Ctx.Local.Get<Dictionary<string, string>>(LocalKeys.PendingNotify, []);
-        pending[SyncedKeys.NotifyAccount(address)] = Notify.ForNewAccount(accountsBefore);
-        Ctx.Local.Set(LocalKeys.PendingNotify, pending);
-        await WritePendingNotify();
-    }
-
-    async Task WritePendingNotify()
-    {
-        var pending = Ctx.Local.Get<Dictionary<string, string>>(LocalKeys.PendingNotify, []);
-        if (pending.Count == 0 || await SyncedValues() is not { } synced) return;
-        foreach (var (key, value) in Notify.Unset(synced, pending)) await Save(c => c.SetSetting(key, value));
-        Ctx.Local.Set(LocalKeys.PendingNotify, new Dictionary<string, string>());
     }
 
     async Task<UIElement> AlazyAccount()

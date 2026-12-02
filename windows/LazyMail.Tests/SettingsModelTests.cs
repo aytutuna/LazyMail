@@ -260,4 +260,35 @@ public class SettingsModelTests
         var messages = Enum.GetValues<SettingsState>().Select(s => DevicesView.For(s).Message).ToList();
         Assert.Equal(messages.Count, messages.Distinct().Count());
     }
+
+    [Fact]
+    public async Task TheFirstAccountsDefaultWaitsForTheSyncAndGoesOutOnce()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "alazy-settings-" + Guid.NewGuid() + ".json");
+        try
+        {
+            var local = new LocalSettings(file);
+            Dictionary<string, string>? ready = null;
+            var written = new List<(string, string)>();
+            var defaults = new NotifyDefaults(local, () => Task.FromResult(ready), (k, v) => { written.Add((k, v)); return Task.CompletedTask; });
+
+            await defaults.Add("a@x.com", 0);
+            await defaults.Add("b@x.com", 1);
+            Assert.Empty(written);
+
+            ready = [];
+            await defaults.Flush();
+            Assert.Equal(
+                [(SyncedKeys.NotifyAccount("a@x.com"), Notify.All), (SyncedKeys.NotifyAccount("b@x.com"), Notify.None)],
+                written.OrderBy(w => w.Item1));
+
+            written.Clear();
+            await defaults.Flush();
+            Assert.Empty(written);
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
 }

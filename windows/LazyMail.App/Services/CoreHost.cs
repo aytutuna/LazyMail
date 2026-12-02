@@ -13,24 +13,34 @@ sealed class CoreHost : IDisposable
     readonly Core core;
     readonly AccountQueue writes = new();
 
+    // The settings folder takes its writes one at a time, in the order asked.
+    public const string SettingsQueue = "settings";
+
     public CoreState State { get; } = new();
 
     // Raised on the UI thread, after State has taken the event in.
     public event Action<CoreEvent>? Event;
 
-    CoreHost(Core core) => this.core = core;
+    public NotifyDefaults Notify { get; }
 
-    public static Task<CoreHost> Open(string dataDir, WrappingKey key, TokenProvider tokens, Action<Action> post) =>
+    CoreHost(Core core, LocalSettings local)
+    {
+        this.core = core;
+        Notify = new(local, SyncedValues, (k, v) => Write(SettingsQueue, c => c.SetSetting(k, v)));
+    }
+
+    public static Task<CoreHost> Open(string dataDir, WrappingKey key, TokenProvider tokens, LocalSettings local, Action<Action> post) =>
         Task.Run(() =>
         {
             var core = new Core(dataDir, Environment.MachineName, key, tokens);
-            var host = new CoreHost(core);
+            var host = new CoreHost(core, local);
             core.SetLazyAccount(new SignedOutLazyAccount());
             core.SetListener(new EventRelay(post, host.Deliver));
 #if FIXTURE
             FixtureLaunch.Apply(core);
 #endif
             core.StartSync();
+            _ = host.Notify.Flush();
             return host;
         });
 
@@ -38,6 +48,16 @@ sealed class CoreHost : IDisposable
     {
         State.Apply(e);
         Event?.Invoke(e);
+        // The lease is taken once the settings sync is ready, so it also marks a join that finished.
+        if (e is CoreEvent.SettingsChanged or CoreEvent.LeaseChanged) _ = Notify.Flush();
+    }
+
+    // The synced settings by key, or null while the settings sync is not ready.
+    public async Task<Dictionary<string, string>?> SyncedValues()
+    {
+        if (await Read(c => c.SettingsState()) != SettingsState.Ready) return null;
+        var entries = await Read(c => c.Settings());
+        return entries.ToDictionary(e => e.Key, e => e.Value);
     }
 
     public Task<T> Read<T>(Func<Core, T> call) => Task.Run(() => call(core));

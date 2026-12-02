@@ -225,7 +225,7 @@ abstract class SettingsSection : UserControl
     }
 
     // The settings folder and the AI settings each take their writes one at a time, in the order asked.
-    const string SettingsQueue = "settings";
+    const string SettingsQueue = CoreHost.SettingsQueue;
     const string AiQueue = "ai";
 
     protected Task Save(Action<Core> call) => Host.Write(SettingsQueue, call);
@@ -317,11 +317,5 @@ abstract class SettingsSection : UserControl
         await Dialog(Strings.Get("RecoveryCodeTitle"), content, null, "Close");
     }
 
-    // The synced settings by key, or null while the settings sync is not ready.
-    protected async Task<Dictionary<string, string>?> SyncedValues()
-    {
-        if (await Host.Read(c => c.SettingsState()) != SettingsState.Ready) return null;
-        var entries = await Host.Read(c => c.Settings());
-        return entries.ToDictionary(e => e.Key, e => e.Value);
-    }
+    protected Task<Dictionary<string, string>?> SyncedValues() => Host.SyncedValues();
 }

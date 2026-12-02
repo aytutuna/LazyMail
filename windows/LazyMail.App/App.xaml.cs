@@ -42,7 +42,7 @@ public partial class App : Application
             host = await Task.Run(() =>
             {
                 var key = DeviceKey.Open(new CredentialVault(AppData.KeyTarget), AppData.CoreHasData());
-                return CoreHost.Open(AppData.CoreDir, key, new MicrosoftTokens(), post => queue.TryEnqueue(() => post()));
+                return CoreHost.Open(AppData.CoreDir, key, new MicrosoftTokens(), settings, post => queue.TryEnqueue(() => post()));
             });
         }
         catch (LostKeyException)

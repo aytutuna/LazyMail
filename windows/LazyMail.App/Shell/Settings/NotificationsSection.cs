@@ -10,6 +10,7 @@ sealed class NotificationsSection(SettingsContext ctx) : SettingsSection(ctx, "S
 
     protected override async Task Fill(StackPanel into)
     {
+        await Host.Notify.Flush();
         var values = await SyncedValues();
         var synced = values is not null;
         string? Get(string key) => values?.GetValueOrDefault(key);
