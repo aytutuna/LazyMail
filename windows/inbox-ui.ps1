@@ -167,7 +167,12 @@ try {
     }
     Check ($null -ne $found) 'a conversation with a file offers it for saving'
     Check ($found.Current.Name -match '^Save statement-\d+\.pdf$') "the file is offered by name ($($found.Current.Name))"
-    Check ($null -eq ($window.FindFirst($Descendants, (Condition $AE::NameProperty 'Save logo*')))) 'a picture that belongs to the email is not offered as a file'
+    # The same conversation has a photo whose content id the email never uses, which is a file to offer.
+    function Offered { @($window.FindAll($Descendants, (Condition $AE::AutomationIdProperty 'AttachmentSave')) | ForEach-Object { $_.Current.Name }) }
+    Wait-Until { @((Offered) -match '^Save photo\d+\.png$').Count -gt 0 } 'the photo to be offered' 10 | Out-Null
+    $offered = Offered
+    Check (@($offered -match '^Save photo\d+\.png$').Count -gt 0) "a photo with a content id the email does not use is offered ($($offered -join ', '))"
+    Check (@($offered -match '^Save logo').Count -eq 0) 'a picture that belongs to the email is not offered as a file'
 
     # An email with a picture on the web shows the blocked count and fetches nothing.
     $blockedText = $null
