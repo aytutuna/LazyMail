@@ -52,7 +52,7 @@ public partial class App : Application
             stopped.Activate();
             return;
         }
-#if DEMO_MAILBOX
+#if FIXTURE
         await DemoMailbox.Prepare(host);
 #endif
         Appearance.Apply(Appearance.Current(settings));

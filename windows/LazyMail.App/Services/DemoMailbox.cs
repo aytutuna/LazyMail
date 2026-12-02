@@ -1,4 +1,4 @@
-#if DEMO_MAILBOX
+#if FIXTURE
 using System.Diagnostics;
 using uniffi.lazymail_core;
 
