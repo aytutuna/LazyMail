@@ -164,12 +164,21 @@ public sealed partial class InboxPage : Page
         try
         {
             // A page that was loading at the time is not lost: Load refreshes once it is in.
-            if (!await pager.Refresh()) stale = true;
-            // The row is a new object when its counts changed; the open one follows it.
-            if (keep is { } key && pager.Items.FirstOrDefault(r => r.Key == key) is { } row)
+            var refreshed = await pager.Refresh();
+            if (!refreshed) stale = true;
+            // The row is a new object when its counts changed; the open one follows it. When a
+            // sync or a rule took it out of the list, the pane stops showing it.
+            if (keep is { } key)
             {
-                List.SelectedItem = row;
-                open = row;
+                if (pager.Items.FirstOrDefault(r => r.Key == key) is { } row)
+                {
+                    List.SelectedItem = row;
+                    open = row;
+                }
+                else if (open?.Key == key && refreshed)
+                {
+                    ShowNone();
+                }
             }
         }
         catch (Exception)
