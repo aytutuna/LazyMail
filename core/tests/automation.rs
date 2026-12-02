@@ -97,10 +97,15 @@ fn the_demo_mailbox_has_folders_threads_attachments_and_html() {
         .iter()
         .map(|m| core.message(id.clone(), m.id).unwrap())
         .find(|d| {
-            d.body_html.is_some() && d.attachments.iter().any(|a| a.filename.starts_with("photo"))
+            d.body_html.is_some()
+                && d.attachments
+                    .iter()
+                    .any(|a| a.filename.starts_with("photo"))
         })
         .expect("an HTML message with a photo attached");
-    let shown = core.message_html(id.clone(), with_photo.summary.id).unwrap();
+    let shown = core
+        .message_html(id.clone(), with_photo.summary.id)
+        .unwrap();
     let photo = with_photo
         .attachments
         .iter()

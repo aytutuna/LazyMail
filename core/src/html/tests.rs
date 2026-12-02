@@ -2488,17 +2488,25 @@ fn indopak_waqf_signs_come_through_in_pairs_and_threes() {
 #[test]
 fn text_mail_keeps_its_lines_and_links_web_addresses() {
     let c = clean(
-        &text_to_html("a <b> & c
+        &text_to_html(
+            "a <b> & c
 See https://x.example/a?b=1&c=2, or (http://y.example).
 https://
-http://"),
+http://",
+        ),
         Mode::Email,
         Arc::default(),
     );
     let urls: Vec<_> = c.links.iter().map(|l| l.url.as_str()).collect();
     assert_eq!(urls, ["https://x.example/a?b=1&c=2", "http://y.example/"]);
     assert!(c.links.iter().all(|l| !l.mismatch));
-    assert!(c.html.contains("a &lt;b&gt; &amp; c
-See"), "{}", c.html);
+    assert!(
+        c.html.contains(
+            "a &lt;b&gt; &amp; c
+See"
+        ),
+        "{}",
+        c.html
+    );
     assert!(c.html.contains("white-space:pre-wrap"), "{}", c.html);
 }

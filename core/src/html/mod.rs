@@ -234,7 +234,8 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
 /// An email that came as text only, as HTML for the same cleaning: lines kept, web addresses made
 /// into links.
 pub(crate) fn text_to_html(text: &str) -> String {
-    let mut out = String::from("<div style=\"white-space:pre-wrap;font-family:system-ui,sans-serif\">");
+    let mut out =
+        String::from("<div style=\"white-space:pre-wrap;font-family:system-ui,sans-serif\">");
     let mut rest = text;
     while !rest.is_empty() {
         let at = ["http://", "https://"]
