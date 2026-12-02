@@ -21,6 +21,18 @@ public class PagerTests
     static Pager<int> Make(Source source, int page = 10) => new(page, source.Fetch, n => n);
 
     [Fact]
+    public async Task ARowTakenOutButStillInTheSourceIsNotListedTwice()
+    {
+        var source = new Source(25);
+        var pager = Make(source);
+        await pager.Reset();
+        pager.Remove(3);
+        await pager.LoadMore();
+        Assert.Equal(Enumerable.Range(0, 19).Where(n => n != 3), pager.Items);
+        Assert.Equal(pager.Items.Distinct().Count(), pager.Items.Count);
+    }
+
+    [Fact]
     public async Task LoadsAPageAtATimeUntilTheEnd()
     {
         var source = new Source(25);

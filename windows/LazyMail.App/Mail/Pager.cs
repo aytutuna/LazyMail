@@ -34,7 +34,10 @@ sealed class Pager<T>(int pageSize, Func<int, int, Task<IReadOnlyList<T>>> fetch
         {
             var page = await fetch(Items.Count, pageSize);
             if (mine != generation) return;
-            foreach (var item in page) Items.Add(item);
+            // A row taken out of the list while the core still holds it comes back at the next offset.
+            var listed = Items.Select(key).ToHashSet();
+            foreach (var item in page)
+                if (listed.Add(key(item))) Items.Add(item);
             HasMore = page.Count >= pageSize;
         }
         finally
