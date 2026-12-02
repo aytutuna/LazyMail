@@ -6,7 +6,7 @@
 # job and exits non-zero if a job failed. Only one run at a time (~/apple-ci.lock).
 
 REPO_URL=https://github.com/aytutuna/LazyMail.git
-SRC=$HOME/LazyMail
+SRC=$HOME/LazyMail-ci
 SIM=Alazy
 
 if [ -z "$APPLE_CI_LOCKED" ]; then
@@ -27,19 +27,19 @@ main() {
   cd "$SRC" || exit 2
   git fetch -q origin '+refs/heads/*:refs/remotes/origin/*' || exit 2
   git checkout -q --detach "$sha" || exit 2
-  git clean -fdxq
+  git clean -fdxq -e target
   echo "apple-ci: $(git rev-parse --short HEAD) on $(sw_vers -productVersion), $(xcodebuild -version | head -1)"
 
   work=$(mktemp -d "${TMPDIR:-/tmp}/apple-ci.XXXXXX")
   cleanup() {
     [ -n "$sim_udid" ] && xcrun simctl shutdown "$sim_udid" 2>/dev/null
     rm -rf "$work"
-    cd "$SRC" && git clean -fdxq   # target/, apple/build, the xcframework and the project
+    cd "$SRC" && git clean -fdxq -e target   # keeps target/ so the next run is incremental
   }
   trap cleanup EXIT
 
   version=$(grep -m1 '^version' Cargo.toml | cut -d '"' -f 2)
-  # Every cargo run uses the checkout's own target/, which build-core.sh expects
+  # build-core.sh expects the checkout's own target/, which survives the cleaning
   unset CARGO_TARGET_DIR
   results=()
 
