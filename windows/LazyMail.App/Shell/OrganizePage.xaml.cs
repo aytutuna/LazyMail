@@ -622,7 +622,7 @@ public sealed partial class OrganizePage : Page
             };
             var row = Row(Text(string.Format(Strings.Get("ProposalRow"), p.Address, p.Subject)), box);
             row.Children.Insert(0, pick);
-            ProposalRows.Children.Add(row);
+            ProposalRows.Children.Add(new ContentControl { Style = Themed("AlazyProposal"), Content = row });
         }
         NoProposals.Visibility = proposals.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         ProposalButtons.Visibility = proposals.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
@@ -663,13 +663,15 @@ public sealed partial class OrganizePage : Page
     static TextBlock Text(string text) => new()
     {
         Text = text,
-        TextWrapping = TextWrapping.Wrap,
+        Style = Themed("AlazyBody"),
         VerticalAlignment = VerticalAlignment.Center,
     };
 
+    static Style Themed(string key) => (Style)Application.Current.Resources[key];
+
     static Button Small(string content, string name, Func<Task> click)
     {
-        var button = new Button { Content = content };
+        var button = new Button { Content = content, Style = Themed("AlazyQuietButton") };
         AutomationProperties.SetName(button, name);
         button.Click += async (_, _) => await click();
         return button;
