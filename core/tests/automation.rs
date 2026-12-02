@@ -442,9 +442,14 @@ fn in_folder(core: &Core, id: &str, role: &str) -> usize {
         .into_iter()
         .find(|f| f.role.as_deref() == Some(role))
         .unwrap();
-    core.messages(id.to_string(), folder.id, 0, 5000)
-        .unwrap()
-        .len()
+    core.messages(
+        id.to_string(),
+        lazymail_core::MailView::Folder { id: folder.id },
+        0,
+        5000,
+    )
+    .unwrap()
+    .len()
 }
 
 #[test]
