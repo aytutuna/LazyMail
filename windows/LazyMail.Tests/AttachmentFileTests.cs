@@ -58,6 +58,16 @@ public class AttachmentFileTests
         Assert.EndsWith(".pdf", clean);
     }
 
+    [Fact]
+    public void ACutNeverSplitsASurrogatePairOrAMark()
+    {
+        foreach (var tail in new[] { char.ConvertFromUtf32(0x1F600), "e" + (char)0x301 })
+        {
+            var clean = AttachmentFile.CleanName(new string('a', 145) + string.Concat(Enumerable.Repeat(tail, 20)) + ".pdf");
+            Assert.Equal(new string('a', 145) + ".pdf", clean);
+        }
+    }
+
     [Theory]
     [InlineData("setup.exe")]
     [InlineData("SETUP.EXE")]

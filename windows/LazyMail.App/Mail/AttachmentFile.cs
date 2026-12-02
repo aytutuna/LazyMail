@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 
 namespace LazyMail;
@@ -45,7 +46,10 @@ static class AttachmentFile
         {
             var dot = text.LastIndexOf('.');
             var extension = dot > 0 && text.Length - dot <= 16 ? text[dot..] : "";
-            text = text[..(MaxName - extension.Length)].TrimEnd(' ', '.') + extension;
+            // Cut where a text element ends, so a surrogate pair or a letter with its marks is not split.
+            var keep = MaxName - extension.Length;
+            var cut = StringInfo.ParseCombiningCharacters(text).Where(i => i <= keep).Max();
+            text = text[..cut].TrimEnd(' ', '.') + extension;
         }
         return text.Length == 0 ? "attachment" : text;
     }
