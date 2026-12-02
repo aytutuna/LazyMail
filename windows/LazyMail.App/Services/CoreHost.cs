@@ -26,6 +26,9 @@ sealed class CoreHost : IDisposable
     // Offers waiting for the new device's answer outlive the Settings window, so they are kept per app run.
     public JoinProgress Join { get; }
 
+    // Models being downloaded now. A download goes on when Settings closes, so the set outlives the page.
+    public HashSet<string> Downloading { get; } = [];
+
     CoreHost(Core core, LocalSettings local)
     {
         this.core = core;
