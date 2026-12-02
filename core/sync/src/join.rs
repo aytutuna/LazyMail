@@ -277,6 +277,11 @@ impl<F: Folder> Replica<F> {
             .ok_or(Error::UnknownRequest)
     }
 
+    /// Whether this device has offered to let the request's device in.
+    pub fn has_offered(&self, nonce: [u8; 16]) -> bool {
+        self.join.offered.contains_key(&nonce)
+    }
+
     /// The code this device shows for a request, to be compared with the
     /// list on the new device. It exists only once the new device has
     /// answered this device's offer.

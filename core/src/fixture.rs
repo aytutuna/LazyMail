@@ -329,3 +329,72 @@ impl Core {
         self.shared.set_sync_account(Some(account_id))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::callbacks::{TokenFailure, TokenProvider, TokenResource};
+    use crate::{AccountSetup, DevKey, ProviderKind};
+
+    struct NoTokens;
+
+    impl TokenProvider for NoTokens {
+        fn access_token(
+            &self,
+            _: String,
+            _: String,
+            _: TokenResource,
+        ) -> Result<String, TokenFailure> {
+            Err(TokenFailure::InteractionRequired)
+        }
+    }
+
+    fn core(dir: &std::path::Path, name: &str) -> (Core, String) {
+        let core = Core::with_clock(
+            &dir.join("data"),
+            name,
+            Box::new(DevKey::open(dir.join("dev.key")).unwrap()),
+            Box::new(NoTokens),
+            Arc::new(|| 1_800_000_000_000),
+        )
+        .unwrap();
+        let id = core
+            .add_account(AccountSetup {
+                address: "me@demo.test".into(),
+                name: "Me".into(),
+                provider: Some(ProviderKind::Local),
+                password: None,
+                server: None,
+                pinned_certificate: None,
+                use_graph: false,
+            })
+            .unwrap()
+            .account
+            .id;
+        (core, id)
+    }
+
+    #[test]
+    fn a_request_this_device_never_offered_costs_no_read() {
+        let (dir_a, dir_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (first, id) = core(dir_a.path(), "laptop");
+        first.seed_demo_mailbox(id, 1).unwrap();
+        let (second, id) = core(dir_b.path(), "phone");
+        let first = Arc::new(first);
+        second.join_demo_settings_of(id, first.clone()).unwrap();
+        second.request_join().unwrap();
+        let request = first.join_requests().unwrap().pop().unwrap();
+
+        let folder = first.shared.fixture.folder.lock().unwrap().clone().unwrap();
+        let before = folder.lists();
+        assert!(first.join_code(request.nonce.clone()).is_err());
+        assert_eq!(folder.lists(), before);
+
+        // Once offered, the code is read for, and is not there until the new device has answered.
+        first.offer_join(request.nonce.clone()).unwrap();
+        assert_eq!(first.join_code(request.nonce).unwrap(), None);
+        assert!(folder.lists() > before);
+    }
+}

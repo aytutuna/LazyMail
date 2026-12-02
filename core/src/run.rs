@@ -188,7 +188,7 @@ async fn settings_loop(sh: Arc<Shared>, stop: Stop) {
                             name: q.name,
                         });
                     }
-                    // A request that was never offered has no code to ask for.
+                    // join_code answers a request this device never offered without a read.
                     if !answered.contains(&q.nonce)
                         && matches!(sh.join_code(&q.nonce).await, Ok(Some(_)))
                     {

@@ -234,9 +234,13 @@ impl Shared {
     }
 
     /// The code this device shows for a request, or None until the new device has answered its offer.
+    /// A request this device never offered has no code, which is said without reading the folder.
     pub(crate) async fn join_code(&self, nonce: &str) -> Result<Option<String>> {
         let nonce = unhex::<16>(nonce).ok_or_else(|| invalid("that is not a request"))?;
         self.with_replica(async |r| {
+            if !r.has_offered(nonce) {
+                return Err(lazymail_sync::Error::NoOffer);
+            }
             r.pull().await?;
             match r.join_code(nonce) {
                 Err(lazymail_sync::Error::NotRevealed) => Ok(None),
