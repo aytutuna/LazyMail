@@ -13,6 +13,8 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
     // Progress lines of the downloads running now, kept so an event updates one line and not the whole page.
     readonly Dictionary<string, TextBlock> progress = [];
 
+    readonly HashSet<string> downloading = [];
+
     protected override bool Wants(CoreEvent e) => e is CoreEvent.AiSignedOut or CoreEvent.AiAllowance;
 
     protected override async Task Handle(CoreEvent e)
@@ -246,7 +248,8 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
         if (!model.Installed && model.InCatalogue)
         {
             buttons.Children.Add(Act("AiModelDownload", () => Download(model), name: string.Format(Strings.Get("AiModelDownloadNamed"), model.Title)));
-            buttons.Children.Add(Act("AiModelCancel", () => Host.Read(c => c.AiCancelDownload(model.Id)), name: string.Format(Strings.Get("AiModelCancelNamed"), model.Title)));
+            if (downloading.Contains(model.Id))
+                buttons.Children.Add(Act("AiModelCancel", () => Host.Read(c => c.AiCancelDownload(model.Id)), name: string.Format(Strings.Get("AiModelCancelNamed"), model.Title)));
         }
         if (model.Installed && !model.Loaded)
             buttons.Children.Add(Act("AiModelLoad", () => Load(model), name: string.Format(Strings.Get("AiModelLoadNamed"), model.Title)));
@@ -258,12 +261,15 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
 
     async Task Download(AiModelInfo model)
     {
+        downloading.Add(model.Id);
         try
         {
+            _ = Rebuild();
             await Host.Read(c => c.AiDownloadModel(model.Id));
         }
         finally
         {
+            downloading.Remove(model.Id);
             await Rebuild();
         }
     }
