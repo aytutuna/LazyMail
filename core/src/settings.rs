@@ -215,18 +215,14 @@ impl Shared {
     pub(crate) async fn join_requests(&self) -> Result<Vec<JoinRequest>> {
         self.with_replica(async |r| {
             r.pull().await?;
-            Ok(r.join_requests()
-                .into_iter()
-                .map(|q| JoinRequest {
-                    nonce: hex(&q.nonce),
-                    device_id: q.device.to_string(),
-                    name: q.name,
-                    look_alike: q.look_alike,
-                    was_removed: q.was_removed,
-                })
-                .collect())
+            Ok(requests(r))
         })
         .await
+    }
+
+    /// The requests the last read saw, for a loop that has just pulled.
+    pub(crate) async fn known_join_requests(&self) -> Result<Vec<JoinRequest>> {
+        self.with_replica(async |r| Ok(requests(r))).await
     }
 
     pub(crate) async fn offer_join(&self, nonce: &str) -> Result<()> {
@@ -243,10 +239,19 @@ impl Shared {
                 return Err(lazymail_sync::Error::NoOffer);
             }
             r.pull().await?;
-            match r.join_code(nonce) {
-                Err(lazymail_sync::Error::NotRevealed) => Ok(None),
-                code => code.map(Some),
+            shown_code(r, nonce)
+        })
+        .await
+    }
+
+    /// Like `join_code`, from the last read: for a loop that has just pulled.
+    pub(crate) async fn known_join_code(&self, nonce: &str) -> Result<Option<String>> {
+        let nonce = unhex::<16>(nonce).ok_or_else(|| invalid("that is not a request"))?;
+        self.with_replica(async |r| {
+            if !r.has_offered(nonce) {
+                return Ok(None);
             }
+            shown_code(r, nonce)
         })
         .await
     }
@@ -548,5 +553,25 @@ async fn read(r: &mut Replica<AccountFolder>) -> lazymail_sync::Result<()> {
     match r.pull().await {
         Err(lazymail_sync::Error::Folder(_)) => Ok(()),
         other => other.map(drop),
+    }
+}
+
+fn requests(r: &Replica<AccountFolder>) -> Vec<JoinRequest> {
+    r.join_requests()
+        .into_iter()
+        .map(|q| JoinRequest {
+            nonce: hex(&q.nonce),
+            device_id: q.device.to_string(),
+            name: q.name,
+            look_alike: q.look_alike,
+            was_removed: q.was_removed,
+        })
+        .collect()
+}
+
+fn shown_code(r: &Replica<AccountFolder>, nonce: [u8; 16]) -> lazymail_sync::Result<Option<String>> {
+    match r.join_code(nonce) {
+        Err(lazymail_sync::Error::NotRevealed) => Ok(None),
+        code => code.map(Some),
     }
 }

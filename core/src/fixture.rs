@@ -452,4 +452,29 @@ mod tests {
         assert_eq!(first.join_code(request.nonce).unwrap(), None);
         assert!(folder.lists() > before);
     }
+
+    #[test]
+    fn a_settings_pass_reads_the_folder_once() {
+        let (dir_a, dir_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (first, id) = core(dir_a.path(), "laptop");
+        first.seed_demo_mailbox(id, 1).unwrap();
+        let (second, id) = core(dir_b.path(), "phone");
+        let first = Arc::new(first);
+        second.join_demo_settings_of(id, first.clone()).unwrap();
+        second.request_join().unwrap();
+        let request = first.join_requests().unwrap().pop().unwrap();
+        first.offer_join(request.nonce).unwrap();
+
+        let folder = first.shared.fixture.folder.lock().unwrap().clone().unwrap();
+        let mut pass = crate::run::SettingsPass::default();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        // The first pass also takes the lease, which reads the folder for itself.
+        runtime.block_on(pass.run(&first.shared));
+        let before = folder.lists();
+        runtime.block_on(pass.run(&first.shared));
+        assert_eq!(folder.lists(), before + 1);
+    }
 }
