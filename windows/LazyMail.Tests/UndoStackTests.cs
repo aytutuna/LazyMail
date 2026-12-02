@@ -1,0 +1,95 @@
+namespace LazyMail.Tests;
+
+public class UndoStackTests
+{
+    // Puts entries back into a list, a little slower than the caller's second key press.
+    sealed class Reverts
+    {
+        public List<(string Account, long Entry)> Done { get; } = [];
+        public TaskCompletionSource? Hold { get; set; }
+        public long? FailOn { get; set; }
+
+        public async Task Revert(string account, long entry)
+        {
+            if (Hold is { } hold) await hold.Task;
+            if (FailOn == entry) throw new InvalidOperationException("failed");
+            Done.Add((account, entry));
+        }
+    }
+
+    [Fact]
+    public async Task PutsBackTheLastActionNewestEntryFirst()
+    {
+        var stack = new UndoStack();
+        var reverts = new Reverts();
+        stack.Record("a", [7, 5, 6]);
+        Assert.Equal(UndoOutcome.Done, await stack.Undo(reverts.Revert));
+        Assert.Equal([("a", 7L), ("a", 6L), ("a", 5L)], reverts.Done);
+    }
+
+    [Fact]
+    public async Task ASecondUndoNeverReachesAnOlderAction()
+    {
+        var stack = new UndoStack();
+        var reverts = new Reverts();
+        stack.Record("a", [1]);
+        stack.Record("a", [2]);
+        Assert.Equal(UndoOutcome.Done, await stack.Undo(reverts.Revert));
+        Assert.Equal(UndoOutcome.Nothing, await stack.Undo(reverts.Revert));
+        Assert.Equal([("a", 2L)], reverts.Done);
+    }
+
+    [Fact]
+    public async Task AnUndoPressedWhileOneRunsDoesNothing()
+    {
+        var stack = new UndoStack();
+        var reverts = new Reverts { Hold = new TaskCompletionSource() };
+        stack.Record("a", [4]);
+        var first = stack.Undo(reverts.Revert);
+        Assert.Equal(UndoOutcome.Running, await stack.Undo(reverts.Revert));
+        Assert.Equal(UndoOutcome.Running, await stack.Undo(reverts.Revert));
+        reverts.Hold.SetResult();
+        Assert.Equal(UndoOutcome.Done, await first);
+        Assert.Equal([("a", 4L)], reverts.Done);
+        Assert.Equal(UndoOutcome.Nothing, await stack.Undo(reverts.Revert));
+    }
+
+    [Fact]
+    public async Task AnEntryThatFailsStaysForAnotherTry()
+    {
+        var stack = new UndoStack();
+        var reverts = new Reverts { FailOn = 5 };
+        stack.Record("a", [5, 6]);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => stack.Undo(reverts.Revert));
+        Assert.Equal([("a", 6L)], reverts.Done);
+        reverts.FailOn = null;
+        Assert.Equal(UndoOutcome.Done, await stack.Undo(reverts.Revert));
+        Assert.Equal([("a", 6L), ("a", 5L)], reverts.Done);
+    }
+
+    [Fact]
+    public async Task AnActionThatCannotBeUndoneForgetsTheOneBefore()
+    {
+        var stack = new UndoStack();
+        var reverts = new Reverts();
+        stack.Record("a", [1]);
+        stack.Record("a", []);
+        Assert.Equal(UndoOutcome.Nothing, await stack.Undo(reverts.Revert));
+        Assert.Empty(reverts.Done);
+    }
+
+    [Fact]
+    public async Task AnActionRecordedDuringAnUndoIsNotForgotten()
+    {
+        var stack = new UndoStack();
+        var reverts = new Reverts { Hold = new TaskCompletionSource() };
+        stack.Record("a", [1]);
+        var running = stack.Undo(reverts.Revert);
+        stack.Record("a", [2]);
+        reverts.Hold.SetResult();
+        await running;
+        reverts.Hold = null;
+        Assert.Equal(UndoOutcome.Done, await stack.Undo(reverts.Revert));
+        Assert.Equal([("a", 1L), ("a", 2L)], reverts.Done);
+    }
+}

@@ -19,9 +19,11 @@
     <Compile Include="..\LazyMail.App\Mail\MailRow.cs" />
     <Compile Include="..\LazyMail.App\Mail\Pager.cs" />
     <Compile Include="..\LazyMail.App\Mail\Shortcuts.cs" />
+    <Compile Include="..\LazyMail.App\Mail\UndoStack.cs" />
     <Compile Include="..\LazyMail.App\Theme\Colors.cs" />
     <Compile Include="..\LazyMail.App\Theme\Accents.cs" />
     <Compile Include="..\LazyMail.App\Generated\*.cs" />
+    <None Include="..\LazyMail.App\Strings\en-US\Resources.resw" Link="Resources.resw" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\LazyMail.App\Theme\Colors.xaml" Link="Colors.xaml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
