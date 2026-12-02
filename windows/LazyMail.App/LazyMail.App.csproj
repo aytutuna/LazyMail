@@ -16,8 +16,6 @@
     <SelfContained>true</SelfContained>
     <EnableMsixTooling>true</EnableMsixTooling>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
-    <!-- The screenshot build passes -p:Shots=true for the theme switch and the sample controls; it is not the fixture build. -->
-    <DefineConstants Condition="'$(Shots)' == 'true'">$(DefineConstants);SHOTS</DefineConstants>
     <!-- Where cargo put lazymail_core.dll for the platform being built. -->
     <WebDist>$(MSBuildThisFileDirectory)..\..\web\dist\</WebDist>
     <CoreDir Condition="'$(CoreDir)' == ''">$(MSBuildThisFileDirectory)..\..\target\release\</CoreDir>
@@ -32,10 +30,11 @@
     <Content Include="$(CoreDir)lazymail_core.dll" Link="lazymail_core.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- The fixture build for UI tests: the core made with dev-fixture, whose binding sits in
-       FixtureBinding, and the code behind FIXTURE. No release build sets it. -->
+  <!-- The fixture build for UI tests and screenshots: the core made with dev-fixture, whose binding
+       sits in FixtureBinding, the code behind FIXTURE and the theme switch and sample controls
+       behind SHOTS. No release build sets it. -->
   <PropertyGroup Condition="'$(FixtureBinding)' != ''">
-    <DefineConstants>$(DefineConstants);FIXTURE</DefineConstants>
+    <DefineConstants>$(DefineConstants);FIXTURE;SHOTS</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(FixtureBinding)' != ''">
     <Compile Remove="Generated\**" />
