@@ -1014,3 +1014,44 @@ fn a_removed_device_with_nothing_else_starts_a_new_key() {
     // The folder was emptied: the old key's devices are gone from it.
     assert_eq!(c.devices().unwrap().len(), 1);
 }
+
+#[test]
+#[ignore]
+fn the_settings_loop_tells_when_a_new_device_has_answered_an_offer() {
+    let s = servers();
+    let time = Time::now();
+    let dir_a = TempDir::new().unwrap();
+    let a = open(dir_a.path(), "laptop", &time);
+    a.add_account(s.setup()).unwrap();
+    let dir_b = TempDir::new().unwrap();
+    let (b, _) = second_device(&s, &dir_b, &time, "phone");
+    b.request_join().unwrap();
+    let request = a.join_requests().unwrap().pop().unwrap();
+    a.offer_join(request.nonce.clone()).unwrap();
+
+    let events = Events::default();
+    a.set_listener(Some(Box::new(events.clone())));
+    a.start_sync();
+    // The phone has not pulled the offer, so no code exists yet.
+    let mut seen = events_until(&events, |e| matches!(e, CoreEvent::JoinRequested { .. }));
+    assert!(!seen
+        .iter()
+        .any(|e| matches!(e, CoreEvent::JoinAnswered { .. })));
+
+    // Pulling the offer writes the phone's answer; the laptop's next pass reports it.
+    assert_eq!(b.join_offers().unwrap().len(), 1);
+    for _ in 0..80 {
+        seen.extend(events.taken());
+        if seen
+            .iter()
+            .any(|e| matches!(e, CoreEvent::JoinAnswered { nonce } if *nonce == request.nonce))
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+    }
+    a.stop_sync();
+    assert!(seen
+        .iter()
+        .any(|e| matches!(e, CoreEvent::JoinAnswered { nonce } if *nonce == request.nonce)));
+}

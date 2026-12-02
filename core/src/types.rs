@@ -469,6 +469,10 @@ pub enum CoreEvent {
         device_id: String,
         name: String,
     },
+    /// The new device answered the offer made for this request: its code can be shown now.
+    JoinAnswered {
+        nonce: String,
+    },
     /// This device holds, or no longer holds, the lease for scheduled work.
     LeaseChanged {
         held: bool,

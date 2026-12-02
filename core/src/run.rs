@@ -153,6 +153,7 @@ async fn outbox_loop(sh: &Arc<Shared>, acc: &Arc<AccountRt>, stop: &Stop) {
 /// lease for scheduled work.
 async fn settings_loop(sh: Arc<Shared>, stop: Stop) {
     let mut announced = HashSet::new();
+    let mut answered = HashSet::new();
     let mut leased: Option<Instant> = None;
     let mut told_replaced = false;
     while !stop.is_stopped() {
@@ -186,6 +187,13 @@ async fn settings_loop(sh: Arc<Shared>, stop: Stop) {
                             device_id: q.device_id,
                             name: q.name,
                         });
+                    }
+                    // A request that was never offered has no code to ask for.
+                    if !answered.contains(&q.nonce)
+                        && matches!(sh.join_code(&q.nonce).await, Ok(Some(_)))
+                    {
+                        answered.insert(q.nonce.clone());
+                        sh.events.emit(CoreEvent::JoinAnswered { nonce: q.nonce });
                     }
                 }
             }
