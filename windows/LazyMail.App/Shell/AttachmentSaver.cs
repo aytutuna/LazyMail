@@ -18,9 +18,8 @@ static class AttachmentSaver
 
             var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(name) };
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(owner));
-            var extension = Path.GetExtension(name);
-            var label = extension.Length > 0 ? extension.TrimStart('.').ToUpperInvariant() : Strings.Get("AttachmentAnyFile");
-            picker.FileTypeChoices.Add(label, [extension.Length > 0 ? extension : "."]);
+            var (label, extension) = AttachmentFile.SaveType(name, Strings.Get("AttachmentAnyFile"));
+            picker.FileTypeChoices.Add(label, [extension]);
             if (await picker.PickSaveFileAsync() is not { } file) return "";
 
             var data = await host.Read(c => c.Attachment(accountId, messageId, attachment.Id));

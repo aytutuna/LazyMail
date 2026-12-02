@@ -63,6 +63,11 @@
   <data name="ReadButtonUnread" xml:space="preserve"><value>Mark as unread</value></data>
   <data name="ListYesterday" xml:space="preserve"><value>Yesterday</value></data>
   <data name="ListUnread" xml:space="preserve"><value>{0} unread</value></data>
+  <data name="RowUnread" xml:space="preserve"><value>Unread, </value></data>
+  <data name="RowCount" xml:space="preserve"><value> ({0})</value></data>
+  <data name="SizeBytes" xml:space="preserve"><value>{0} B</value></data>
+  <data name="SizeKilobytes" xml:space="preserve"><value>{0} KB</value></data>
+  <data name="SizeMegabytes" xml:space="preserve"><value>{0:0.#} MB</value></data>
   <data name="ListFailed" xml:space="preserve"><value>The list could not be loaded.</value></data>
   <data name="ActionFailed" xml:space="preserve"><value>That did not work. Nothing was changed.</value></data>
   <data name="StatusMoved" xml:space="preserve"><value>Moved</value></data>

@@ -24,6 +24,7 @@ static class AttachmentFile
         "lnk", "url", "iso", "img", "vhd", "vhdx", "dll", "cpl", "reg", "jar", "chm", "gadget", "application",
         "ocx", "sys", "inf", "scf", "msc", "diagcab", "rdp", "library-ms", "search-ms", "searchconnector-ms",
         "settingcontent-ms", "appref-ms", "html", "htm", "mht", "mhtml", "xhtml", "svg", "xll", "one", "wsc", "sct", "docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "potm", "ppam", "sldm",
+        "vb", "shs", "xbap", "vsto", "py", "pyw", "cer", "crt", "ade", "adp", "hlp", "ins",
     };
 
     public static string CleanName(string? name)
@@ -59,6 +60,21 @@ static class AttachmentFile
         var parts = CleanName(name).Split('.');
         return parts.Skip(1).Any(Runs.Contains);
     }
+
+    // The one file type the save picker offers: the file's own, or "All files" for a name with
+    // no extension, which the picker takes as ".".
+    public static (string Label, string Extension) SaveType(string name, string anyFile)
+    {
+        var extension = Path.GetExtension(name);
+        return extension.Length > 0 ? (extension.TrimStart('.').ToUpperInvariant(), extension) : (anyFile, ".");
+    }
+
+    public static string SizeText(uint bytes) => bytes switch
+    {
+        < 1024 => string.Format(Strings.Get("SizeBytes"), bytes),
+        < 1024 * 1024 => string.Format(Strings.Get("SizeKilobytes"), (bytes + 512) / 1024),
+        _ => string.Format(Strings.Get("SizeMegabytes"), bytes / 1048576.0),
+    };
 
     public static void Save(string path, byte[] data)
     {

@@ -92,6 +92,18 @@ public class AttachmentFileTests
     [InlineData("run.sct")]
     [InlineData("setup.exe ")]
     [InlineData("..\\setup.exe")]
+    [InlineData("macro.vb")]
+    [InlineData("run.shs")]
+    [InlineData("app.xbap")]
+    [InlineData("addin.vsto")]
+    [InlineData("tool.py")]
+    [InlineData("tool.pyw")]
+    [InlineData("trust.cer")]
+    [InlineData("trust.CRT")]
+    [InlineData("project.ade")]
+    [InlineData("project.adp")]
+    [InlineData("help.hlp")]
+    [InlineData("setup.ins")]
     public void WarnsForFilesThatRun(string name) => Assert.True(AttachmentFile.Warns(name), name);
 
     [Theory]
@@ -104,6 +116,35 @@ public class AttachmentFileTests
     [InlineData("readme")]
     [InlineData("archive.zip")]
     public void DoesNotWarnForOrdinaryFiles(string name) => Assert.False(AttachmentFile.Warns(name), name);
+
+    [Theory]
+    [InlineData("statement.pdf", "PDF", ".pdf")]
+    [InlineData("archive.tar.gz", "GZ", ".gz")]
+    [InlineData("Makefile", "All files", ".")]
+    [InlineData("attachment", "All files", ".")]
+    public void OffersTheFilesOwnTypeOrAllFiles(string name, string label, string extension) =>
+        Assert.Equal((label, extension), AttachmentFile.SaveType(name, "All files"));
+
+    [Theory]
+    [InlineData(0u, "0 B")]
+    [InlineData(1023u, "1023 B")]
+    [InlineData(1024u, "1 KB")]
+    [InlineData(1536u, "2 KB")]
+    [InlineData(1048576u, "1 MB")]
+    [InlineData(2621440u, "2.5 MB")]
+    public void SaysHowBigAFileIs(uint bytes, string expected)
+    {
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+        try
+        {
+            Assert.Equal(expected, AttachmentFile.SizeText(bytes));
+        }
+        finally
+        {
+            System.Globalization.CultureInfo.CurrentCulture = before;
+        }
+    }
 
     [Fact]
     public void MarksASavedFileAsFromTheInternet()
