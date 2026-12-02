@@ -317,7 +317,6 @@ public sealed partial class InboxPage : Page
         var showing = next is not null ? Show(next) : Task.CompletedTask;
         if (next is null) ShowNone();
         acting++;
-        var failed = false;
         try
         {
             await work(row);
@@ -325,16 +324,16 @@ public sealed partial class InboxPage : Page
         }
         catch (Exception)
         {
-            failed = true;
+            stale = true;
             Say(Strings.Get("ActionFailed"));
         }
         finally
         {
             acting--;
         }
-        // Brought up to date once nothing is on its way out: after a failure the row is still there,
+        // Brought up to date once nothing is on its way out: after a failure the row is still there, so the last action to finish reloads,
         // and a sync that came in meanwhile is read now.
-        if (acting == 0 && (failed || stale))
+        if (acting == 0 && stale)
         {
             stale = false;
             await Refresh();
