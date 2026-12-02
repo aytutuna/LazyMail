@@ -3,7 +3,7 @@ using Microsoft.UI.Xaml;
 namespace LazyMail;
 
 // Light, dark or the system's, applied to every open window and kept on this PC.
-static class Appearance
+static partial class Appearance
 {
     public const string System = "system";
     public const string Light = "light";
