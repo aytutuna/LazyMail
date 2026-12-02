@@ -4,7 +4,9 @@
 
 use std::sync::Mutex;
 
+use async_trait::async_trait;
 use lazymail_ai::Fixture;
+use lazymail_organize::{find_folder, LabelKind, Mailbox, MailboxError};
 use lazymail_rules::{DraftFate, DraftRef, MailOps};
 use lazymail_store::{Flags, NewAttachment, NewMessage, Store};
 use lazymail_sync::MemoryFolder;
@@ -13,7 +15,7 @@ use crate::ai::{AiEngineClass, AiEngineInfo, AiEngineStatus};
 use crate::error::{invalid, CoreError, Result};
 use crate::facade::Core;
 use crate::shared::{AccountRt, Shared};
-use crate::types::OutboxReport;
+use crate::types::{CoreEvent, OutboxReport, SyncSummary};
 
 /// Engine ids a test picks with `ai_set_task_engine`. They answer in this process.
 pub(crate) const LOCAL_ENGINE: &str = "fixture-local";
@@ -124,6 +126,49 @@ impl MailOps for LocalOps<'_> {
     }
 }
 
+/// What the organizer asks of a server, for the demo account: moves happen in the store, and
+/// labels are refused so the organizer keeps them itself, as it does for a server without any.
+pub(crate) struct LocalMailbox<'a> {
+    pub store: &'a Mutex<Store>,
+}
+
+fn store_failed(e: lazymail_store::Error) -> MailboxError {
+    MailboxError::Fatal(e.to_string())
+}
+
+#[async_trait(?Send)]
+impl Mailbox for LocalMailbox<'_> {
+    fn kind(&self) -> LabelKind {
+        LabelKind::Keyword
+    }
+
+    async fn ensure_folder(&mut self, name: &str) -> Result<i64, MailboxError> {
+        let store = self.store.lock().unwrap();
+        let known = find_folder(&store.folders().map_err(store_failed)?, name).map(|f| f.id);
+        match known {
+            Some(id) => Ok(id),
+            None => Ok(store.upsert_folder(name, None).map_err(store_failed)?.id),
+        }
+    }
+
+    async fn move_to_folder(
+        &mut self,
+        message_id: i64,
+        folder_id: i64,
+    ) -> Result<Option<u32>, MailboxError> {
+        self.store
+            .lock()
+            .unwrap()
+            .move_message(message_id, folder_id, None)
+            .map_err(store_failed)?;
+        Ok(None)
+    }
+
+    async fn relabel(&mut self, _: i64, _: &[String], _: &[String]) -> Result<(), MailboxError> {
+        Err(MailboxError::Unsupported)
+    }
+}
+
 const SENDERS: [(&str, &str); 10] = [
     ("Corner Shop", "orders@shop.example.test"),
     ("The Weekly Digest", "hello@news.example.test"),
@@ -182,6 +227,16 @@ impl Shared {
             self.set_sync_account(Some(acc.id.clone()))?;
             self.setup_settings().await;
         }
+        // What a sync of the Inbox reports, so a shell reacts to the new mail as it would to real mail.
+        self.events.emit(CoreEvent::FolderSynced {
+            account_id: acc.id.clone(),
+            folder: "INBOX".into(),
+            summary: SyncSummary {
+                added: count,
+                removed: 0,
+                changed: 0,
+            },
+        });
         Ok(count)
     }
 

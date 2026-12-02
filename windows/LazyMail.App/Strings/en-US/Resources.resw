@@ -97,4 +97,129 @@
   <data name="AttachmentWarnTitle" xml:space="preserve"><value>This file can run programs</value></data>
   <data name="AttachmentWarnBody" xml:space="preserve"><value>{0} is a kind of file that can run programs or change your PC. Save it only if you know the sender and expected it. Alazy never opens saved files.</value></data>
   <data name="AttachmentWarnSave" xml:space="preserve"><value>Save anyway</value></data>
+  <data name="OrganizeAccount.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Account</value></data>
+  <data name="OrganizeAccount.Header" xml:space="preserve"><value>Account</value></data>
+  <data name="OrganizeProblem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Problem</value></data>
+  <data name="OrganizeNoAccount" xml:space="preserve"><value>Add an account first. Organize works on one account's Inbox.</value></data>
+  <data name="LookHeading.Text" xml:space="preserve"><value>1. Look at your mail</value></data>
+  <data name="LookIntro.Text" xml:space="preserve"><value>Alazy reads the Inbox once per sender and decides where each sender's mail belongs. Nothing moves in this step.</value></data>
+  <data name="LookButton.Content" xml:space="preserve"><value>Look at my mail</value></data>
+  <data name="StopButton.Content" xml:space="preserve"><value>Stop</value></data>
+  <data name="OrganizeProgress.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Progress</value></data>
+  <data name="EngineLocal" xml:space="preserve"><value>Sorting with {0}, on this computer.</value></data>
+  <data name="EngineCloud" xml:space="preserve"><value>Sorting with {0}, your own cloud key.</value></data>
+  <data name="EngineHosted" xml:space="preserve"><value>Sorting with Alazy's hosted AI.</value></data>
+  <data name="PhaseSenders" xml:space="preserve"><value>Looking at senders: {0} of {1}</value></data>
+  <data name="PhaseEmails" xml:space="preserve"><value>Looking at single emails: {0} of {1}</value></data>
+  <data name="PhaseLabels" xml:space="preserve"><value>Labelling: {0} of {1}</value></data>
+  <data name="PhaseMoves" xml:space="preserve"><value>Moving: {0} of {1}</value></data>
+  <data name="PhaseUndo" xml:space="preserve"><value>Putting back: {0} of {1}</value></data>
+  <data name="PhasePropose" xml:space="preserve"><value>Checking new mail: {0} of {1}</value></data>
+  <data name="LookDone" xml:space="preserve"><value>Done. {0} senders sorted, {1} send mixed mail, {2} are protected, {3} could not be decided and stay as they are.</value></data>
+  <data name="LookStopped" xml:space="preserve"><value>Stopped. {0} senders sorted, {1} send mixed mail, {2} are protected, {3} could not be decided. Look again to continue.</value></data>
+  <data name="ProblemSignedOut" xml:space="preserve"><value>Sign in to your Alazy account to use hosted AI, or pick another engine.</value></data>
+  <data name="ProblemNothingAllowed" xml:space="preserve"><value>This account is not allowed to send mail to that engine, or nothing in it may be sent. Check the AI settings for the account.</value></data>
+  <data name="ProblemAllowanceUsed" xml:space="preserve"><value>This month's free hosted AI allowance is used up. Pick another engine or try again next month.</value></data>
+  <data name="ProblemPlanRequired" xml:space="preserve"><value>Hosted AI needs the Alazy plan. Pick another engine or subscribe.</value></data>
+  <data name="ProblemBadKey" xml:space="preserve"><value>The engine did not accept the key. Check it in the AI settings.</value></data>
+  <data name="ProblemRateLimited" xml:space="preserve"><value>The engine is asking for fewer requests. Wait a moment and try again; what was sorted so far is kept.</value></data>
+  <data name="ProblemEngineDown" xml:space="preserve"><value>The engine could not be reached. Check that it is running or pick another one; what was sorted so far is kept.</value></data>
+  <data name="PlanHeading.Text" xml:space="preserve"><value>2. The plan</value></data>
+  <data name="PlanIntro.Text" xml:space="preserve"><value>The folders your mail would be sorted into, with what each would get. Change the folders here before anything moves.</value></data>
+  <data name="PlanRow" xml:space="preserve"><value>{0}: {1}, {2}</value></data>
+  <data name="PlanRowUnsure" xml:space="preserve"><value>{0}: {1}, {2}, which stay where they are</value></data>
+  <data name="PlanTotals" xml:space="preserve"><value>Protected and left alone: {0}. Flagged and left alone: {1}. Not decided yet: {2}.</value></data>
+  <data name="RenameFolder" xml:space="preserve"><value>Rename</value></data>
+  <data name="RemoveFolder" xml:space="preserve"><value>Remove</value></data>
+  <data name="RenameFolderName" xml:space="preserve"><value>Rename {0}</value></data>
+  <data name="RemoveFolderName" xml:space="preserve"><value>Remove {0}</value></data>
+  <data name="RenameTitle" xml:space="preserve"><value>Rename folder</value></data>
+  <data name="RenameBoxName" xml:space="preserve"><value>New folder name</value></data>
+  <data name="RemoveTitle" xml:space="preserve"><value>Remove {0} from the plan?</value></data>
+  <data name="RemoveBody" xml:space="preserve"><value>Mail sorted into it goes back to Unsure. Nothing is deleted.</value></data>
+  <data name="NewFolder.PlaceholderText" xml:space="preserve"><value>New folder</value></data>
+  <data name="NewFolder.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>New folder name</value></data>
+  <data name="AddFolderButton.Content" xml:space="preserve"><value>Add folder</value></data>
+  <data name="ProtectedHeading.Text" xml:space="preserve"><value>3. Mail that never moves</value></data>
+  <data name="ProtectedIntro.Text" xml:space="preserve"><value>Banks, payments, government, schools and people you have written to are protected, and so is anything flagged. Add or take off addresses and domains here.</value></data>
+  <data name="ProtectedHeader" xml:space="preserve"><value>Protected senders ({0})</value></data>
+  <data name="ProtectedRow" xml:space="preserve"><value>{0}: {1}, {2}</value></data>
+  <data name="ReasonBank" xml:space="preserve"><value>bank</value></data>
+  <data name="ReasonPayments" xml:space="preserve"><value>payments</value></data>
+  <data name="ReasonGovernment" xml:space="preserve"><value>government</value></data>
+  <data name="ReasonSchool" xml:space="preserve"><value>school</value></data>
+  <data name="ReasonWrittenTo" xml:space="preserve"><value>you have written to this address</value></data>
+  <data name="ReasonAdded" xml:space="preserve"><value>added by you</value></data>
+  <data name="Unprotect" xml:space="preserve"><value>Stop protecting</value></data>
+  <data name="UnprotectName" xml:space="preserve"><value>Stop protecting {0}</value></data>
+  <data name="AndMore" xml:space="preserve"><value>and {0} more</value></data>
+  <data name="NewProtected.PlaceholderText" xml:space="preserve"><value>Address or domain</value></data>
+  <data name="NewProtected.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Address or domain to protect</value></data>
+  <data name="ProtectButton.Content" xml:space="preserve"><value>Protect</value></data>
+  <data name="UnprotectButton.Content" xml:space="preserve"><value>Stop protecting</value></data>
+  <data name="AddedRow" xml:space="preserve"><value>{0}: added by you</value></data>
+  <data name="LabelsHeading.Text" xml:space="preserve"><value>4. Labels first</value></data>
+  <data name="LabelsIntro.Text" xml:space="preserve"><value>Every message gets its folder's name as a label before anything moves, so you can check the sorting in your mailbox first. Look at a few from one folder and correct what is wrong.</value></data>
+  <data name="LabelButton.Content" xml:space="preserve"><value>Label my mail</value></data>
+  <data name="LabelsDone" xml:space="preserve"><value>Labelled {0}. {1} had the label already; {2} skipped.</value></data>
+  <data name="LabelsDoneLocal" xml:space="preserve"><value>Labelled {0}. Your mail server keeps no labels of this kind, so Alazy keeps them and syncs them with your settings. {1} had the label already; {2} skipped.</value></data>
+  <data name="SampleLabel.PlaceholderText" xml:space="preserve"><value>Folder</value></data>
+  <data name="SampleLabel.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Folder to check</value></data>
+  <data name="SampleButton.Content" xml:space="preserve"><value>Show a few</value></data>
+  <data name="SampleRow" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="SortInto" xml:space="preserve"><value>Sort into</value></data>
+  <data name="SortIntoName" xml:space="preserve"><value>Sort {0} into</value></data>
+  <data name="MoveHeading.Text" xml:space="preserve"><value>5. Move the mail</value></data>
+  <data name="MoveIntro.Text" xml:space="preserve"><value>Moves go in batches and continue if they are stopped. You can put everything back for 30 days.</value></data>
+  <data name="MoveSummary" xml:space="preserve"><value>{0} would move.</value></data>
+  <data name="MoveButton.Content" xml:space="preserve"><value>Move mail</value></data>
+  <data name="MoveButtonShort" xml:space="preserve"><value>Move</value></data>
+  <data name="ContinueButton.Content" xml:space="preserve"><value>Continue moving</value></data>
+  <data name="UndoAllButton.Content" xml:space="preserve"><value>Put everything back</value></data>
+  <data name="MoveTitle" xml:space="preserve"><value>Move your mail?</value></data>
+  <data name="MoveBody" xml:space="preserve"><value>{0} will move into {1}. Flagged and protected mail stays. You can put it all back for 30 days.</value></data>
+  <data name="NothingToMove" xml:space="preserve"><value>There is nothing to move.</value></data>
+  <data name="MovesWaiting" xml:space="preserve"><value>{0} still waiting to move.</value></data>
+  <data name="MovesDone" xml:space="preserve"><value>Moved {0}. Left alone {1}, changed or gone since. Refused by the server: {2}. Still waiting: {3}.</value></data>
+  <data name="UndoAllTitle" xml:space="preserve"><value>Put everything back?</value></data>
+  <data name="UndoAllBody" xml:space="preserve"><value>Every move and label the organizer made in the last 30 days is undone, except mail you have changed since.</value></data>
+  <data name="UndoRow" xml:space="preserve"><value>{0} and {1}, {2}</value></data>
+  <data name="UndoOne" xml:space="preserve"><value>Put back</value></data>
+  <data name="UndoOneName" xml:space="preserve"><value>Put back the changes of {0}</value></data>
+  <data name="UndoDone" xml:space="preserve"><value>Put back {0}. Left as they are {1} because they were changed since.</value></data>
+  <data name="UnsureHeading.Text" xml:space="preserve"><value>6. Not sure</value></data>
+  <data name="UnsureIntro.Text" xml:space="preserve"><value>Senders Alazy could not place stay in the Inbox. Pick a folder once for a sender and its mail follows.</value></data>
+  <data name="UnsureHeader" xml:space="preserve"><value>Senders not sorted ({0})</value></data>
+  <data name="UnsureRow" xml:space="preserve"><value>{0}, {1}: {2}</value></data>
+  <data name="NewMailHeading.Text" xml:space="preserve"><value>7. New mail</value></data>
+  <data name="NewMailIntro.Text" xml:space="preserve"><value>Mail that arrives after a sorting gets a proposed folder here. Nothing moves until you confirm: all of it, some of it or none.</value></data>
+  <data name="CheckNewButton.Content" xml:space="preserve"><value>Check new mail</value></data>
+  <data name="NoProposals.Text" xml:space="preserve"><value>No new mail waits to be sorted.</value></data>
+  <data name="ProposalRow" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="ProposalPick" xml:space="preserve"><value>Move {0}: {1}</value></data>
+  <data name="ConfirmProposalsButton.Content" xml:space="preserve"><value>Move checked</value></data>
+  <data name="DismissProposalsButton.Content" xml:space="preserve"><value>Dismiss checked</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="RecipientHosted" xml:space="preserve"><value>Alazy's server</value></data>
+  <data name="RecipientHostedModel" xml:space="preserve"><value>Alazy's server, which passes it on to Anthropic's Claude Haiku 5.5, with zero data retention requested</value></data>
+  <data name="ConsentTitle" xml:space="preserve"><value>Send mail for sorting?</value></data>
+  <data name="ConsentBody" xml:space="preserve"><value>To sort the mail of {0}, Alazy would send the sender, subject and the start of the emails to {1}. Nothing is sent unless you allow it here.</value></data>
+  <data name="ConsentAllow" xml:space="preserve"><value>Allow</value></data>
+  <data name="CostTitle" xml:space="preserve"><value>Send mail for sorting?</value></data>
+  <data name="CostBody" xml:space="preserve"><value>{0} would receive the sender, subject and the start of up to {1} from {2}. {3} Nothing is sent until you start.</value></data>
+  <data name="Senders" xml:space="preserve"><value>{0} senders</value></data>
+  <data name="SendersOne" xml:space="preserve"><value>1 sender</value></data>
+  <data name="Messages" xml:space="preserve"><value>{0} messages</value></data>
+  <data name="MessagesOne" xml:space="preserve"><value>1 message</value></data>
+  <data name="Emails" xml:space="preserve"><value>{0} emails</value></data>
+  <data name="EmailsOne" xml:space="preserve"><value>1 email</value></data>
+  <data name="Moves" xml:space="preserve"><value>{0} moves</value></data>
+  <data name="MovesOne" xml:space="preserve"><value>1 move</value></data>
+  <data name="Labels" xml:space="preserve"><value>{0} labels</value></data>
+  <data name="LabelsOne" xml:space="preserve"><value>1 label</value></data>
+  <data name="Folders" xml:space="preserve"><value>{0} folders</value></data>
+  <data name="FoldersOne" xml:space="preserve"><value>1 folder</value></data>
+  <data name="CostUpTo" xml:space="preserve"><value>It can cost up to {0}.</value></data>
+  <data name="CostUnknown" xml:space="preserve"><value>The price of this model is not known.</value></data>
+  <data name="CostStart" xml:space="preserve"><value>Start</value></data>
 </root>

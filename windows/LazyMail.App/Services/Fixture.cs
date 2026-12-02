@@ -1,21 +1,26 @@
 #if FIXTURE
 using System.Diagnostics;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Controls;
 using uniffi.lazymail_core;
 
 namespace LazyMail;
 
-// Test builds only, made with the fixture core: a demo account with generated mail, so the
-// screens have something to show and the UI tests something to act on. `--seed N` sets how
-// many messages (60 by default); `--perf FILE` times the list and the open path on it and
-// writes the numbers to FILE.
-static class DemoMailbox
+// Test builds only, made with the fixture core: a demo account with generated mail and a scripted
+// engine for Organize, picked by --fixture local or --fixture cloud, and a small window with
+// the controls a UI test needs to make mail arrive. `--seed N` sets how many messages the account
+// starts with (60 by default); `--perf FILE` times the list and the open path on it and writes
+// the numbers to FILE.
+static class Fixture
 {
-    public static async Task Prepare(CoreHost host)
+    public static async Task<string> Prepare(CoreHost host)
     {
         var args = Environment.GetCommandLineArgs();
+        var kind = Text(args, "--fixture") ?? "local";
         var count = Number(args, "--seed") ?? 60;
         var accounts = await host.Read(core => core.Accounts());
-        if (accounts.Length > 0) return;
+        if (accounts.Length > 0) return accounts[0].Id;
         var id = (await host.Read(core => core.AddAccount(new AccountSetup(
             Address: "me@demo.test",
             Name: "Me",
@@ -25,9 +30,15 @@ static class DemoMailbox
             PinnedCertificate: null,
             UseGraph: false)))).Account.Id;
         var seeding = Stopwatch.StartNew();
-        await host.Read(core => core.SeedDemoMailbox(id, (uint)count));
+        await host.Read(core =>
+        {
+            core.SeedDemoMailbox(id, (uint)count);
+            core.AiSetTaskEngine("organize", kind == "cloud" ? "fixture-cloud" : "fixture-local");
+            return 0;
+        });
         seeding.Stop();
         if (Text(args, "--perf") is { } file) await Measure(host, id, count, seeding.Elapsed, file);
+        return id;
     }
 
     static int? Number(string[] args, string name) => Text(args, name) is { } t && int.TryParse(t, out var n) ? n : null;
@@ -59,6 +70,30 @@ static class DemoMailbox
         await Time("one message", c => c.Message(account, messages[^1].Id));
         await Time("cleaned HTML of one message", c => c.MessageHtml(account, messages[^1].Id));
         File.WriteAllLines(file, lines);
+    }
+
+    public static void ShowTools(CoreHost host, string accountId)
+    {
+        if (Text(Environment.GetCommandLineArgs(), "--fixture") is null) return;
+        // Seeding reports a synced Inbox through the core, as a real sync does.
+        var seed = new Button { Content = "Seed more mail" };
+        AutomationProperties.SetAutomationId(seed, "FixtureSeedMore");
+        seed.Click += async (_, _) => await host.Read(core => core.SeedDemoMailbox(accountId, 8));
+        var inbox = new TextBlock { Text = "Inbox: ?" };
+        AutomationProperties.SetAutomationId(inbox, "FixtureInboxCount");
+        var count = new Button { Content = "Count the Inbox" };
+        AutomationProperties.SetAutomationId(count, "FixtureCountInbox");
+        count.Click += async (_, _) =>
+        {
+            inbox.Text = "Inbox: ?";
+            var n = await host.Read(core =>
+            {
+                var folder = core.Folders(accountId).First(f => f.Role == "inbox");
+                return core.Messages(accountId, folder.Id, 0, 5000).Length;
+            });
+            inbox.Text = $"Inbox: {n}";
+        };
+        new Window { Title = "Fixture tools", Content = new StackPanel { Children = { seed, count, inbox } } }.Activate();
     }
 }
 #endif

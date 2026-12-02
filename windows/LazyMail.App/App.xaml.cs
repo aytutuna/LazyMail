@@ -8,6 +8,9 @@ public partial class App : Application
     // The running copy, for a second launch to bring forward.
     internal static App? Running { get; private set; }
 
+    // Runs the automation pass for the person's accounts while the app is open.
+    internal AutomationRunner? Automation { get; private set; }
+
     private MainWindow? window;
 
     internal Window? Main => window;
@@ -53,9 +56,10 @@ public partial class App : Application
             return;
         }
 #if FIXTURE
-        await DemoMailbox.Prepare(host);
+        var demo = await Fixture.Prepare(host);
 #endif
         Appearance.Apply(Appearance.Current(settings));
+        Automation = new AutomationRunner(host, queue);
         window = new MainWindow(host, settings);
         window.Closed += (_, _) =>
         {
@@ -63,6 +67,9 @@ public partial class App : Application
             host.Dispose();
         };
         window.Activate();
+#if FIXTURE
+        Fixture.ShowTools(host, demo);
+#endif
     }
 
     internal void Show() => (window?.DispatcherQueue ?? stopped?.DispatcherQueue)?.TryEnqueue(() =>

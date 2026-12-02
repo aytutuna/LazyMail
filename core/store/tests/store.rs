@@ -1494,7 +1494,7 @@ fn sender_groups_and_organizer_queue() {
     store.insert_message(&d).unwrap();
 
     let scope = Scope::Folders(vec![inbox]);
-    let groups = store.sender_groups(&scope).unwrap();
+    let groups = store.sender_groups(&scope, i64::MAX).unwrap();
     assert_eq!(groups.len(), 2);
     assert_eq!(groups[1].addr, "ann@example.com");
     assert_eq!(groups[1].flagged, 1);
@@ -1502,21 +1502,27 @@ fn sender_groups_and_organizer_queue() {
     assert_eq!((groups[0].count, groups[0].unread), (2, 1));
     assert_eq!(groups[0].name, "Shop Team");
     let recent = store
-        .sender_messages(&scope, "SHOP@example.com", 1)
+        .sender_messages(&scope, "SHOP@example.com", 1, i64::MAX)
         .unwrap();
     assert_eq!(recent[0].subject, "three");
     assert_eq!(store.scope_messages(&scope).unwrap().len(), 3);
-    assert_eq!(store.scope_messages_after(&scope, a).unwrap().len(), 2);
+    assert_eq!(
+        store
+            .scope_messages_after(&scope, a, i64::MAX)
+            .unwrap()
+            .len(),
+        2
+    );
     assert!(store.sent_recipients().unwrap()[0].contains("carol@example.com"));
 
     store.add_label(a, "Receipts").unwrap();
     let by_label = store
-        .sender_groups(&Scope::Label("Receipts".into()))
+        .sender_groups(&Scope::Label("Receipts".into()), i64::MAX)
         .unwrap();
     assert_eq!(by_label.len(), 1);
     store.remove_label(a, "Receipts").unwrap();
     assert!(store
-        .sender_groups(&Scope::Label("Receipts".into()))
+        .sender_groups(&Scope::Label("Receipts".into()), i64::MAX)
         .unwrap()
         .is_empty());
 
