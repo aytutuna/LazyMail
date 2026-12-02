@@ -15,6 +15,9 @@
     <Compile Include="..\LazyMail.App\Controls\LinkPolicy.cs" />
     <Compile Include="..\LazyMail.App\Controls\RequestPolicy.cs" />
     <Compile Include="..\LazyMail.App\Controls\MailPage.cs" />
+    <Compile Include="..\LazyMail.App\Mail\AutomationScheduler.cs" />
+    <Compile Include="..\LazyMail.App\Mail\EngineNotice.cs" />
+    <Compile Include="..\LazyMail.App\Mail\OrganizeFlow.cs" />
     <Compile Include="..\LazyMail.App\Generated\*.cs" />
   </ItemGroup>
 

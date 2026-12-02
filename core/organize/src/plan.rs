@@ -166,7 +166,7 @@ impl Organizer<'_> {
     pub fn protected_senders(&self, scope: &Scope) -> Result<Vec<ProtectedSender>> {
         Ok(self
             .st()
-            .sender_groups(scope)?
+            .sender_groups(scope, i64::MAX)?
             .into_iter()
             .filter_map(|g| {
                 let why = self.protected.covers(&g.addr)?;
@@ -190,13 +190,13 @@ impl Organizer<'_> {
             .map(|d| d.addr)
             .collect();
         let mut out = Vec::new();
-        for g in s.sender_groups(scope)? {
+        for g in s.sender_groups(scope, i64::MAX)? {
             if !unsure.contains(&g.addr) {
                 continue;
             }
             out.push(UnsureSender {
                 subjects: s
-                    .sender_messages(scope, &g.addr, 3)?
+                    .sender_messages(scope, &g.addr, 3, i64::MAX)?
                     .into_iter()
                     .map(|m| m.subject)
                     .collect(),
