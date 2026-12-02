@@ -168,9 +168,17 @@ try {
     Check ($null -ne $found) 'a conversation with a file offers it for saving'
     Check ($found.Current.Name -match '^Save statement-\d+\.pdf$') "the file is offered by name ($($found.Current.Name))"
     # The same conversation has a photo whose content id the email never uses, which is a file to offer.
-    function Offered { @($window.FindAll($Descendants, (Condition $AE::AutomationIdProperty 'AttachmentSave')) | ForEach-Object { $_.Current.Name }) }
-    Wait-Until { @((Offered) -match '^Save photo\d+\.png$').Count -gt 0 } 'the photo to be offered' 10 | Out-Null
-    $offered = Offered
+    # The file buttons sit next to each other, so the rest are read as the siblings of the first. A search
+    # over the whole window can lose its way at the email's web view.
+    function Offered {
+        $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
+        $names = @()
+        for ($e = $window.FindFirst($Descendants, (Condition $AE::AutomationIdProperty 'AttachmentSave')); $e -and $e.Current.AutomationId -eq 'AttachmentSave'; $e = $walker.GetNextSibling($e)) { $names += $e.Current.Name }
+        $names
+    }
+    $deadline = (Get-Date).AddSeconds(10)
+    while (@((Offered) -match '^Save photo\d+\.png$').Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
+    $offered = @(Offered)
     Check (@($offered -match '^Save photo\d+\.png$').Count -gt 0) "a photo with a content id the email does not use is offered ($($offered -join ', '))"
     Check (@($offered -match '^Save logo').Count -eq 0) 'a picture that belongs to the email is not offered as a file'
 
