@@ -31,10 +31,11 @@
     <Content Include="$(CoreDir)lazymail_core.dll" Link="lazymail_core.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
-  <!-- The fixture build for UI tests: the core made with dev-fixture, whose binding sits in
-       FixtureBinding, and the code behind FIXTURE. No release build sets it. -->
+  <!-- The fixture build for UI tests and screenshots: the core made with dev-fixture, whose binding
+       sits in FixtureBinding, the code behind FIXTURE and the theme switch and sample controls
+       behind SHOTS. No release build sets it. -->
   <PropertyGroup Condition="'$(FixtureBinding)' != ''">
-    <DefineConstants>$(DefineConstants);FIXTURE</DefineConstants>
+    <DefineConstants>$(DefineConstants);FIXTURE;SHOTS</DefineConstants>
   </PropertyGroup>
   <ItemGroup Condition="'$(FixtureBinding)' != ''">
     <Compile Remove="Generated\**" />

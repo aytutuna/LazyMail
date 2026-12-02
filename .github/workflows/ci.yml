@@ -225,6 +225,17 @@ jobs:
       - name: Run the Organize page on the fixture
         shell: powershell
         run: ./windows/organize-ui.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe')
+      - name: Take pictures of the main window
+        # The fixture app has the theme switch and the demo mailbox the Organize pictures need.
+        shell: powershell
+        run: ./windows/screenshots.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe') -Out (Join-Path $env:RUNNER_TEMP 'screenshots')
+      - name: Keep the pictures of the main window
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: window-screenshots
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 3
 
   ai-windows:
     # The built-in engine with Vulkan, tested on its own. The runner has no GPU, so the tests run on the CPU.

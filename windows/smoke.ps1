@@ -11,7 +11,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\dpi.ps1"
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
 
 $cargo = Join-Path $PSScriptRoot '..\Cargo.toml'
 $section = (Get-Content $cargo -Raw) -split '(?m)^\[workspace\.package\]' | Select-Object -Last 1
@@ -30,7 +30,7 @@ function Find-Version([System.Diagnostics.Process] $process) {
 function Open-Inbox([System.Diagnostics.Process] $process, [int] $seconds) {
     $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
     $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Inbox')
-    $entry = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+    $entry = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::RadioButton)
     $item = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.AndCondition($named, $entry)))
     if (-not $item) { throw 'the Inbox entry of the left rail was not found' }
     $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
@@ -41,6 +41,21 @@ function Open-Inbox([System.Diagnostics.Process] $process, [int] $seconds) {
         $found = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $none)
     } while (-not $found -and (Get-Date) -lt $deadline)
     $found
+}
+
+# Each entry of the left rail is a 58 by 54 tile that fits the 72 wide column; a control's own minimum
+# width once made them 120 and cut the labels.
+function Test-Rail([System.Diagnostics.Process] $process) {
+    $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+    $entry = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::RadioButton)
+    $scale = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero).DpiX / 96
+    $items = $window.FindAll([Windows.Automation.TreeScope]::Descendants, $entry)
+    if ($items.Count -ne 3) { throw "the left rail has $($items.Count) entries, not 3" }
+    foreach ($item in $items) {
+        $width = $item.Current.BoundingRectangle.Width / $scale
+        if ($width -gt 72 -or [Math]::Abs($width - 58) -gt 1) { throw "the rail entry '$($item.Current.Name)' is $width wide, not 58" }
+    }
+    Write-Host 'the rail entries are 58 wide'
 }
 
 function Stop-App([System.Diagnostics.Process] $process) {
@@ -81,6 +96,7 @@ try {
         if (-not $none) { throw 'the Inbox page did not open with no message selected' }
         if ($none.Current.Name -ne 'No message selected') { throw "the Inbox page says '$($none.Current.Name)'" }
         Write-Host 'the Inbox page opens with no message selected'
+        Test-Rail $process
 
         $second = Start-Process $Exe -PassThru
         if (-not $second.WaitForExit(15000)) { $second.Kill(); throw 'a second launch did not hand over and exit' }
