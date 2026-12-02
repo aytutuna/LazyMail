@@ -17,6 +17,7 @@
   <data name="SettingsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Settings</value></data>
   <data name="SettingsButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Settings (Ctrl+,)</value></data>
   <data name="SettingsTitle" xml:space="preserve"><value>Settings</value></data>
+  <data name="DateLanguage" xml:space="preserve"><value>en-US</value></data>
   <data name="GreetingMorning" xml:space="preserve"><value>Good morning</value></data>
   <data name="GreetingAfternoon" xml:space="preserve"><value>Good afternoon</value></data>
   <data name="GreetingEvening" xml:space="preserve"><value>Good evening</value></data>
