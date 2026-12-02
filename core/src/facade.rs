@@ -253,6 +253,19 @@ impl Core {
         self.shared.thread_messages(&account_id, thread_id)
     }
 
+    /// The messages of a conversation that one view holds, oldest first: what a row of that
+    /// view's list stands for. In the Trash and Junk it is the deleted mail itself, where
+    /// `thread_messages` shows the rest of the conversation instead.
+    pub fn view_thread_messages(
+        &self,
+        account_id: String,
+        view: MailView,
+        thread_id: i64,
+    ) -> Result<Vec<MessageSummary>, CoreError> {
+        self.shared
+            .view_thread_messages(&account_id, &view, thread_id)
+    }
+
     pub fn message(&self, account_id: String, message_id: i64) -> Result<MessageDetail, CoreError> {
         self.shared.message(&account_id, message_id)
     }

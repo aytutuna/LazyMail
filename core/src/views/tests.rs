@@ -372,6 +372,43 @@ fn a_conversation_opens_without_its_deleted_and_spam_mail_and_without_second_cop
 }
 
 #[test]
+fn a_view_holds_the_messages_of_a_conversation_that_are_in_it() {
+    let (_dir, core) = core_with(Provider::Other);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let trash = folder(&core, "Trash", "trash");
+    let junk = folder(&core, "Junk", "junk");
+    let first = put(&core, inbox, mail("<a>", 10, true));
+    let kept = |id| MailView::Folder { id };
+    let reply = |id, date| Mail {
+        reply_to: Some("<a>"),
+        ..mail(id, date, true)
+    };
+    let second = put(&core, trash, reply("<b>", 20));
+    let third = put(&core, junk, reply("<c>", 30));
+    let thread = core.threads("a1".into(), MailView::Inbox, 0, 0).unwrap()[0].thread_id;
+    let ids = |view: MailView| -> Vec<i64> {
+        core.view_thread_messages("a1".into(), view, thread)
+            .unwrap()
+            .iter()
+            .map(|m| m.id)
+            .collect()
+    };
+
+    // The conversation opened from the Trash is the deleted message, not the one kept.
+    assert_eq!(ids(MailView::Inbox), [first]);
+    assert_eq!(ids(kept(trash)), [second]);
+    assert_eq!(ids(kept(junk)), [third]);
+    let shown = core.thread_messages("a1".into(), thread).unwrap();
+    assert_eq!(shown.iter().map(|m| m.id).collect::<Vec<_>>(), [first]);
+
+    // A copy kept in two folders of the view is listed once, and another conversation is not.
+    let again = put(&core, trash, reply("<b>", 20));
+    put(&core, trash, mail("<z>", 40, true));
+    assert_eq!(ids(kept(trash)), [second]);
+    assert_ne!(second, again);
+}
+
+#[test]
 fn an_email_with_only_html_gets_its_text_from_it() {
     let (_dir, core) = core_with(Provider::Other);
     let inbox = folder(&core, "INBOX", "inbox");

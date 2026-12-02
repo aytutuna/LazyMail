@@ -241,6 +241,24 @@ impl Shared {
         Ok(hits.into_iter().map(Into::into).collect())
     }
 
+    /// The messages of a conversation that the view holds, oldest first: what a row of that
+    /// view's list stands for, in the Trash and Junk too.
+    pub(crate) fn view_thread_messages(
+        &self,
+        account_id: &str,
+        view: &MailView,
+        thread_id: i64,
+    ) -> Result<Vec<MessageSummary>> {
+        let acc = self.account(account_id)?;
+        let store = acc.store.lock().unwrap();
+        let scope = view.scope(&store, is_gmail(&acc))?;
+        Ok(store
+            .scope_thread_hits(&scope, thread_id)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
     /// The email's body as cleaned HTML for a reply or a forward: a part that can only style
     /// itself, with the links' real addresses and no style blocks.
     pub(crate) fn quote_html(&self, account_id: &str, message_id: i64) -> Result<Option<String>> {

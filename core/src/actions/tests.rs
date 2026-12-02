@@ -433,6 +433,95 @@ fn a_gmail_trash_remembers_the_labels_and_undo_gives_them_back() {
     assert!(r.entries().is_empty());
 }
 
+/// A conversation of two messages on Gmail: the first in All Mail with the Inbox label, the
+/// reply in the Trash. Returns the two ids, the Trash and the thread.
+fn conversation_with_a_reply_in_the_trash(r: &Rig) -> (i64, i64, i64, i64) {
+    let (root, _, trash) = message(&r.acc.store, &["\\Inbox"]);
+    let s = r.acc.store.lock().unwrap();
+    let reply = s
+        .insert_message(&NewMessage {
+            folder_id: trash,
+            uid: Some(41),
+            subject: "Re: old".into(),
+            message_id: Some("g2@example.com".into()),
+            in_reply_to: Some("g1@example.com".into()),
+            gm_msgid: Some(78),
+            labels: vec![],
+            body_text: Some("again".into()),
+            ..Default::default()
+        })
+        .unwrap();
+    let thread = s.message(root).unwrap().unwrap().thread_id;
+    (root, reply, trash, thread)
+}
+
+#[test]
+fn a_gmail_conversation_with_one_message_in_the_trash_is_deleted_by_that_message() {
+    let mut r = rig();
+    let (root, reply, trash, thread) = conversation_with_a_reply_in_the_trash(&r);
+    let in_trash = MailView::Folder { id: trash };
+    let ids = |r: &Rig, view: &MailView| -> Vec<i64> {
+        r.core
+            .view_thread_messages("g1".into(), view.clone(), thread)
+            .unwrap()
+            .iter()
+            .map(|m| m.id)
+            .collect()
+    };
+    assert_eq!(ids(&r, &in_trash), [reply]);
+    assert_eq!(ids(&r, &MailView::Inbox), [root]);
+
+    let replay = r.play(&format!(
+        "{}{}C: <tag> UID STORE 41 +FLAGS.SILENT (\\Deleted)\n\
+         S: <tag> OK Success\n\
+         C: <tag> UID EXPUNGE 41\n\
+         S: <tag> OK Success\n{LOGOUT}",
+        login(),
+        select("[Gmail]/Trash", 9),
+    ));
+    for id in ids(&r, &in_trash) {
+        r.core.delete_forever("g1".into(), id).unwrap();
+    }
+    replay.finish().unwrap();
+    assert!(ids(&r, &in_trash).is_empty());
+    assert_eq!(ids(&r, &MailView::Inbox), [root]);
+}
+
+#[test]
+fn a_gmail_reply_in_the_trash_is_moved_back_by_that_message() {
+    let mut r = rig();
+    let (_, reply, trash, thread) = conversation_with_a_reply_in_the_trash(&r);
+    let all = r
+        .acc
+        .store
+        .lock()
+        .unwrap()
+        .upsert_folder("[Gmail]/All Mail", Some("all"))
+        .unwrap()
+        .id;
+    let replay = r.play(&format!(
+        "{}{}C: <tag> UID MOVE 41 \"[Gmail]/All Mail\"\n\
+         S: * OK [COPYUID 5 41 50] Moved\n\
+         S: <tag> OK Success\n{LOGOUT}",
+        login(),
+        select("[Gmail]/Trash", 9),
+    ));
+    let found = r
+        .core
+        .view_thread_messages("g1".into(), MailView::Folder { id: trash }, thread)
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    r.core.move_message("g1".into(), found[0].id, all).unwrap();
+    replay.finish().unwrap();
+    let m = r.acc.store.lock().unwrap().message(reply).unwrap().unwrap();
+    assert_eq!((m.folder_id, m.uid), (all, Some(50)));
+    let left = r
+        .core
+        .view_thread_messages("g1".into(), MailView::Folder { id: trash }, thread)
+        .unwrap();
+    assert!(left.is_empty());
+}
+
 #[test]
 fn a_gmail_archive_takes_the_inbox_label_off_and_undo_puts_it_back() {
     let mut r = rig();
