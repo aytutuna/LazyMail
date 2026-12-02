@@ -23,7 +23,7 @@ static class AttachmentFile
         "wsf", "wsh", "ws", "hta", "msi", "msp", "msix", "msixbundle", "appx", "appxbundle", "appinstaller",
         "lnk", "url", "iso", "img", "vhd", "vhdx", "dll", "cpl", "reg", "jar", "chm", "gadget", "application",
         "ocx", "sys", "inf", "scf", "msc", "diagcab", "rdp", "library-ms", "search-ms", "searchconnector-ms",
-        "settingcontent-ms", "appref-ms", "docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "potm", "ppam", "sldm",
+        "settingcontent-ms", "appref-ms", "html", "htm", "mht", "mhtml", "xhtml", "svg", "xll", "one", "wsc", "sct", "docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "potm", "ppam", "sldm",
     };
 
     public static string CleanName(string? name)
