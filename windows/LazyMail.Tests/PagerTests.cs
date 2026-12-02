@@ -131,6 +131,38 @@ public class PagerTests
     }
 
     [Fact]
+    public async Task RefreshAfterAShortListFoundMoreWhenNewMailFillsIt()
+    {
+        var source = new Source(0);
+        source.Rows.AddRange(Enumerable.Range(0, 5).Select(n => 100 - n));
+        var pager = Make(source, 3);
+        await pager.Reset();
+        await pager.LoadMore();
+        Assert.False(pager.HasMore);
+        source.Rows.InsertRange(0, Enumerable.Range(0, 8).Select(n => 200 - n));
+        await pager.Refresh();
+        Assert.True(pager.HasMore);
+        while (pager.HasMore) await pager.LoadMore();
+        Assert.Equal(source.Rows, pager.Items);
+    }
+
+    [Fact]
+    public async Task RefreshOfAListLongerThanTheLimitLeavesNoGap()
+    {
+        var source = new Source(0);
+        source.Rows.AddRange(Enumerable.Range(0, 600).Select(n => 1000 - n));
+        var pager = Make(source, 50);
+        await pager.Reset();
+        for (var i = 0; i < 10; i++) await pager.LoadMore();
+        Assert.Equal(550, pager.Items.Count);
+        source.Rows.InsertRange(0, Enumerable.Range(0, 8).Select(n => 2000 - n));
+        await pager.Refresh();
+        Assert.True(pager.HasMore);
+        while (pager.HasMore) await pager.LoadMore();
+        Assert.Equal(source.Rows, pager.Items);
+    }
+
+    [Fact]
     public async Task RefreshKeepsTheItemObjectsOfRowsThatDidNotChange()
     {
         var rows = new List<string> { "a", "b", "c" };

@@ -6,7 +6,7 @@ namespace LazyMail;
 // is dropped, so rows of an earlier list never land in the new one.
 sealed class Pager<T>(int pageSize, Func<int, int, Task<IReadOnlyList<T>>> fetch, Func<T, object> key)
 {
-    // The most rows a refresh asks for; a list scrolled further than this keeps the rows beyond it as they were.
+    // The most rows a refresh asks for; a list scrolled further than this is cut back to it, and the rest loads again on scrolling.
     const int RefreshLimit = 500;
 
     int generation;
@@ -54,10 +54,11 @@ sealed class Pager<T>(int pageSize, Func<int, int, Task<IReadOnlyList<T>>> fetch
         var count = Math.Clamp(Items.Count, pageSize, RefreshLimit);
         var fresh = await fetch(0, count);
         if (mine != generation || loading) return;
+        // New mail pushes rows past the fetched part, and rows kept beyond it would leave a gap.
+        var cut = Items.Count > count;
+        while (Items.Count > count) Items.RemoveAt(Items.Count - 1);
         var wanted = fresh.Select(key).ToHashSet();
-        var covered = Math.Min(Items.Count, count);
-        // Rows after the fetched part stay; the ones inside it are checked against what came back.
-        for (var i = covered - 1; i >= 0; i--)
+        for (var i = Items.Count - 1; i >= 0; i--)
             if (!wanted.Contains(key(Items[i]))) Items.RemoveAt(i);
         for (var i = 0; i < fresh.Count; i++)
         {
@@ -70,7 +71,7 @@ sealed class Pager<T>(int pageSize, Func<int, int, Task<IReadOnlyList<T>>> fetch
             if (at >= 0) Items.Move(at, i);
             else Items.Insert(Math.Min(i, Items.Count), fresh[i]);
         }
-        if (fresh.Count < count) HasMore = false;
+        HasMore = cut || fresh.Count >= count;
     }
 
     int IndexOf(T item, int from)
