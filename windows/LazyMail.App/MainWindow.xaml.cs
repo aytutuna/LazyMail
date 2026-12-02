@@ -99,11 +99,14 @@ public sealed partial class MainWindow : Window
         settingsWindow.Activate();
     }
 
+    // Sizes saved while the app was not DPI aware were in other units; they are left out.
+    const int LayoutVersion = 2;
+
     void RestoreLayout()
     {
         var width = settings.Get(LocalKeys.WindowWidth, 0);
         var height = settings.Get(LocalKeys.WindowHeight, 0);
-        if (width > 0 && height > 0)
+        if (width > 0 && height > 0 && settings.Get(LocalKeys.WindowLayout, 0) == LayoutVersion)
         {
             var rect = new RectInt32(settings.Get(LocalKeys.WindowX, 0), settings.Get(LocalKeys.WindowY, 0), width, height);
             // A window saved on a screen that is gone would open out of reach.
@@ -118,6 +121,7 @@ public sealed partial class MainWindow : Window
         if (AppWindow.Presenter is not OverlappedPresenter presenter) return;
         settings.Set(LocalKeys.WindowMaximized, presenter.State == OverlappedPresenterState.Maximized);
         if (presenter.State != OverlappedPresenterState.Restored) return;
+        settings.Set(LocalKeys.WindowLayout, LayoutVersion);
         settings.Set(LocalKeys.WindowX, AppWindow.Position.X);
         settings.Set(LocalKeys.WindowY, AppWindow.Position.Y);
         settings.Set(LocalKeys.WindowWidth, AppWindow.Size.Width);
