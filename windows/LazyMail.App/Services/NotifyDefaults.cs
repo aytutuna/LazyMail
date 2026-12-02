@@ -6,12 +6,20 @@ sealed class NotifyDefaults(LocalSettings local, Func<Task<Dictionary<string, st
 {
     readonly SemaphoreSlim one = new(1, 1);
 
-    public Task Add(string address, int accountsBefore)
+    public async Task Add(string address, int accountsBefore)
     {
-        var pending = local.Get<Dictionary<string, string>>(LocalKeys.PendingNotify, []);
-        pending[SyncedKeys.NotifyAccount(address)] = Notify.ForNewAccount(accountsBefore);
-        local.Set(LocalKeys.PendingNotify, pending);
-        return Flush();
+        await one.WaitAsync();
+        try
+        {
+            var pending = local.Get<Dictionary<string, string>>(LocalKeys.PendingNotify, []);
+            pending[SyncedKeys.NotifyAccount(address)] = Notify.ForNewAccount(accountsBefore);
+            local.Set(LocalKeys.PendingNotify, pending);
+        }
+        finally
+        {
+            one.Release();
+        }
+        await Flush();
     }
 
     // What the account notifies as: the synced value, else the default still waiting on this PC

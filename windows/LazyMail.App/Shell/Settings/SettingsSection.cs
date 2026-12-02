@@ -180,6 +180,11 @@ abstract class SettingsSection : UserControl
         Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
     };
 
+    // The system's text colors for problems; they keep 4.5:1 on the light and dark backgrounds.
+    protected static Brush CriticalBrush => (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
+
+    protected static Brush CautionBrush => (Brush)Application.Current.Resources["SystemFillColorCautionBrush"];
+
     protected static TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
 
     protected ToggleSwitch Toggle(string key, bool on, Func<bool, Task> changed, bool enabled = true)
@@ -244,8 +249,12 @@ abstract class SettingsSection : UserControl
     protected Task<T> Save<T>(Func<Core, T> call) => Host.Write(SettingsQueue, call);
 
     // A setting by key: kept in the settings folder when it is one that syncs, on this PC otherwise.
-    protected Task Put(string key, string value) =>
-        new SettingsWriter(Ctx.Local, (k, v) => Save(c => c.SetSetting(k, v))).Write(key, value);
+    protected Task Put(string key, string value)
+    {
+        if (SyncedKeys.IsSynced(key)) return Save(c => c.SetSetting(key, value));
+        Ctx.Local.Set(key, value);
+        return Task.CompletedTask;
+    }
 
     protected Task SaveAi(Action<Core> call) => Host.Write(AiQueue, call);
 
@@ -300,9 +309,11 @@ abstract class SettingsSection : UserControl
                 await ShowRecoveryCode(created.RecoveryCode);
                 break;
             case SettingsSetup.MustJoin:
+                // Moving to a mailbox that holds settings changes nothing; the text says so and does not point at
+                // Devices, which still shows the old folder.
                 await Tell("SettingsTitle", movedTo is null
-                    ? Strings.Get(SetupNotice.MustJoinKey(false))
-                    : string.Format(Strings.Get(SetupNotice.MustJoinKey(true)), movedTo));
+                    ? Strings.Get("SettingsMustJoin")
+                    : string.Format(Strings.Get("SettingsMakeSyncMustJoin"), movedTo));
                 break;
             case SettingsSetup.Failed failed:
                 await Tell("SettingsTitle", string.Format(Strings.Get("SettingsSetupFailed"), failed.Detail));

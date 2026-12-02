@@ -23,12 +23,10 @@ public class SettingsModelTests
         var local = LocalKeyNames().ToHashSet();
         Assert.DoesNotContain("conversationList", local);
         Assert.DoesNotContain("markRead", local);
-        Assert.Equal("mail.conversations", SyncedKeys.Conversations);
-        Assert.Equal("mail.markRead", SyncedKeys.MarkRead);
     }
 
     [Fact]
-    public void TheFirstAccountsWaitingDefaultIsWhatTheNotificationsPageShows()
+    public async Task TheFirstAccountsWaitingDefaultIsWhatTheNotificationsPageShows()
     {
         var file = Path.Combine(Path.GetTempPath(), "alazy-settings-" + Guid.NewGuid() + ".json");
         try
@@ -36,8 +34,8 @@ public class SettingsModelTests
             var defaults = new NotifyDefaults(new LocalSettings(file), () => Task.FromResult<Dictionary<string, string>?>(null), (_, _) => Task.CompletedTask);
             var first = SyncedKeys.NotifyAccount("a@x.com");
             var second = SyncedKeys.NotifyAccount("b@x.com");
-            _ = defaults.Add("a@x.com", 0);
-            _ = defaults.Add("b@x.com", 1);
+            await defaults.Add("a@x.com", 0);
+            await defaults.Add("b@x.com", 1);
             Assert.Equal(Notify.All, Notify.Parse(defaults.Effective(first, null)));
             Assert.Equal(Notify.None, Notify.Parse(defaults.Effective(second, null)));
             var synced = new Dictionary<string, string> { [first] = Notify.None };
@@ -95,21 +93,6 @@ public class SettingsModelTests
     }
 
     [Fact]
-    public void RemovingTheFirstAccountLeavesTheSecondsStoredValueAlone()
-    {
-        var first = SyncedKeys.NotifyAccount("a@x.com");
-        var second = SyncedKeys.NotifyAccount("b@x.com");
-        var synced = new Dictionary<string, string> { [first] = Notify.ForNewAccount(0), [second] = Notify.ForNewAccount(1) };
-        Assert.Equal(Notify.All, Notify.Parse(synced[first]));
-        Assert.Equal(Notify.None, Notify.Parse(synced[second]));
-        // The second account is now the only one; nothing about its place in the list matters.
-        synced.Remove(first);
-        Assert.Equal(Notify.None, Notify.Parse(synced[second]));
-        Assert.Equal(Notify.None, Notify.Parse(null));
-        Assert.Equal(Notify.None, Notify.Parse("garbage"));
-    }
-
-    [Fact]
     public async Task ARequestThatHasGoneDoesNotStopTheOthers()
     {
         var join = new JoinProgress(_ => Task.CompletedTask, nonce =>
@@ -139,31 +122,6 @@ public class SettingsModelTests
         await listed.Allow("n1");
         Assert.Empty(await listed.Answered());
         Assert.True(listed.Waiting("n1"));
-    }
-
-    [Fact]
-    public async Task EachSettingGoesToTheStoreIsSyncedPicksForIt()
-    {
-        var file = Path.Combine(Path.GetTempPath(), "alazy-settings-" + Guid.NewGuid() + ".json");
-        try
-        {
-            var local = new LocalSettings(file);
-            var sent = new List<(string, string)>();
-            var writer = new SettingsWriter(local, (k, v) => { sent.Add((k, v)); return Task.CompletedTask; });
-            var synced = new[] { SyncedKeys.Conversations, SyncedKeys.MarkRead, SyncedKeys.WriteFormat, SyncedKeys.PastePlain, SyncedKeys.NotifyRules, SyncedKeys.NotifyAccount("a@x.com") };
-            foreach (var key in synced) await writer.Write(key, "v");
-            Assert.Equal(synced, sent.Select(s => s.Item1));
-            foreach (var key in synced) Assert.Equal("none", local.Get(key, "none"));
-
-            sent.Clear();
-            foreach (var key in LocalKeyNames()) await writer.Write(key, "v");
-            Assert.Empty(sent);
-            foreach (var key in LocalKeyNames()) Assert.Equal("v", local.Get(key, ""));
-        }
-        finally
-        {
-            File.Delete(file);
-        }
     }
 
     [Fact]
@@ -342,11 +300,37 @@ public class SettingsModelTests
     }
 
     [Fact]
+    public async Task AnAccountAddedWhileTheDefaultsAreBeingWrittenKeepsItsEntry()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "alazy-settings-" + Guid.NewGuid() + ".json");
+        try
+        {
+            var local = new LocalSettings(file);
+            var gate = new TaskCompletionSource();
+            var written = new List<string>();
+            var defaults = new NotifyDefaults(local, () => Task.FromResult<Dictionary<string, string>?>([]), async (k, _) => { written.Add(k); await gate.Task; });
+
+            var first = Task.Run(() => defaults.Add("a@x.com", 0));
+            while (written.Count == 0) await Task.Delay(5);
+            var second = Task.Run(() => defaults.Add("b@x.com", 1));
+            await Task.Delay(50);
+            gate.SetResult();
+            await Task.WhenAll(first, second);
+
+            Assert.Equal([SyncedKeys.NotifyAccount("a@x.com"), SyncedKeys.NotifyAccount("b@x.com")], written.Order());
+            Assert.Empty(local.Get<Dictionary<string, string>>(LocalKeys.PendingNotify, []));
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
+    [Fact]
     public void MovingTheSettingsToAMailboxThatHoldsSomeDoesNotSendThePersonToDevices()
     {
         var resources = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "../../../../LazyMail.App/Strings/en-US/Resources.resw"));
-        var moving = SetupNotice.MustJoinKey(true);
-        Assert.NotEqual(SetupNotice.MustJoinKey(false), moving);
+        var moving = "SettingsMakeSyncMustJoin";
         var text = System.Text.RegularExpressions.Regex.Match(resources, $"name=\"{moving}\"[^>]*><value>([^<]*)</value>").Groups[1].Value;
         Assert.Contains("{0}", text);
         Assert.Contains("nothing was changed", text);

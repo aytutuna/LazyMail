@@ -47,17 +47,6 @@ static class Notify
         wanted.Where(w => !synced.ContainsKey(w.Key)).ToDictionary(w => w.Key, w => w.Value);
 }
 
-// Writes a setting where it belongs: the synced ones to the settings folder, the rest to this PC.
-sealed class SettingsWriter(LocalSettings local, Func<string, string, Task> toSynced)
-{
-    public Task Write(string key, string value)
-    {
-        if (SyncedKeys.IsSynced(key)) return toSynced(key, value);
-        local.Set(key, value);
-        return Task.CompletedTask;
-    }
-}
-
 static class SettingValue
 {
     public static bool Bool(string? value, bool fallback) =>
@@ -67,13 +56,6 @@ static class SettingValue
 }
 
 // What the Devices section offers in each state of the settings sync.
-static class SetupNotice
-{
-    // Moving the settings to a mailbox that already holds some changes nothing; the message must say so
-    // instead of sending the person to Devices, which still shows the old folder.
-    public static string MustJoinKey(bool movingToAccount) => movingToAccount ? "SettingsMakeSyncMustJoin" : "SettingsMustJoin";
-}
-
 readonly record struct DevicesView(
     string Message,
     bool ListsDevices,
