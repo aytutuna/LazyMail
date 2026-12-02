@@ -251,12 +251,14 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         return card;
     }
 
-    static TextBlock Warning(string text) => new()
+    // The glyph is there so the warning does not rest on its color alone.
+    static StackPanel Warning(string text)
     {
-        Text = text,
-        TextWrapping = TextWrapping.Wrap,
-        Foreground = new SolidColorBrush(Microsoft.UI.Colors.DarkOrange),
-    };
+        var glyph = new FontIcon { Glyph = "E7BA", FontSize = 14, Foreground = CautionBrush, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 3, 0, 0) };
+        AutomationProperties.SetAccessibilityView(glyph, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        var line = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = CautionBrush };
+        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { glyph, line } };
+    }
 
     // Everyone the person agrees should stay: devices with a record, apart from the one going.
     static string[] Keep(DeviceInfo[] all, string? removed) =>

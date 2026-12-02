@@ -36,7 +36,7 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
             {
                 Text = string.Format(Strings.Get("AccountsNeedsSignIn"), needs.Reason),
                 TextWrapping = TextWrapping.Wrap,
-                Foreground = new SolidColorBrush(Microsoft.UI.Colors.IndianRed),
+                Foreground = CriticalBrush,
             });
         }
 
@@ -122,7 +122,7 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
         var name = new TextBox { Header = Strings.Get("AddAccountName"), MinWidth = 320 };
         var password = new PasswordBox { Header = Strings.Get("AccountsAppPassword"), Visibility = Visibility.Collapsed };
         var steps = new StackPanel { Spacing = 4 };
-        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = new SolidColorBrush(Microsoft.UI.Colors.IndianRed) };
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = CriticalBrush };
         AutomationProperties.SetName(address, Strings.Get("AddAccountAddress"));
         AutomationProperties.SetName(name, Strings.Get("AddAccountName"));
         AutomationProperties.SetName(password, Strings.Get("AccountsAppPassword"));
