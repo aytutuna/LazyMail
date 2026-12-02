@@ -263,7 +263,19 @@ impl Core {
         thread_id: i64,
     ) -> Result<Vec<MessageSummary>, CoreError> {
         self.shared
-            .view_thread_messages(&account_id, &view, thread_id)
+            .view_thread_messages(&account_id, &view, thread_id, false)
+    }
+
+    /// `view_thread_messages` with every copy of a message the view holds, not one per
+    /// Message-ID: what an action on a row has to reach.
+    pub fn view_thread_copies(
+        &self,
+        account_id: String,
+        view: MailView,
+        thread_id: i64,
+    ) -> Result<Vec<MessageSummary>, CoreError> {
+        self.shared
+            .view_thread_messages(&account_id, &view, thread_id, true)
     }
 
     pub fn message(&self, account_id: String, message_id: i64) -> Result<MessageDetail, CoreError> {

@@ -371,6 +371,26 @@ fn a_conversation_opens_without_its_deleted_and_spam_mail_and_without_second_cop
 }
 
 #[test]
+fn an_action_reaches_every_copy_a_view_holds_while_the_display_lists_one() {
+    let (_dir, core) = core_with(Provider::Other);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let one = put(&core, inbox, mail("<a>", 10, true));
+    let two = put(&core, inbox, mail("<a>", 10, true));
+    let thread = core.threads("a1".into(), MailView::Inbox, 0, 0).unwrap()[0].thread_id;
+    let shown = core
+        .view_thread_messages("a1".into(), MailView::Inbox, thread)
+        .unwrap();
+    assert_eq!(shown.len(), 1);
+    let copies: Vec<i64> = core
+        .view_thread_copies("a1".into(), MailView::Inbox, thread)
+        .unwrap()
+        .iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(copies, [one, two]);
+}
+
+#[test]
 fn a_view_holds_the_messages_of_a_conversation_that_are_in_it() {
     let (_dir, core) = core_with(Provider::Other);
     let inbox = folder(&core, "INBOX", "inbox");

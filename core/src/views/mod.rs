@@ -248,12 +248,13 @@ impl Shared {
         account_id: &str,
         view: &MailView,
         thread_id: i64,
+        every_copy: bool,
     ) -> Result<Vec<MessageSummary>> {
         let acc = self.account(account_id)?;
         let store = acc.store.lock().unwrap();
         let scope = view.scope(&store, is_gmail(&acc))?;
         Ok(store
-            .scope_thread_hits(&scope, thread_id)?
+            .scope_thread_hits(&scope, thread_id, every_copy)?
             .into_iter()
             .map(Into::into)
             .collect())
