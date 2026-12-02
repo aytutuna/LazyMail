@@ -257,6 +257,20 @@ impl Shared {
 
     /// The email's HTML made safe to show, with the images it carries put in place. Images
     /// the account has not downloaded yet are fetched, when the server can be reached.
+    pub(crate) fn image_addresses(&self, account_id: &str, message_id: i64) -> Result<Vec<String>> {
+        let acc = self.account(account_id)?;
+        let m = acc
+            .store
+            .lock()
+            .unwrap()
+            .message(message_id)?
+            .ok_or_else(|| not_found("message"))?;
+        Ok(m.body_html
+            .as_deref()
+            .map(web_addresses)
+            .unwrap_or_default())
+    }
+
     pub(crate) async fn message_html(
         &self,
         account_id: &str,
@@ -328,6 +342,57 @@ impl Shared {
             shortened: cleaned.shortened,
         })
     }
+}
+
+/// The web addresses an email's HTML names, for the sources the person allows once they ask for
+/// its remote images. Every address in the text counts, in markup, CSS and plain text alike; one
+/// that is only shown as text lets its host answer image requests and no more. A protocol-relative
+/// address is https, as it is for the web view.
+fn web_addresses(html: &str) -> Vec<String> {
+    const MAX_ADDRESSES: usize = 200;
+    const MAX_LENGTH: usize = 2048;
+    let b = html.as_bytes();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i + 1 < b.len() && out.len() < MAX_ADDRESSES {
+        if &b[i..i + 2] != b"//" {
+            i += 1;
+            continue;
+        }
+        let before = &b[..i];
+        let scheme = [&b"https:"[..], &b"http:"[..]].into_iter().find(|s| {
+            before.len() >= s.len() && before[before.len() - s.len()..].eq_ignore_ascii_case(s)
+        });
+        let start = match scheme {
+            Some(s) => i - s.len(),
+            None if before.last().is_some_and(|c| {
+                c.is_ascii_alphanumeric() || b"_/:.-".contains(c) || *c >= 0x80
+            }) =>
+            {
+                i += 2;
+                continue;
+            }
+            None => i,
+        };
+        let end = b[i..]
+            .iter()
+            .position(|c| c.is_ascii_whitespace() || b"\"'<>()\\".contains(c))
+            .map_or(b.len(), |n| i + n);
+        // The cut falls on an ASCII byte or the end, so it is a character boundary.
+        let address = &html[start..end];
+        if end > i + 2 && address.len() <= MAX_LENGTH {
+            let address = if scheme.is_some() {
+                address.to_string()
+            } else {
+                format!("https:{address}")
+            };
+            if !out.contains(&address) {
+                out.push(address);
+            }
+        }
+        i = end.max(i + 2);
+    }
+    out
 }
 
 /// An image type that is safe to write into a data: URL.
