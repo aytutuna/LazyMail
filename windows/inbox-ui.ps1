@@ -169,32 +169,15 @@ try {
     Check ($found.Current.Name -match '^Save statement-\d+\.pdf$') "the file is offered by name ($($found.Current.Name))"
     # The same conversation has a photo whose content id the email never uses, which is a file to offer.
     # The file buttons sit next to each other, so the rest are read as the siblings of the first. A search
-    # over the whole window can lose its way at the email's web view.
+    # over the whole window can lose its way at the email's web view, so the app puts the files before it.
     function Offered {
         $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
         $names = @()
         for ($e = $window.FindFirst($Descendants, (Condition $AE::AutomationIdProperty 'AttachmentSave')); $e -and $e.Current.AutomationId -eq 'AttachmentSave'; $e = $walker.GetNextSibling($e)) { $names += $e.Current.Name }
         $names
     }
-    # The window's list of children can lag behind the page, so a conversation that shows no files is opened
-    # again before it counts as missing them.
-    $rowName = $item.Current.Name
-    for ($attempt = 1; $attempt -le 3; $attempt++) {
-        $deadline = (Get-Date).AddSeconds(6)
-        while (@((Offered) -match '^Save photo\d+\.png$').Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
-        if (@((Offered) -match '^Save photo\d+\.png$').Count -gt 0) { break }
-        Write-Host "attempt ${attempt}: no photo offered, opening the conversation again"
-        $other = (List-Items $window) | Where-Object { $_.Current.Name -ne $rowName } | Select-Object -First 1
-        Select-It $other
-        Start-Sleep -Seconds 1
-        Select-It (Wait-Until { Item-Like $window ([regex]::Escape($rowName)) } 'the conversation row' 15)
-    }
+    Wait-Until { @((Offered) -match '^Save photo\d+\.png$').Count -gt 0 } 'the photo to be offered' 15 | Out-Null
     $offered = @(Offered)
-    if (@($offered -match '^Save photo\d+\.png$').Count -eq 0) {
-        # What is on screen instead, for the log.
-        $buttons = @($window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Button)) | ForEach-Object { $_.Current.AutomationId + '=' + $_.Current.Name })
-        Write-Host "app running: $(-not $process.HasExited); buttons: $($buttons -join ' | ')"
-    }
     Check (@($offered -match '^Save photo\d+\.png$').Count -gt 0) "a photo with a content id the email does not use is offered ($($offered -join ', '))"
     Check (@($offered -match '^Save logo').Count -eq 0) 'a picture that belongs to the email is not offered as a file'
 

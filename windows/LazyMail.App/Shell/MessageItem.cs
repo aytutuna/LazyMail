@@ -17,7 +17,8 @@ sealed class MessageItem : UserControl
     readonly Window owner;
     readonly Button header = new() { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(0, 10, 0, 10) };
     readonly TextBlock line = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
-    readonly StackPanel body = new() { Visibility = Visibility.Collapsed, Spacing = 8, Padding = new Thickness(0, 0, 0, 12) };
+    // The files are added before the email, so a search through the tree finds them before it enters the web view and loses its way; the rows still show them below it.
+    readonly Grid body = new() { Visibility = Visibility.Collapsed, Padding = new Thickness(0, 0, 0, 12), RowDefinitions = { new() { Height = GridLength.Auto }, new() { Height = GridLength.Auto }, new() { Height = GridLength.Auto }, new() { Height = GridLength.Auto }, new() { Height = GridLength.Auto } } };
     readonly StackPanel files = new() { Spacing = 6 };
     readonly TextBlock failure = new() { Visibility = Visibility.Collapsed };
     readonly OneShotTimer reading = new();
@@ -60,6 +61,9 @@ sealed class MessageItem : UserControl
         AutomationProperties.SetAutomationId(header, "MessageHeader");
         failure.Text = Strings.Get("MessageLoadFailed");
 
+        Grid.SetRow(failure, 3);
+        Grid.SetRow(files, 4);
+        failure.Margin = new Thickness(0, 8, 0, 0);
         body.Children.Add(failure);
         body.Children.Add(files);
         Content = new Border
@@ -122,18 +126,23 @@ sealed class MessageItem : UserControl
                 Foreground = (Brush)Application.Current.Resources["AlazyTextSecondary"],
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
-            body.Children.Insert(0, to);
+            body.Children.Add(to);
             if (html.Shortened)
             {
-                body.Children.Insert(1, new TextBlock
+                var shortened = new TextBlock
                 {
                     Text = Strings.Get("MessageShortened"),
                     FontSize = 12,
                     TextWrapping = TextWrapping.Wrap,
                     Foreground = (Brush)Application.Current.Resources["AlazyTextSecondary"],
-                });
+                };
+                Grid.SetRow(shortened, 1);
+                shortened.Margin = new Thickness(0, 8, 0, 0);
+                body.Children.Add(shortened);
             }
-            body.Children.Insert(body.Children.Count - 2, view);
+            Grid.SetRow(view, 2);
+            view.Margin = new Thickness(0, 8, 0, 0);
+            body.Children.Add(view);
             await view.Show(ToContent(html));
             if (Expanded && mine == load) StartReading();
         }
@@ -156,8 +165,9 @@ sealed class MessageItem : UserControl
             view = null;
         }
         // What is left is the failure line and the files; the address line goes with the view.
-        while (body.Children.Count > 2) body.Children.RemoveAt(0);
+        while (body.Children.Count > 2) body.Children.RemoveAt(2);
         files.Children.Clear();
+        files.Margin = new Thickness(0);
         line.Visibility = Visibility.Visible;
         body.Visibility = Visibility.Collapsed;
     }
@@ -191,6 +201,7 @@ sealed class MessageItem : UserControl
             };
             files.Children.Add(button);
         }
+        files.Margin = new Thickness(0, files.Children.Count > 0 ? 8 : 0, 0, 0);
     }
 
     // Marked read once it has been on the screen for a second, or at once, or never: a setting kept on this PC.
