@@ -376,8 +376,10 @@ public sealed partial class InboxPage : Page
         if (!await Confirm(Strings.Get("EmptyTrashTitle"), Strings.Get("EmptyTrashBody"), Strings.Get("EmptyTrashDo"))) return;
         try
         {
-            await actions.EmptyTrash();
-            Say(Strings.Get("StatusTrashEmptied"));
+            var failed = await actions.EmptyTrash();
+            Say(failed.Count == 0
+                ? Strings.Get("StatusTrashEmptied")
+                : string.Format(Strings.Get("StatusTrashNotEmptied"), string.Join(", ", failed)));
         }
         catch (Exception)
         {

@@ -10,7 +10,7 @@ sealed class MailActions(CoreHost host)
     readonly UndoStack undo = new();
     Task pending = Task.CompletedTask;
 
-    Task<List<MessageSummary>> InView(MailRow row, string role) => RowMessages.In(host, row, role);
+    Task<List<MessageSummary>> InView(MailRow row, string role) => RowMessages.In(host, row, role, everyCopy: true);
 
     public Task Archive(MailRow row, string role) => Each(row, role, (c, id) => c.ArchiveMessage(row.AccountId, id), undoable: true);
 
@@ -26,11 +26,13 @@ sealed class MailActions(CoreHost host)
     {
         var messages = await InView(row, role);
         var written = new List<long>();
+        var ran = false;
         // The writes of one account run one after another; the entries are the ones this call added.
         try
         {
             await host.Write(row.AccountId, core =>
             {
+                ran = true;
                 HashSet<long> before = undoable ? Entries(core, row.AccountId) : [];
                 try
                 {
@@ -45,7 +47,8 @@ sealed class MailActions(CoreHost host)
         }
         finally
         {
-            undo.Record(row.AccountId, written);
+            // A write that never started leaves the earlier action's Undo as it was.
+            if (ran) undo.Record(row.AccountId, written);
         }
     }
 
@@ -85,17 +88,29 @@ sealed class MailActions(CoreHost host)
             return 0;
         });
 
-    // Empties the Trash of every account after the person has confirmed.
-    public async Task EmptyTrash()
+    // Empties the Trash of every account after the person has confirmed, each account on its own,
+    // and returns the addresses of the accounts that could not be emptied.
+    public async Task<List<string>> EmptyTrash()
     {
+        var failed = new List<string>();
         foreach (var account in await host.Read(c => c.Accounts()))
-            await host.Write(account.Id, core =>
+        {
+            try
             {
-                // The folder the Trash list shows, which Views picks by name without regard to case.
-                if (core.Views(account.Id).FirstOrDefault(v => v.Role == "trash")?.View is uniffi.lazymail_core.MailView.Folder trash)
-                    core.EmptyFolder(account.Id, trash.Id, true);
-                return 0;
-            });
+                await host.Write(account.Id, core =>
+                {
+                    // The folder the Trash list shows, which Views picks by name without regard to case.
+                    if (core.Views(account.Id).FirstOrDefault(v => v.Role == "trash")?.View is uniffi.lazymail_core.MailView.Folder trash)
+                        core.EmptyFolder(account.Id, trash.Id, true);
+                    return 0;
+                });
+            }
+            catch (Exception)
+            {
+                failed.Add(account.Address);
+            }
+        }
+        return failed;
     }
 
     // Puts the last action back. The core answers Busy while a rules or Organize run holds the

@@ -75,6 +75,7 @@
   <data name="StatusTrashed" xml:space="preserve"><value>Moved to Trash</value></data>
   <data name="StatusDeleted" xml:space="preserve"><value>Deleted for good</value></data>
   <data name="StatusTrashEmptied" xml:space="preserve"><value>Trash emptied</value></data>
+  <data name="StatusTrashNotEmptied" xml:space="preserve"><value>The Trash of {0} could not be emptied.</value></data>
   <data name="StatusNothingToUndo" xml:space="preserve"><value>Nothing to undo</value></data>
   <data name="StatusUndone" xml:space="preserve"><value>Undone</value></data>
   <data name="StatusBusy" xml:space="preserve"><value>Alazy is busy with this account. Press Undo again in a moment.</value></data>
