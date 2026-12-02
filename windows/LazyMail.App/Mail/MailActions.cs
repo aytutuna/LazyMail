@@ -57,23 +57,41 @@ sealed class MailActions(CoreHost host)
     public async Task MarkRead(MailRow row, string role, bool read)
     {
         var messages = await InView(row, role);
-        // Marking unread marks the newest message, which is the one the list shows as new.
-        var targets = read ? messages.Where(m => !m.Flags.Seen) : messages.TakeLast(1).Where(m => m.Flags.Seen);
+        // Marking unread marks the newest message, which is the one the list shows as new, in each
+        // place the view holds it.
+        var targets = read ? messages : Newest(messages);
         await host.Write(row.AccountId, core =>
         {
-            foreach (var m in targets) core.SetFlags(row.AccountId, m.Id, m.Flags with { Seen = read });
+            foreach (var m in targets)
+            {
+                var flags = core.Message(row.AccountId, m.Id).Summary.Flags;
+                if (flags.Seen != read) core.SetFlags(row.AccountId, m.Id, flags with { Seen = read });
+            }
             return 0;
         });
     }
 
     public async Task Flag(MailRow row, string role)
     {
-        var newest = (await InView(row, role)).TakeLast(1).ToList();
+        var newest = Newest(await InView(row, role));
         await host.Write(row.AccountId, core =>
         {
-            foreach (var m in newest) core.SetFlags(row.AccountId, m.Id, m.Flags with { Flagged = !m.Flags.Flagged });
+            var current = newest.Select(m => (m.Id, core.Message(row.AccountId, m.Id).Summary.Flags)).ToList();
+            if (current.Count == 0) return 0;
+            // The copies end up alike, each way the first one is not.
+            var flagged = !current[0].Flags.Flagged;
+            foreach (var (id, flags) in current)
+                if (flags.Flagged != flagged) core.SetFlags(row.AccountId, id, flags with { Flagged = flagged });
             return 0;
         });
+    }
+
+    // The copies of the newest message share its date.
+    static List<MessageSummary> Newest(List<MessageSummary> messages)
+    {
+        if (messages.Count == 0) return [];
+        var date = messages.Max(m => m.Date);
+        return messages.Where(m => m.Date == date).ToList();
     }
 
     public Task SetSeen(string accountId, IEnumerable<MessageSummary> messages) =>
