@@ -1,8 +1,6 @@
 //! Email HTML made safe to show or to edit: scripts, forms, embedded objects and every other tag
 //! outside the allowlist go, links keep only web, mail and phone addresses, and nothing that
-//! would load from the network is left in the markup, unless the person has allowed the email's
-//! images: then the web addresses of images stay, in image positions only. Images that would have
-//! loaded are counted.
+//! would load from the network is left in the markup. Images that would have loaded are counted.
 
 mod bound;
 mod css;
@@ -90,13 +88,6 @@ fn font_size(value: &str) -> Option<Cow<'_, str>> {
 }
 
 pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
-    clean_with(html, mode, cids, false)
-}
-
-/// `images` keeps the web addresses of an email's images (img src and srcset, the background
-/// attribute, CSS backgrounds and list images); an email in `Mode::Fragment` never gets them.
-pub(crate) fn clean_with(html: &str, mode: Mode, cids: Arc<Cids>, images: bool) -> Cleaned {
-    let images = images && mode == Mode::Email;
     let budget = bound::Budget::new();
     let (html, mut shortened) = bound::bound(html, &budget, mode == Mode::Fragment);
     let html = html.as_str();
@@ -167,13 +158,13 @@ pub(crate) fn clean_with(html: &str, mode: Mode, cids: Arc<Cids>, images: bool) 
         ("img", "src") => {
             // Counted once per element, at its end marker below.
             let found = AtomicU32::new(0);
-            let kept = image(value, &cids, &found, images);
+            let kept = image(value, &cids, &found);
             src_remote.store(found.load(Ordering::Relaxed) > 0, Ordering::Relaxed);
             kept
         }
         ("img", "srcset") => {
             has_srcset.store(srcset_remote(value), Ordering::Relaxed);
-            (images && srcset_kept(value)).then_some(Cow::Borrowed(value))
+            None
         }
         // Set on every img, so the filter sees it after the element's own attributes.
         ("img", "data-end") => {
@@ -187,7 +178,6 @@ pub(crate) fn clean_with(html: &str, mode: Mode, cids: Arc<Cids>, images: bool) 
         (_, "background") => {
             if is_remote(value) {
                 counter.fetch_add(1, Ordering::Relaxed);
-                return (images && is_web(value)).then_some(Cow::Borrowed(value));
             }
             None
         }
@@ -200,7 +190,7 @@ pub(crate) fn clean_with(html: &str, mode: Mode, cids: Arc<Cids>, images: bool) 
             Some(Cow::Borrowed(value))
         }
         (_, "style") => {
-            let style = css::declarations(value, mode, images);
+            let style = css::declarations(value, mode);
             counter.fetch_add(style.remote, Ordering::Relaxed);
             if style.colour {
                 own.store(true, Ordering::Relaxed);
@@ -212,7 +202,7 @@ pub(crate) fn clean_with(html: &str, mode: Mode, cids: Arc<Cids>, images: bool) 
     let mut html_out = String::new();
     if mode == Mode::Email && html.to_ascii_lowercase().contains("<style") {
         for sheet in style_blocks(html) {
-            let sheet = css::sheet(&sheet, images);
+            let sheet = css::sheet(&sheet);
             remote.fetch_add(sheet.remote, Ordering::Relaxed);
             if sheet.colour {
                 colours.store(true, Ordering::Relaxed);
@@ -381,7 +371,7 @@ fn plain_media(m: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || " ():,-.".contains(c))
 }
 
-fn image<'a>(src: &'a str, cids: &Cids, remote: &AtomicU32, images: bool) -> Option<Cow<'a, str>> {
+fn image<'a>(src: &'a str, cids: &Cids, remote: &AtomicU32) -> Option<Cow<'a, str>> {
     let src = src.trim();
     let lower = src.to_ascii_lowercase();
     if let Some(id) = lower.strip_prefix("cid:") {
@@ -392,44 +382,19 @@ fn image<'a>(src: &'a str, cids: &Cids, remote: &AtomicU32, images: bool) -> Opt
     }
     if is_remote(&lower) {
         remote.fetch_add(1, Ordering::Relaxed);
-        if images && is_web(&lower) {
-            return Some(Cow::Borrowed(src));
-        }
     }
     None
 }
 
-/// A plain http, https or protocol-relative address, the spellings the host reads back as an
-/// image source; backslashes and padding are not among them.
-fn is_web(src: &str) -> bool {
-    let s = src.to_ascii_lowercase();
-    s.starts_with("https://") || s.starts_with("http://") || s.starts_with("//")
-}
-
-/// Whether a srcset names an image that is not inside the email.
+/// Whether a srcset names an image that is not inside the email. Candidates are read as a browser
+/// does: an address runs to the next space, and one that ends in a comma has no descriptors, so
+/// the commas inside a data: address do not split it.
 fn srcset_remote(srcset: &str) -> bool {
-    srcset_addresses(srcset)
-        .iter()
-        .any(|a| !(a.starts_with("data:") || a.starts_with("cid:")))
-}
-
-/// Whether every address of a srcset is a plain web address or a data: image.
-fn srcset_kept(srcset: &str) -> bool {
-    srcset_addresses(srcset)
-        .iter()
-        .all(|a| is_web(a) || a.starts_with("data:image/"))
-}
-
-/// The addresses of a srcset in lower case. Candidates are read as a browser does: an address runs
-/// to the next space, and one that ends in a comma has no descriptors, so the commas inside a data:
-/// address do not split it.
-fn srcset_addresses(srcset: &str) -> Vec<String> {
-    let mut out = Vec::new();
     let mut rest = srcset;
     loop {
         rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == ',');
         if rest.is_empty() {
-            return out;
+            return false;
         }
         let end = rest
             .find(|c: char| c.is_ascii_whitespace())
@@ -440,7 +405,10 @@ fn srcset_addresses(srcset: &str) -> Vec<String> {
         if address.len() == url.len() {
             rest = rest.find(',').map_or("", |i| &rest[i + 1..]);
         }
-        out.push(address.to_ascii_lowercase());
+        let lower = address.to_ascii_lowercase();
+        if !(lower.starts_with("data:") || lower.starts_with("cid:")) {
+            return true;
+        }
     }
 }
 

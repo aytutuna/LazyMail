@@ -29,7 +29,6 @@ sealed class MailView : UserControl
     readonly RequestPolicy policy = RequestPolicy.ForMail();
     readonly StackPanel notice = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(8, 4, 8, 4), Visibility = Visibility.Collapsed };
     readonly TextBlock noticeText = new() { VerticalAlignment = VerticalAlignment.Center };
-    readonly Button allowImages = new() { Content = Strings.Get("MailAllowImages") };
     readonly Expander links = new() { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(8, 0, 8, 4) };
     readonly StackPanel linkRows = new() { Spacing = 6 };
     readonly bool check;
@@ -61,9 +60,6 @@ sealed class MailView : UserControl
     {
         this.check = check;
         notice.Children.Add(noticeText);
-        notice.Children.Add(allowImages);
-        AutomationProperties.SetAutomationId(allowImages, "AllowImages");
-        allowImages.Click += (_, _) => AllowRequested?.Invoke();
         HookView();
         ActualThemeChanged += (_, _) => Refresh();
         // A view that leaves the tree gives its browser process back; it is not shown again.
@@ -207,14 +203,9 @@ sealed class MailView : UserControl
         links.Visibility = list.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    // The person pressed Allow: the host answers with the email again, its image addresses kept.
-    public event Action? AllowRequested;
-
-    // The email loads again with the sources of its remote images in the policy. `withImages`
-    // is the email as the core gives it once the images are allowed.
-    public void AllowImages(MailContent? withImages = null)
+    // The email loads again with the sources of its remote images in the policy.
+    public void AllowImages()
     {
-        if (withImages is not null) mail = withImages;
         if (mail is null) return;
         imagesAllowed = true;
         ShowNotice();
@@ -359,13 +350,11 @@ sealed class MailView : UserControl
         if (failedNotice)
         {
             noticeText.Text = Strings.Get("MailViewFailed");
-            allowImages.Visibility = Visibility.Collapsed;
             notice.Visibility = Visibility.Visible;
             return;
         }
         var remote = mail?.RemoteImages ?? 0;
         noticeText.Text = string.Format(Strings.Get("MailImagesBlocked"), remote);
-        allowImages.Visibility = Visibility.Visible;
         notice.Visibility = remote > 0 && !imagesAllowed ? Visibility.Visible : Visibility.Collapsed;
     }
 

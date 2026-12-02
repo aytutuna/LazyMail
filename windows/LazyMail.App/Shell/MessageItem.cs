@@ -115,7 +115,6 @@ sealed class MessageItem : UserControl
             ShowFiles(message, html.InlineAttachments);
             view = new MailView();
             view.LinkRequested += d => LinkRequested?.Invoke(d);
-            view.AllowRequested += () => AllowImages(mine);
             var to = new TextBlock
             {
                 Text = string.Format(Strings.Get("MessageTo"), message.To),
@@ -141,20 +140,6 @@ sealed class MessageItem : UserControl
         catch (Exception)
         {
             if (Expanded && mine == load) failure.Visibility = Visibility.Visible;
-        }
-    }
-
-    // Loads the email again with the addresses of its images kept and lets the view fetch them.
-    async void AllowImages(int mine)
-    {
-        try
-        {
-            var html = await host.Read(c => c.MessageHtmlWithImages(accountId, Summary.Id));
-            if (Expanded && mine == load) view?.AllowImages(ToContent(html));
-        }
-        catch (Exception)
-        {
-            Status?.Invoke(Strings.Get("MessageLoadFailed"));
         }
     }
 

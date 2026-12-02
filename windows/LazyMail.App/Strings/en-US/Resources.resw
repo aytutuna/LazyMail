@@ -37,7 +37,6 @@
   <data name="MailImagesBlocked" xml:space="preserve"><value>Images from the web are blocked ({0})</value></data>
   <data name="MailLinks" xml:space="preserve"><value>Links ({0})</value></data>
   <data name="MailLinkMismatch" xml:space="preserve"><value>The text shown names a different site than the address</value></data>
-  <data name="MailAllowImages" xml:space="preserve"><value>Allow images</value></data>
   <data name="MailViewFailed" xml:space="preserve"><value>This message cannot be shown. Close Alazy and start it again.</value></data>
   <data name="Mailbox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Mailbox</value></data>
   <data name="MessageList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Conversations</value></data>
