@@ -94,7 +94,10 @@ main() {
       -derivedDataPath "$work/dd-macos" -resultBundlePath "$work/macos.xcresult" \
       CORE_VERSION="$version" CODE_SIGN_IDENTITY=- 2>&1 | tee "$work/macos-test.log"
     if [ "${PIPESTATUS[0]}" -ne 0 ]; then
-      if grep -qiE 'accessibility|not authorized|failed to initialize for UI testing|timed out while enabling automation' "$work/macos-test.log"; then
+      # every UI test log mentions accessibility, so look for the setup errors only, and
+      # only when no test case got to run
+      if ! grep -qE "Test Case .* (passed|failed)" "$work/macos-test.log" &&
+        grep -qiE 'failed to initialize for UI testing|timed out while enabling automation mode|not authorized to send Apple events|kAXErrorServerNotFound' "$work/macos-test.log"; then
         # automation cannot be granted over SSH: not a failure of the app
         failed= skipped="UI test not run: automation cannot be granted over SSH"
         return 0
