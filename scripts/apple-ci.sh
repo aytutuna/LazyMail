@@ -157,7 +157,9 @@ main() {
 
   echo
   printf '%s\n' "${results[@]}"
-  [ -z "$any_failed" ]
+  [ -z "$any_failed" ] || return 1
+  [ -z "$any_notrun" ] || return 3
+  return 0
 }
 
 main "$@"
