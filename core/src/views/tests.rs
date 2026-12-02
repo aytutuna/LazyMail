@@ -298,10 +298,9 @@ fn a_message_without_html_has_only_its_text() {
     let inbox = folder(&core, "INBOX", "inbox");
     let id = put(&core, inbox, mail("<a>", 10, true));
     let m = core.message_html("a1".into(), id).unwrap();
-    assert_eq!(
-        (m.html, m.text.as_str(), m.remote_images),
-        (None, "text", 0)
-    );
+    assert_eq!(m.text, "text");
+    assert_eq!(m.remote_images, 0);
+    assert!(m.html.unwrap().contains("white-space:pre-wrap"));
     assert!(m.links.is_empty());
 }
 

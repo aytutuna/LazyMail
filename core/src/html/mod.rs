@@ -231,6 +231,53 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
     }
 }
 
+/// An email that came as text only, as HTML for the same cleaning: lines kept, web addresses made
+/// into links.
+pub(crate) fn text_to_html(text: &str) -> String {
+    let mut out = String::from("<div style=\"white-space:pre-wrap\">");
+    let mut rest = text;
+    while !rest.is_empty() {
+        let at = ["http://", "https://"]
+            .iter()
+            .filter_map(|p| rest.find(p))
+            .min();
+        let Some(at) = at else { break };
+        push_escaped(&mut out, &rest[..at]);
+        let tail = &rest[at..];
+        let end = tail
+            .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"'))
+            .unwrap_or(tail.len());
+        let url = tail[..end].trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '\'']);
+        let scheme = if tail.starts_with("https://") { 8 } else { 7 };
+        if url.len() <= scheme {
+            push_escaped(&mut out, &tail[..scheme]);
+            rest = &tail[scheme..];
+            continue;
+        }
+        out.push_str("<a href=\"");
+        push_escaped(&mut out, url);
+        out.push_str("\">");
+        push_escaped(&mut out, url);
+        out.push_str("</a>");
+        rest = &tail[url.len()..];
+    }
+    push_escaped(&mut out, rest);
+    out.push_str("</div>");
+    out
+}
+
+fn push_escaped(out: &mut String, text: &str) {
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            c => out.push(c),
+        }
+    }
+}
+
 /// The text of an email's HTML: tags gone, blocks and line breaks kept as lines.
 pub(crate) fn to_text(html: &str) -> String {
     let (html, _) = bound::bound(html, &bound::Budget::new(), false);

@@ -298,13 +298,26 @@ impl Shared {
             (None, None) => String::new(),
         };
         let Some(source) = m.body_html.as_deref() else {
+            let text = text(None);
+            if text.trim().is_empty() {
+                return Ok(MessageHtml {
+                    html: None,
+                    text,
+                    remote_images: 0,
+                    links: Vec::new(),
+                    own_colours: false,
+                    shortened: false,
+                    inline_attachments: Vec::new(),
+                });
+            }
+            let cleaned = html::clean(&html::text_to_html(&text), Mode::Email, Arc::default());
             return Ok(MessageHtml {
-                html: None,
-                text: text(None),
+                html: Some(cleaned.with_link_slots()),
+                text,
                 remote_images: 0,
-                links: Vec::new(),
+                links: cleaned.links,
                 own_colours: false,
-                shortened: false,
+                shortened: cleaned.shortened,
                 inline_attachments: Vec::new(),
             });
         };
