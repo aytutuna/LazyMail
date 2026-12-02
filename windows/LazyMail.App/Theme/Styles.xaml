@@ -114,7 +114,7 @@
     </Style>
 
     <!-- A rail entry: icon over a label, the selected one on the selection colour with the accent bar at its edge. -->
-    <Style x:Key="AlazyRailItem" TargetType="ToggleButton">
+    <Style x:Key="AlazyRailItem" TargetType="RadioButton">
         <Setter Property="Width" Value="58" />
         <Setter Property="Height" Value="54" />
         <Setter Property="Margin" Value="0,0,0,3" />
@@ -123,7 +123,7 @@
         <Setter Property="Foreground" Value="{ThemeResource AlazyText}" />
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="ToggleButton">
+                <ControlTemplate TargetType="RadioButton">
                     <Grid>
                         <VisualStateManager.VisualStateGroups>
                             <VisualStateGroup x:Name="CheckStates">

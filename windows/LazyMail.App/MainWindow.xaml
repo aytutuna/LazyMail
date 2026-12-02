@@ -50,24 +50,24 @@
                 x:Name="Rail"
                 x:Uid="Rail"
                 HorizontalAlignment="Center">
-                <ToggleButton x:Uid="NavToday" Tag="Today" Style="{StaticResource AlazyRailItem}" Click="OnNavigate">
+                <RadioButton x:Uid="NavToday" Tag="Today" Style="{StaticResource AlazyRailItem}" GroupName="Rail" Checked="OnNavigate">
                     <StackPanel Spacing="3" HorizontalAlignment="Center">
                         <FontIcon Glyph="&#xE706;" FontSize="20" />
                         <TextBlock x:Uid="NavTodayLabel" FontSize="12" HorizontalAlignment="Center" />
                     </StackPanel>
-                </ToggleButton>
-                <ToggleButton x:Uid="NavInbox" Tag="Inbox" Style="{StaticResource AlazyRailItem}" Click="OnNavigate">
+                </RadioButton>
+                <RadioButton x:Uid="NavInbox" Tag="Inbox" Style="{StaticResource AlazyRailItem}" GroupName="Rail" Checked="OnNavigate">
                     <StackPanel Spacing="3" HorizontalAlignment="Center">
                         <FontIcon Glyph="&#xE715;" FontSize="20" />
                         <TextBlock x:Uid="NavInboxLabel" FontSize="12" HorizontalAlignment="Center" />
                     </StackPanel>
-                </ToggleButton>
-                <ToggleButton x:Uid="NavOrganize" Tag="Organize" Style="{StaticResource AlazyRailItem}" Click="OnNavigate">
+                </RadioButton>
+                <RadioButton x:Uid="NavOrganize" Tag="Organize" Style="{StaticResource AlazyRailItem}" GroupName="Rail" Checked="OnNavigate">
                     <StackPanel Spacing="3" HorizontalAlignment="Center">
                         <FontIcon Glyph="&#xE8CB;" FontSize="20" />
                         <TextBlock x:Uid="NavOrganizeLabel" FontSize="12" HorizontalAlignment="Center" />
                     </StackPanel>
-                </ToggleButton>
+                </RadioButton>
             </StackPanel>
             <Button
                 x:Name="SettingsButton"

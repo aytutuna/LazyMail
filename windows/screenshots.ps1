@@ -18,7 +18,7 @@ New-Item -ItemType Directory -Force $Out | Out-Null
 $AE = [Windows.Automation.AutomationElement]
 function Find-Item($window, [string] $name) {
     $named = New-Object Windows.Automation.PropertyCondition($AE::NameProperty, $name)
-    $entry = New-Object Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+    $entry = New-Object Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [Windows.Automation.ControlType]::RadioButton)
     $window.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.AndCondition($named, $entry)))
 }
 

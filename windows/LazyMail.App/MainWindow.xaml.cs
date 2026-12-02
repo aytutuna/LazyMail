@@ -2,7 +2,6 @@ using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using uniffi.lazymail_core;
 using Windows.Graphics;
@@ -37,7 +36,7 @@ public sealed partial class MainWindow : Window
             SaveLayout();
             settingsWindow?.Close();
         };
-        Select(Rail.Children[0]);
+        ((RadioButton)Rail.Children[0]).IsChecked = true;
     }
 
     KeyboardAccelerator OpenSettingsAccelerator()
@@ -63,12 +62,9 @@ public sealed partial class MainWindow : Window
         Activate();
     }
 
-    void OnNavigate(object sender, RoutedEventArgs e) => Select((ToggleButton)sender);
-
-    void Select(UIElement entry)
+    void OnNavigate(object sender, RoutedEventArgs e)
     {
-        foreach (ToggleButton button in Rail.Children) button.IsChecked = button == entry;
-        var page = (((ToggleButton)entry).Tag) switch
+        var page = ((RadioButton)sender).Tag switch
         {
             "Today" => typeof(TodayPage),
             "Inbox" => typeof(InboxPage),
