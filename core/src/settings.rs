@@ -67,7 +67,13 @@ impl Shared {
                     self.key_conflict.store(r.in_conflict(), Ordering::Relaxed);
                     r
                 }
-                None => Replica::new(folder, identity, self.clock.clone()),
+                None => {
+                    let mut r = Replica::new(folder, identity, self.clock.clone());
+                    if let Some(saved) = saved {
+                        r.restore(&saved);
+                    }
+                    r
+                }
             };
             *slot = Some(replica);
         }

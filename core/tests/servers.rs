@@ -956,6 +956,7 @@ fn removed_device(s: &Servers, time: &Time) -> (Core, Core, TempDir, TempDir) {
     let code = a.join_code(request.nonce.clone()).unwrap().unwrap();
     a.approve_join(request.nonce, offer.code).unwrap();
     c.finish_join(offer.device_id, code).unwrap();
+    c.set_setting("tablet.only".into(), "yes".into()).unwrap();
     a.pull_settings().unwrap();
     let devices = a.devices().unwrap();
     let gone = devices
@@ -1013,6 +1014,31 @@ fn a_removed_device_with_nothing_else_starts_a_new_key() {
     assert_eq!(c.settings_state(), SettingsState::Ready);
     // The folder was emptied: the old key's devices are gone from it.
     assert_eq!(c.devices().unwrap().len(), 1);
+}
+
+#[test]
+#[ignore]
+fn a_removed_device_keeps_its_own_settings_through_a_restart_while_asking_again() {
+    let s = servers();
+    let time = Time::now();
+    let (_a, c, _da, dir_c) = removed_device(&s, &time);
+
+    c.request_join().unwrap();
+    assert_eq!(c.settings_state(), SettingsState::NoKey);
+    drop(c);
+
+    let c = open(dir_c.path(), "tablet", &time);
+    assert_eq!(c.settings_state(), SettingsState::NoKey);
+    // Setting up again finds the folder in use and must not drop what was kept.
+    assert_eq!(c.setup_settings(), SettingsSetup::MustJoin);
+    let warning = c.new_key_warning().unwrap();
+    assert!(!warning.devices.is_empty());
+    c.start_new_key().unwrap();
+    assert_eq!(c.settings_state(), SettingsState::Ready);
+    assert_eq!(
+        c.setting("tablet.only".into()).unwrap().as_deref(),
+        Some("yes")
+    );
 }
 
 #[test]
