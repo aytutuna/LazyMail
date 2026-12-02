@@ -1405,7 +1405,7 @@ fn marks_are_counted_in_document_order_across_elements() {
         "a{}",
         "&#xf90;&#xf91;&#xf92;&#xf94;<span></span>".repeat(20)
     );
-    assert_eq!(marks_in(&fragment(&tibetan).html), 4);
+    assert_eq!(marks_in(&fragment(&tibetan).html), 3);
     // A new base letter starts a new count, in another element too.
     let c = fragment("<p>a&#x301;&#x302;&#x303;<b>e&#x301;&#x302;&#x303;</b></p>");
     assert_eq!(marks_in(&c.html), 4, "{}", c.html);
@@ -1971,7 +1971,7 @@ const STACKS: [(&str, &str, &str, usize); 19] = [
         "arabic waqf",
         "\u{628}",
         "\u{6d6}\u{6d7}\u{6d8}\u{6d9}\u{6da}",
-        1,
+        3,
     ),
     (
         "arabic annotation",
@@ -1994,7 +1994,7 @@ const STACKS: [(&str, &str, &str, usize); 19] = [
     (
         "devanagari",
         "\u{915}",
-        "\u{941}\u{942}\u{943}\u{944}\u{945}\u{946}",
+        "\u{941}\u{945}\u{946}\u{942}\u{947}\u{948}",
         4,
     ),
     (
@@ -2036,8 +2036,8 @@ const STACKS: [(&str, &str, &str, usize); 19] = [
     ),
     (
         "marchen",
-        "\u{11c72}",
-        "\u{11c30}\u{11c31}\u{11c32}\u{11c33}\u{11c34}\u{11c35}",
+        "\u{11c8d}",
+        "\u{11c94}\u{11caa}\u{11caf}\u{11cb2}\u{11cb5}\u{11c9c}",
         4,
     ),
     (
@@ -2082,10 +2082,10 @@ fn every_class_of_marks_is_capped_per_letter() {
 
 #[test]
 fn a_sukun_and_a_waqf_sign_both_stay_on_one_letter() {
-    let html = "<p>\u{645}\u{6e1}\u{6d6}\u{645}\u{6e1}\u{6d6}\u{6d7}\u{6e2}</p>";
+    let html = "<p>\u{645}\u{6e1}\u{6d6}\u{645}\u{6e1}\u{6d6}\u{6d7}\u{6d8}\u{6d9}</p>";
     assert_eq!(
         fragment(html).html,
-        "<p>\u{645}\u{6e1}\u{6d6}\u{645}\u{6e1}\u{6d6}</p>"
+        "<p>\u{645}\u{6e1}\u{6d6}\u{645}\u{6e1}\u{6d6}\u{6d7}\u{6d8}</p>"
     );
 }
 
@@ -2212,7 +2212,7 @@ fn an_arabic_letter_cannot_keep_four_marks_that_all_draw_below() {
 fn dropping_a_mark_says_the_text_was_shortened() {
     for html in [
         "<p>a\u{300}\u{301}\u{302}</p>",
-        "<p>\u{628}\u{6d6}\u{6d7}</p>",
+        "<p>\u{628}\u{6d6}\u{6d7}\u{6d8}\u{6d9}</p>",
         "<p>a\u{301}\u{301}</p>",
         "<img alt=\"a\u{300}\u{301}\u{302}\" title=\"x\">",
     ] {
@@ -2220,4 +2220,133 @@ fn dropping_a_mark_says_the_text_was_shortened() {
     }
     let kept = fragment("<p>a\u{300}\u{316}</p><img alt=\"\u{628}\u{64e}\">");
     assert!(!kept.shortened);
+}
+
+#[test]
+fn letters_stacked_by_a_virama_are_counted_like_marks() {
+    // base letter and stacker of each script that stacks, with the most stacked letters one base keeps
+    let scripts = [
+        ("myanmar", '\u{1000}', '\u{1039}', 2),
+        ("khmer", '\u{1780}', '\u{17d2}', 2),
+        ("tai tham", '\u{1a20}', '\u{1a60}', 2),
+        ("balinese", '\u{1b13}', '\u{1b44}', 2),
+        ("sundanese", '\u{1b8a}', '\u{1bab}', 2),
+        ("javanese", '\u{a98f}', '\u{a9c0}', 2),
+        ("brahmi", '\u{11013}', '\u{11046}', 2),
+        ("chakma", '\u{11107}', '\u{11133}', 2),
+        ("zanabazar", '\u{11a0b}', '\u{11a47}', 2),
+        ("soyombo", '\u{11a5c}', '\u{11a99}', 2),
+        ("kawi", '\u{11f12}', '\u{11f42}', 2),
+        ("telugu", '\u{c15}', '\u{c4d}', 4),
+        ("kannada", '\u{c95}', '\u{ccd}', 4),
+    ];
+    for (name, letter, stacker, limit) in scripts {
+        let chain = format!("{letter}{}", format!("{stacker}{letter}").repeat(24));
+        let html = format!("<p><span style=\"font-size:32px\">{chain}</span></p>");
+        let c = fragment(&html);
+        assert!(c.shortened, "{name}");
+        // no run of more stacked letters than real text has
+        let too_long = format!("{letter}{}", format!("{stacker}{letter}").repeat(limit + 1));
+        assert!(!c.html.contains(&too_long), "{name}");
+        let stackers = c.html.matches(stacker).count();
+        assert!(stackers >= limit && stackers <= 24, "{name}: {stackers}");
+        // a long chain of them in a megabyte stays cut
+        let big = format!("<p>{}</p>", chain.repeat(1 << 14));
+        let c = fragment(&big);
+        assert!(c.shortened, "{name}");
+        assert!(!c.html.contains(&too_long), "{name}");
+    }
+}
+
+#[test]
+fn a_stacked_letter_keeps_the_marks_of_its_own() {
+    // Khmer coeng ro and a vowel sign, Myanmar kinzi with a virama stack
+    for text in [
+        "\u{1798}\u{17d2}\u{178f}\u{17d2}\u{179a}\u{17b8}",
+        "\u{1019}\u{1039}\u{1019}\u{1031}",
+    ] {
+        let html = format!("<p>{text}</p>");
+        assert_eq!(fragment(&html).html, html);
+    }
+}
+
+#[test]
+fn subjoined_letters_are_capped_at_three_on_one_base() {
+    for (name, base, marks) in [
+        (
+            "marchen",
+            '\u{11c72}',
+            "\u{11c9c}\u{11caf}\u{11c96}\u{11ca6}",
+        ),
+        ("tibetan", '\u{f40}', "\u{f90}\u{f91}\u{f92}\u{f94}"),
+    ] {
+        let c = fragment(&format!("<p>{base}{marks}</p>"));
+        assert_eq!(c.html.chars().count(), "<p></p>".len() + 4, "{name}");
+        assert!(c.shortened, "{name}");
+    }
+}
+
+#[test]
+fn below_vowel_signs_of_the_indic_scripts_are_capped_at_two() {
+    for (name, base, marks) in [
+        ("devanagari", '\u{915}', "\u{957}\u{944}\u{963}\u{962}"),
+        ("bengali", '\u{995}', "\u{9c1}\u{9c2}\u{9c3}\u{9e2}"),
+        ("gujarati", '\u{a95}', "\u{ac1}\u{ac2}\u{ac3}\u{ae2}"),
+    ] {
+        let c = fragment(&format!("<p>{base}{marks}</p>"));
+        assert_eq!(c.html.chars().count(), "<p></p>".len() + 3, "{name}");
+        assert!(c.shortened, "{name}");
+    }
+}
+
+#[test]
+fn ancient_greek_keeps_a_length_mark_a_breathing_and_an_accent() {
+    for text in [
+        "\u{3b1}\u{306}\u{313}\u{301}",
+        "\u{3b9}\u{304}\u{314}\u{301}",
+        "\u{3b1}\u{306}\u{313}\u{342}",
+    ] {
+        let html = format!("<p>{text}</p>");
+        assert_eq!(fragment(&html).html, html);
+    }
+    // two breathings, or a third mark of another kind, are still cut
+    for text in [
+        "\u{3b1}\u{313}\u{314}\u{301}",
+        "\u{3b1}\u{313}\u{308}\u{301}",
+        "\u{3b1}\u{306}\u{313}\u{301}\u{308}",
+    ] {
+        let c = fragment(&format!("<p>{text}</p>"));
+        assert!(c.shortened, "{text:?}");
+    }
+    // other scripts keep two
+    let c = fragment("<p>a\u{304}\u{313}\u{301}</p>");
+    assert_eq!(c.html, "<p>a\u{304}\u{313}</p>");
+}
+
+#[test]
+fn an_arabic_annotation_mark_below_counts_with_the_marks_below() {
+    // kasra, subscript alef and turned damma below all draw below
+    let c = fragment("<p>\u{628}\u{650}\u{656}\u{8e3}</p>");
+    assert_eq!(c.html, "<p>\u{628}\u{650}\u{656}</p>");
+    assert!(c.shortened);
+}
+
+#[test]
+fn the_marchen_marks_are_marchens_own() {
+    // sgru and sgrung, with a Marchen letter and its subjoined letters and vowel signs
+    let sgrung = "\u{11c8d}\u{11c94}\u{11caa}\u{11cb2}\u{11cb5}";
+    let html = format!("<p><span style=\"font-size:32px\">{sgrung}</span></p>");
+    assert_eq!(fragment(&html).html, html);
+}
+
+#[test]
+fn indopak_waqf_signs_come_through_in_pairs_and_threes() {
+    for text in [
+        "\u{628}\u{64e}\u{6db}\u{6da}\u{6d6}",
+        "\u{628}\u{6db}\u{6da}",
+        "\u{628}\u{6d6}\u{6da}",
+    ] {
+        let html = format!("<p>{text}</p>");
+        assert_eq!(fragment(&html).html, html);
+    }
 }

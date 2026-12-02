@@ -51,6 +51,15 @@ const MAX_MARKS: u32 = 4;
 /// Generic marks keep two above the letter and two below or attached to it.
 const MAX_GENERIC_MARKS: u32 = 2;
 const MAX_OTHER_MARKS: u32 = 2;
+/// The IndoPak Quran puts up to three waqf signs on one letter (2:2, رَيْبَۛۚۖ).
+const MAX_WAQF: u32 = 3;
+/// Subjoined letters (Tibetan, Marchen) and below vowel signs (the Indic scripts) one letter keeps.
+const MAX_SUBJOINED: u32 = 3;
+const MAX_BELOW_VOWELS: u32 = 2;
+/// Letters stacked under a base by a virama or a subjoiner: two in real Southeast Asian text
+/// (Khmer ស្ត្រី), four in the Telugu and Kannada spelling of Sanskrit (కార్త్స్న్య).
+const MAX_STACKED: u32 = 2;
+const MAX_STACKED_DRAVIDIAN: u32 = 4;
 /// An attribute value that holds `&`, a quote, `<`, `>` or a character from U+0080 to U+00BF
 /// costs the sanitizer's writer time with the square of its length, and a rebuilt formatting
 /// element repeats it, so such a value is cut here: links and srcset by dropping them, since a cut
@@ -138,9 +147,48 @@ fn invisible(c: char) -> bool {
         || get_general_category(c) == GeneralCategory::Format
 }
 
+/// Viramas and subjoiners that put the next letter under the one before it, with how many letters
+/// one base keeps stacked this way. Devanagari-style viramas join letters sideways and are not here.
+fn stacker(c: char) -> Option<u32> {
+    match c {
+        '\u{c4d}' | '\u{ccd}' => Some(MAX_STACKED_DRAVIDIAN),
+        '\u{1039}' | '\u{17d2}' | '\u{1a60}' | '\u{1b44}' | '\u{1bab}' | '\u{a9c0}'
+        | '\u{11046}' | '\u{11133}' | '\u{11a47}' | '\u{11a99}' | '\u{11f42}' => Some(MAX_STACKED),
+        _ => None,
+    }
+}
+
+fn subjoined(c: char) -> bool {
+    matches!(c, '\u{f90}'..='\u{fbc}' | '\u{11c92}'..='\u{11ca7}' | '\u{11caa}'..='\u{11cb0}')
+}
+
+/// Vowel signs that hang under the letter in the Indic scripts (u, uu, vocalic r, rr, l, ll).
+fn below_vowel(c: char) -> bool {
+    matches!(
+        c,
+        '\u{941}'..='\u{944}'
+            | '\u{956}'
+            | '\u{957}'
+            | '\u{962}'
+            | '\u{963}'
+            | '\u{9c1}'..='\u{9c4}'
+            | '\u{9e2}'
+            | '\u{9e3}'
+            | '\u{a41}'
+            | '\u{a42}'
+            | '\u{ac1}'..='\u{ac4}'
+            | '\u{ae2}'
+            | '\u{ae3}'
+            | '\u{b41}'..='\u{b44}'
+            | '\u{b62}'
+            | '\u{b63}'
+    )
+}
+
 /// Where a nonspacing mark counts. Generic marks stack on any letter or reach far into the next
 /// line; deep marks belong to scripts whose real text puts up to four on a letter; the Arabic
-/// waqf signs and other annotation marks reach far above the line, one of each per letter; the
+/// waqf signs reach far above the line, three per letter at most (as in the IndoPak Quran), and
+/// other annotation marks one; the
 /// marks of every other script are limited to two.
 enum Class {
     Generic,
@@ -246,6 +294,15 @@ struct Run {
     waqf: u32,
     annotation: u32,
     spacing: u32,
+    subjoined: u32,
+    below_vowels: u32,
+    stacked: u32,
+    /// A stacker came last, so a letter that follows is stacked under the base.
+    pending: bool,
+    /// The base is Greek: a length mark, a breathing and an accent may all sit above it.
+    greek: bool,
+    /// Which of those three kinds are above so far (1, 2 and 4), 8 for anything else.
+    greek_kinds: u8,
 }
 
 impl Run {
@@ -260,19 +317,20 @@ impl Run {
             *slot = Some(d);
         }
         self.total += 1;
+        let ccc = CanonicalCombiningClassMapBorrowed::new().get_u8(d);
+        // By canonical combining class: 200 to 213, 218 to 226, 233 (double below) and 240 draw
+        // below, as do 29 and 32 (Arabic kasratan and kasra, which sit among the above classes);
+        // 214 and 216 are attached above, 228 above left, the rest above.
+        let low = matches!(ccc, 29 | 32 | 200..=213 | 218..=226 | 233 | 240);
         let within = match class(d) {
             Class::Generic => {
-                // By canonical combining class: 200 to 213, 218 to 226, 233 (double below) and 240
-                // draw below, as do 29 and 32 (Arabic kasratan and kasra, which sit among the
-                // above classes); 214, 216 and 228 are attached above, the rest above.
-                let ccc = CanonicalCombiningClassMapBorrowed::new().get_u8(d);
-                let side = if matches!(ccc, 29 | 32 | 200..=213 | 218..=226 | 233 | 240) {
-                    &mut self.below
+                if low {
+                    self.below += 1;
+                    self.below <= MAX_GENERIC_MARKS
                 } else {
-                    &mut self.above
-                };
-                *side += 1;
-                *side <= MAX_GENERIC_MARKS
+                    self.above += 1;
+                    self.above <= self.above_cap(d)
+                }
             }
             Class::Other => {
                 self.other += 1;
@@ -280,15 +338,65 @@ impl Run {
             }
             Class::Waqf => {
                 self.waqf += 1;
-                self.waqf <= 1
+                self.waqf <= MAX_WAQF
             }
             Class::Annotation => {
                 self.annotation += 1;
-                self.annotation <= 1
+                let mut within = self.annotation <= 1;
+                if low {
+                    self.below += 1;
+                    within &= self.below <= MAX_GENERIC_MARKS;
+                }
+                within
             }
-            Class::Deep => true,
+            Class::Deep => {
+                if subjoined(d) {
+                    self.subjoined += 1;
+                    self.subjoined <= MAX_SUBJOINED
+                } else if below_vowel(d) {
+                    self.below_vowels += 1;
+                    self.below_vowels <= MAX_BELOW_VOWELS
+                } else {
+                    true
+                }
+            }
         };
         within && self.total <= MAX_MARKS
+    }
+}
+
+impl Run {
+    /// A virama or subjoiner stacks the next letter under the base. Repeats are real here (Khmer
+    /// writes two), so only the count limits them.
+    fn stack(&mut self, limit: u32) -> bool {
+        self.stacked += 1;
+        self.total += 1;
+        self.pending = true;
+        self.stacked <= limit && self.total <= MAX_MARKS
+    }
+
+    /// Marks above that a letter keeps. Greek bases take a third when it completes a length mark,
+    /// a breathing and an accent, as in Ancient Greek grammar books.
+    fn above_cap(&mut self, d: char) -> u32 {
+        if !self.greek {
+            return MAX_GENERIC_MARKS;
+        }
+        let kind = match d {
+            '\u{304}' | '\u{306}' => 1,
+            '\u{313}' | '\u{314}' => 2,
+            '\u{300}' | '\u{301}' | '\u{342}' => 4,
+            _ => 8,
+        };
+        self.greek_kinds |= if self.greek_kinds & kind != 0 {
+            8
+        } else {
+            kind
+        };
+        if self.greek_kinds & 8 == 0 {
+            MAX_GENERIC_MARKS + 1
+        } else {
+            MAX_GENERIC_MARKS
+        }
     }
 }
 
@@ -313,13 +421,18 @@ fn cap_marks(run: &mut Run, text: &str, cut: &mut bool) -> String {
             let (mut base, mut marks, mut fits) = (false, *run, true);
             let mut earlier = run.seen;
             for d in nfd.normalize(c.encode_utf8(&mut buf)).chars() {
-                if is_mark(d) {
+                if let Some(limit) = stacker(d) {
+                    fits &= marks.stack(limit);
+                } else if marks.pending && get_general_category(d) == GeneralCategory::OtherLetter {
+                    marks.pending = false;
+                } else if is_mark(d) {
                     fits &= marks.add(d, &earlier);
                 } else if spacing_mark(d) {
                     marks.spacing += 1;
                     fits &= marks.spacing <= MAX_MARKS;
                 } else {
                     (base, marks, fits) = (true, Run::default(), true);
+                    marks.greek = d.script() == Script::Greek;
                     earlier = [None; 6];
                 }
             }
