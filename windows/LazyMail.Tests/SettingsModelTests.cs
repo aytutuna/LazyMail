@@ -186,6 +186,22 @@ public class SettingsModelTests
     }
 
     [Fact]
+    public async Task AnAnswerThatCameWhileNoPageWasOpenIsFoundOnReturn()
+    {
+        var answered = false;
+        var join = new JoinProgress(_ => Task.CompletedTask, _ => Task.FromResult(answered ? "4821" : null), Listed);
+        Assert.False(join.AnyWaiting);
+        await join.Allow("n1");
+
+        // The page is gone and the new device answers; nothing is told about it.
+        answered = true;
+
+        Assert.True(join.AnyWaiting);
+        Assert.Equal([("n1", "4821")], await join.Answered());
+        Assert.False(join.AnyWaiting);
+    }
+
+    [Fact]
     public async Task ADeniedRequestStopsWaiting()
     {
         var join = new JoinProgress(_ => Task.CompletedTask, _ => Task.FromResult<string?>("1234"), Listed);

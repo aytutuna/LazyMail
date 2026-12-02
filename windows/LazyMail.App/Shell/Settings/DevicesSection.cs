@@ -19,6 +19,12 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         if (e is CoreEvent.SettingsChanged or CoreEvent.JoinRequested or CoreEvent.JoinAnswered) await Guard(ShowAnswered);
     }
 
+    // JoinAnswered is sent once per request, so an answer that came while this page was away is found here.
+    protected override async Task Opened()
+    {
+        if (Join.AnyWaiting) await Guard(ShowAnswered);
+    }
+
     bool showingCodes;
 
     JoinProgress Join => Host.Join;

@@ -94,6 +94,8 @@ sealed class JoinProgress(Func<string, Task> offer, Func<string, Task<string?>> 
 
     public bool Waiting(string nonce) => waiting.Contains(nonce);
 
+    public bool AnyWaiting => waiting.Count > 0;
+
     public async Task Allow(string nonce)
     {
         await offer(nonce);

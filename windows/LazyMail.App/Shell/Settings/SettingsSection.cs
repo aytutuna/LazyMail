@@ -35,6 +35,7 @@ abstract class SettingsSection : UserControl
         {
             Ctx.Host.Event += OnEvent;
             await Rebuild();
+            await Opened();
         };
         Unloaded += (_, _) => Detach();
     }
@@ -48,6 +49,9 @@ abstract class SettingsSection : UserControl
 
     // Fills `into` with the controls for the current state of the core.
     protected abstract Task Fill(StackPanel into);
+
+    // Runs once the page is first drawn, for what an event could not do while the page was away.
+    protected virtual Task Opened() => Task.CompletedTask;
 
     // An event the section wants to redraw for; most do not.
     protected virtual bool Wants(CoreEvent e) => false;
