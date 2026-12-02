@@ -31,7 +31,6 @@ sealed class MailView : UserControl
     readonly TextBlock noticeText = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly Expander links = new() { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(8, 0, 8, 4) };
     readonly StackPanel linkRows = new() { Spacing = 6 };
-    readonly Button allow = new() { Content = Strings.Get("MailAllowImages") };
     readonly bool check;
     string? profile;
     Task<CoreWebView2Environment>? environmentUsed;
@@ -60,10 +59,7 @@ sealed class MailView : UserControl
     public MailView(bool check = false)
     {
         this.check = check;
-        AutomationProperties.SetName(allow, Strings.Get("MailAllowImages"));
-        allow.Click += (_, _) => AllowImages();
         notice.Children.Add(noticeText);
-        notice.Children.Add(allow);
         HookView();
         ActualThemeChanged += (_, _) => Refresh();
         // A view that leaves the tree gives its browser process back; it is not shown again.
@@ -75,10 +71,25 @@ sealed class MailView : UserControl
     void HookView()
     {
         AutomationProperties.SetName(view, Strings.Get("MailViewName"));
+        view.PointerWheelChanged += (_, e) => ScrollOuter(e);
         view.SizeChanged += (_, e) =>
         {
             if (e.NewSize.Width != width) Remeasure(e.NewSize.Width);
         };
+    }
+
+    // The web view is as tall as its email, so the page never scrolls and the wheel would stop here.
+    // It goes to the scroll viewer that holds the view.
+    void ScrollOuter(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        for (DependencyObject? at = this; at is not null; at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at))
+        {
+            if (at is not ScrollViewer scroller) continue;
+            var delta = e.GetCurrentPoint(this).Properties.MouseWheelDelta;
+            scroller.ChangeView(null, scroller.VerticalOffset - delta, null, true);
+            e.Handled = true;
+            return;
+        }
     }
 
     // Ends the view for good: a render that is waiting for the page is completed as failed, the
@@ -339,13 +350,11 @@ sealed class MailView : UserControl
         if (failedNotice)
         {
             noticeText.Text = Strings.Get("MailViewFailed");
-            allow.Visibility = Visibility.Collapsed;
             notice.Visibility = Visibility.Visible;
             return;
         }
         var remote = mail?.RemoteImages ?? 0;
         noticeText.Text = string.Format(Strings.Get("MailImagesBlocked"), remote);
-        allow.Visibility = Visibility.Visible;
         notice.Visibility = remote > 0 && !imagesAllowed ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -426,7 +435,12 @@ sealed class MailView : UserControl
             if (e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.RenderProcessExited
                 or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive or CoreWebView2ProcessFailedKind.BrowserProcessExited))
                 return;
-            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) browserGone = true;
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+            {
+                browserGone = true;
+                // Views made from now on, in the same thread or another, must not get the dead one.
+                if (environmentUsed is not null) WebEnvironment.Reset(environmentUsed);
+            }
             failure.TrySetResult();
             loaded?.TrySetResult(false);
             ShowFailure();

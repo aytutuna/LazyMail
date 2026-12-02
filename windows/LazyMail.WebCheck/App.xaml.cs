@@ -16,6 +16,7 @@ public partial class App : Application
     readonly List<string> messages = [];
     readonly List<LinkDecision> links = [];
     Grid stage = new();
+    Window? host;
 
     public App()
     {
@@ -30,7 +31,7 @@ public partial class App : Application
         {
             var shown = new TaskCompletionSource();
             stage.Loaded += (_, _) => shown.TrySetResult();
-            Window window = new() { Content = stage };
+            Window window = host = new() { Content = stage };
             window.Activate();
             await shown.Task;
             await Check();
@@ -68,7 +69,9 @@ public partial class App : Application
         await LostProcesses();
         await ClosedWhileLoading();
         await ViewsAreGivenBack();
+        await WheelScrollsTheThread();
         await BrowserLostWhileHeld();
+        await NewViewAfterBrowserLost();
     }
 
     // A page with no policy header of its own asks for every kind of subresource there is. The
@@ -547,6 +550,42 @@ public partial class App : Application
         Expect(names.Count <= 3, $"profile names are reused ({names.Count} used)");
     }
 
+    // The wheel over an email scrolls the thread that holds it, as it does anywhere else in the
+    // reading pane. The wheel is sent to the screen the way a mouse does.
+    async Task WheelScrollsTheThread()
+    {
+        var thread = new ScrollViewer { Height = 400 };
+        var column = new StackPanel();
+        thread.Content = column;
+        stage.Children.Add(thread);
+        var views = new List<MailView>();
+        for (var i = 0; i < 3; i++)
+        {
+            var view = new MailView();
+            views.Add(view);
+            column.Children.Add(view);
+            await view.Show(new MailContent("<div style=\"height:900px\">tall</div>", [], 0, false));
+        }
+        await Task.Delay(500);
+        var middle = views[0].TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(views[0].ActualWidth / 2, 50));
+        var scale = views[0].XamlRoot.RasterizationScale;
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(host!);
+        var origin = new NativeMouse.Point();
+        NativeMouse.ClientToScreen(hwnd, ref origin);
+        NativeMouse.SetForegroundWindow(hwnd);
+        NativeMouse.SetCursorPos(origin.X + (int)(middle.X * scale), origin.Y + (int)(middle.Y * scale));
+        await Task.Delay(300);
+        var before = thread.VerticalOffset;
+        for (var i = 0; i < 3; i++)
+        {
+            NativeMouse.mouse_event(0x0800, 0, 0, unchecked((uint)-120), UIntPtr.Zero);
+            await Task.Delay(150);
+        }
+        Expect(await WaitFor(() => thread.VerticalOffset > before, 3000), $"the wheel over an email scrolls the thread (offset {before} to {thread.VerticalOffset})");
+        stage.Children.Remove(thread);
+        foreach (var view in views) view.Close();
+    }
+
     // The browser process dies while the host still owes the page an answer. The late answer cannot be
     // given any more, and that must not take this process down; Show finishes and shows the failure.
     // The web view environment is gone afterwards, so this runs last.
@@ -570,6 +609,24 @@ public partial class App : Application
         Expect(await Task.WhenAny(again, Task.Delay(30000)) == again && view.ContentHeight > 0, "an email shows again after the browser process was lost");
         Expect(view.NoticeText != Strings.Get("MailViewFailed") || !view.NoticeShown, "the failure notice is gone once the email shows again");
         stage.Children.Remove(view);
+    }
+
+    // In a thread each email has a view of its own, and the one that saw the crash is closed when the
+    // person picks another conversation. The next view must still get a working browser.
+    async Task NewViewAfterBrowserLost()
+    {
+        var lost = new MailView(check: true);
+        stage.Children.Add(lost);
+        await lost.Show(new MailContent("<p>before</p>", [], 0, false));
+        Expect(await Kill(lost.Core!, CoreWebView2ProcessKind.Browser) > 0, "the browser process was killed under a view that is then closed");
+        Expect(await WaitFor(() => lost.NoticeShown && lost.NoticeText == Strings.Get("MailViewFailed")), "the view that saw the browser process go shows the failure");
+        lost.Close();
+        stage.Children.Remove(lost);
+        var fresh = new MailView(check: true);
+        stage.Children.Add(fresh);
+        var shown = fresh.Show(new MailContent("<p>after</p>", [], 0, false));
+        Expect(await Task.WhenAny(shown, Task.Delay(30000)) == shown && fresh.ContentHeight > 0 && !fresh.NoticeShown, "a new view shows an email after another view lost the browser process");
+        stage.Children.Remove(fresh);
     }
 
     static async Task<int> Kill(CoreWebView2 web, CoreWebView2ProcessKind kind)
