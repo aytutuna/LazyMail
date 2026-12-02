@@ -49,10 +49,12 @@ foreach ($case in $cases) {
     $keyTarget = "Alazy:$local\Alazy"
     $process = Start-Process $Exe -PassThru
     try {
+        # The fixture build also opens a small tools window, so the main one is found by its title.
+        $mine = New-Object Windows.Automation.PropertyCondition($auto::ProcessIdProperty, $process.Id)
+        $main = New-Object Windows.Automation.PropertyCondition($auto::NameProperty, 'Alazy')
         $window = Find-Until {
-            $process.Refresh()
             if ($process.HasExited) { throw "$Exe stopped with exit code $($process.ExitCode)" }
-            if ($process.MainWindowHandle -ne 0) { $auto::FromHandle($process.MainWindowHandle) }
+            $auto::RootElement.FindFirst($scope::Children, (New-Object Windows.Automation.AndCondition($mine, $main)))
         } $Seconds
         if (-not $window) { throw "no window for $($case.State)" }
         $gear = Find-Until { Find-ById $window 'SettingsButton' } $Seconds
