@@ -74,6 +74,7 @@ public sealed partial class InboxPage : Page
         thread.Visibility = Visibility.Collapsed;
         MailHost.Children.Add(thread);
         pager = new Pager<MailRow>(PageSize, source.Fetch, r => r.Key);
+        source.Loaded = () => pager.Items;
         List.ItemsSource = pager.Items;
         host.Event += OnCore;
         ready = true;

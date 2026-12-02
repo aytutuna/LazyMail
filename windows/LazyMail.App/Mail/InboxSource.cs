@@ -6,8 +6,9 @@ namespace LazyMail;
 // so on), or their single messages merged by date.
 sealed class InboxSource(CoreHost host)
 {
-    // How far each account has been read, for the single-message list.
-    readonly Dictionary<string, int> position = [];
+    // The rows the list holds now. An account is read on from the rows of it that are in the list,
+    // so rows taken out by archiving or deleting are not skipped over.
+    public Func<IEnumerable<MailRow>> Loaded { get; set; } = () => [];
 
     public string Role { get; set; } = "inbox";
 
@@ -23,10 +24,10 @@ sealed class InboxSource(CoreHost host)
         return await FetchMessages(offset, limit);
     }
 
-    // The newest of what each account has next, `limit` of them; an account moves on only by what was taken from it.
+    // The newest of what each account has next, `limit` of them.
     async Task<IReadOnlyList<MailRow>> FetchMessages(int offset, int limit)
     {
-        if (offset == 0) position.Clear();
+        var position = offset == 0 ? new Dictionary<string, int>() : Loaded().GroupBy(r => r.AccountId).ToDictionary(g => g.Key, g => g.Count());
         var role = Role;
         var candidates = await host.Read(c =>
         {
@@ -41,9 +42,7 @@ sealed class InboxSource(CoreHost host)
             }
             return found;
         });
-        var taken = candidates.OrderByDescending(x => x.Message.Date).Take(limit).ToList();
-        foreach (var (account, _) in taken) position[account] = position.GetValueOrDefault(account) + 1;
-        return taken.Select(x => MailRow.Of(x.Account, x.Message)).ToList();
+        return candidates.OrderByDescending(x => x.Message.Date).Take(limit).Select(x => MailRow.Of(x.Account, x.Message)).ToList();
     }
 
     // The folders a message of this account can be moved to.
