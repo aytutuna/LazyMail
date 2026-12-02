@@ -91,10 +91,11 @@
   <data name="DevicesStartNewKey" xml:space="preserve"><value>Start a new key</value></data>
   <data name="DevicesNewKeyAsk" xml:space="preserve"><value>A new key leaves the devices that cannot join again without your settings: {0}. {1} changes in the settings folder are lost. This cannot be undone.</value></data>
   <data name="DevicesNoOthers" xml:space="preserve"><value>no other device wrote to the folder</value></data>
+  <data name="DevicesOffersFailed" xml:space="preserve"><value>Could not check for answers from other devices. Check the connection and open this page again.</value></data>
   <data name="DevicesRequestsFailed" xml:space="preserve"><value>Could not check for requests from new devices. Check the connection and open this page again.</value></data>
   <data name="DevicesRequests" xml:space="preserve"><value>Devices asking to join</value></data>
   <data name="DevicesRequest" xml:space="preserve"><value>{0} wants to join.</value></data>
-  <data name="DevicesWaiting" xml:space="preserve"><value>Waiting for {0} to answer. A code to read out appears here as soon as it does.</value></data>
+  <data name="DevicesWaiting" xml:space="preserve"><value>Waiting for {0} to answer. A code to read out appears here within a minute of its answer, or press Check again.</value></data>
   <data name="DevicesCheckAgain" xml:space="preserve"><value>Check again</value></data>
   <data name="DevicesCheckAgainNamed" xml:space="preserve"><value>Check again for {0}</value></data>
   <data name="DevicesLookAlikeRequest" xml:space="preserve"><value>Another request has the same name. Check on the device itself that this one is yours.</value></data>

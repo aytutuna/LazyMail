@@ -9,14 +9,14 @@ namespace LazyMail;
 sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "SettingsDevices")
 {
     protected override bool Wants(CoreEvent e) =>
-        e is CoreEvent.SettingsChanged or CoreEvent.JoinRequested or CoreEvent.NeedsRejoin or CoreEvent.KeyConflict
+        e is CoreEvent.SettingsChanged or CoreEvent.JoinRequested or CoreEvent.JoinAnswered or CoreEvent.NeedsRejoin or CoreEvent.KeyConflict
             or CoreEvent.KeyReplaced or CoreEvent.LeaseChanged;
 
     // The code dialog opens as soon as a new device has answered, without waiting for a button.
     protected override async Task Handle(CoreEvent e)
     {
         await base.Handle(e);
-        if (e is CoreEvent.SettingsChanged or CoreEvent.JoinRequested) await Guard(ShowAnswered);
+        if (e is CoreEvent.SettingsChanged or CoreEvent.JoinRequested or CoreEvent.JoinAnswered) await Guard(ShowAnswered);
     }
 
     bool showingCodes;
@@ -76,7 +76,18 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
                 await Save(c => c.PullSettings());
                 await Rebuild();
             })));
-        foreach (var offer in await Host.Read(c => c.JoinOffers()))
+        JoinOffer[] offers;
+        try
+        {
+            offers = await Host.Read(c => c.JoinOffers());
+        }
+        catch (CoreException)
+        {
+            // Offline, say: the buttons above still work and the rest of the page shows.
+            panel.Children.Add(Note(Strings.Get("DevicesOffersFailed")));
+            return panel;
+        }
+        foreach (var offer in offers)
         {
             var typed = new TextBox { Header = string.Format(Strings.Get("DevicesTypeCode"), offer.Name), MinWidth = 160 };
             AutomationProperties.SetName(typed, string.Format(Strings.Get("DevicesTypeCode"), offer.Name));
