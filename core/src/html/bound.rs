@@ -13,6 +13,7 @@ use html5ever::driver::{parse_fragment, ParseOpts};
 use html5ever::interface::tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
 use html5ever::tendril::{StrTendril, TendrilSink};
 use html5ever::{local_name, ns, Attribute, LocalName, QualName};
+use icu_normalizer::properties::CanonicalCombiningClassMapBorrowed;
 use icu_normalizer::DecomposingNormalizer;
 use unicode_general_category::{get_general_category, GeneralCategory};
 use unicode_script::{Script, UnicodeScript};
@@ -47,6 +48,7 @@ const CHUNK: usize = 64;
 /// Nonspacing marks one base letter keeps in a fragment, and the parts of them that the generic
 /// and the other-script classes may take (see `Class`). Spacing marks have their own count.
 const MAX_MARKS: u32 = 4;
+/// Generic marks keep two above the letter and two below or attached to it.
 const MAX_GENERIC_MARKS: u32 = 2;
 const MAX_OTHER_MARKS: u32 = 2;
 /// An attribute value that holds `&`, a quote, `<`, `>` or a character from U+0080 to U+00BF
@@ -235,7 +237,8 @@ struct Run {
     /// The nonspacing marks kept, to drop a repeat.
     seen: [Option<char>; 6],
     total: u32,
-    generic: u32,
+    above: u32,
+    below: u32,
     other: u32,
     waqf: u32,
     annotation: u32,
@@ -254,8 +257,16 @@ impl Run {
         self.total += 1;
         let within = match class(d) {
             Class::Generic => {
-                self.generic += 1;
-                self.generic <= MAX_GENERIC_MARKS
+                // Canonical combining class 233 is double below, though it sits among the above
+                // classes; 200 to 228 and 240 are below or attached.
+                let ccc = CanonicalCombiningClassMapBorrowed::new().get_u8(d);
+                let side = if matches!(ccc, 200..=228 | 233 | 240) {
+                    &mut self.below
+                } else {
+                    &mut self.above
+                };
+                *side += 1;
+                *side <= MAX_GENERIC_MARKS
             }
             Class::Other => {
                 self.other += 1;

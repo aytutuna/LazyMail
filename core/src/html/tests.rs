@@ -1417,7 +1417,7 @@ fn a_precomposed_letter_counts_its_own_diacritics() {
     let c = fragment("<p>\u{1ea4}\u{303}\u{309}</p>");
     assert_eq!(c.html, "<p>\u{1ea4}</p>");
     let c = fragment("<p>\u{1ea0}\u{302}\u{301}\u{303}</p>");
-    assert_eq!(c.html, "<p>\u{1ea0}\u{302}</p>");
+    assert_eq!(c.html, "<p>\u{1ea0}\u{302}\u{301}</p>");
 }
 
 #[test]
@@ -2085,4 +2085,31 @@ fn a_dropped_remote_img_src_is_still_counted() {
     for c in both(&html) {
         assert_eq!(c.remote_images, 1);
     }
+}
+
+#[test]
+fn decomposed_greek_and_lithuanian_keep_their_marks() {
+    for text in [
+        "\u{3c9}\u{314}\u{342}\u{345}",
+        "\u{3b7}\u{313}\u{342}\u{345}",
+        "v\u{12f}\u{307}\u{303}s",
+        "a\u{303}\u{330}\u{301}",
+        "a\u{365}\u{369}\u{35c}\u{362}",
+    ] {
+        let html = format!("<p>{text}</p>");
+        for c in both(&html) {
+            assert_eq!(c.html, html);
+            assert!(!c.shortened);
+        }
+    }
+}
+
+#[test]
+fn generic_marks_are_capped_on_each_side() {
+    let three_above = fragment("<p>a\u{300}\u{301}\u{302}</p>");
+    assert_eq!(three_above.html, "<p>a\u{300}\u{301}</p>");
+    let three_below = fragment("<p>a\u{316}\u{317}\u{318}</p>");
+    assert_eq!(three_below.html, "<p>a\u{316}\u{317}</p>");
+    let mixed = fragment("<p>a\u{300}\u{316}\u{301}\u{317}\u{302}\u{318}</p>");
+    assert_eq!(mixed.html, "<p>a\u{300}\u{316}\u{301}\u{317}</p>");
 }
