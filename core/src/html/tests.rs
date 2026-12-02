@@ -2207,3 +2207,17 @@ fn an_arabic_letter_cannot_keep_four_marks_that_all_draw_below() {
     let above = "<p>o\u{31b}\u{1dce}\u{301}\u{302}</p>";
     assert_eq!(fragment(above).html, "<p>o\u{31b}\u{1dce}</p>");
 }
+
+#[test]
+fn dropping_a_mark_says_the_text_was_shortened() {
+    for html in [
+        "<p>a\u{300}\u{301}\u{302}</p>",
+        "<p>\u{628}\u{6d6}\u{6d7}</p>",
+        "<p>a\u{301}\u{301}</p>",
+        "<img alt=\"a\u{300}\u{301}\u{302}\" title=\"x\">",
+    ] {
+        assert!(fragment(html).shortened, "{html}");
+    }
+    let kept = fragment("<p>a\u{300}\u{316}</p><img alt=\"\u{628}\u{64e}\">");
+    assert!(!kept.shortened);
+}

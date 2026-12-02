@@ -294,8 +294,9 @@ impl Run {
 
 /// The text without the marks a base letter has too many of (a repeated nonspacing mark, one past
 /// its class's cap or the four in all, a spacing mark past four), counting a letter written out in
-/// parts by its decomposition and carrying `run` on into the next text.
-fn cap_marks(run: &mut Run, text: &str) -> String {
+/// parts by its decomposition and carrying `run` on into the next text. `cut` is set when a mark
+/// was dropped.
+fn cap_marks(run: &mut Run, text: &str, cut: &mut bool) -> String {
     let nfd = DecomposingNormalizer::new_nfd();
     let mut out = String::with_capacity(text.len());
     let mut buf = [0; 4];
@@ -325,6 +326,8 @@ fn cap_marks(run: &mut Run, text: &str) -> String {
             if base || fits {
                 *run = marks;
                 out.push(c);
+            } else {
+                *cut = true;
             }
         }
     }
@@ -720,7 +723,7 @@ impl Writer {
             value = Cow::Owned(value[..end].to_string());
         }
         if self.opts.marks && name.ns == ns!() && matches!(&*name.local, "alt" | "title") {
-            value = Cow::Owned(cap_marks(&mut Run::default(), &value));
+            value = Cow::Owned(cap_marks(&mut Run::default(), &value, &mut self.cut));
         }
         Some(value)
     }
@@ -825,7 +828,7 @@ fn write(dom: &Dom, opts: Opts, input: usize) -> (String, bool) {
                     w.out.push_str(t);
                     w.run_len = 0;
                 } else if opts.marks {
-                    let capped = cap_marks(&mut run, t);
+                    let capped = cap_marks(&mut run, t, &mut w.cut);
                     w.text(&capped);
                 } else {
                     w.text(t);
