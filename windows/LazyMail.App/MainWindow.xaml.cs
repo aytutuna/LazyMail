@@ -53,8 +53,20 @@ public sealed partial class MainWindow : Window
     }
 
     // The caption buttons follow the system theme unless told, which shows when the app forces its own.
-    void MatchCaptionButtons() =>
-        AppWindow.TitleBar.ButtonForegroundColor = Root.ActualTheme == ElementTheme.Dark ? Colors.White : Colors.Black;
+    // Forcing a theme leaves the caption buttons' hover and inactive colors on the system's, which
+    // can be unreadable against the other theme.
+    void MatchCaptionButtons()
+    {
+        var dark = Root.ActualTheme == ElementTheme.Dark;
+        var text = dark ? Colors.White : Colors.Black;
+        var bar = AppWindow.TitleBar;
+        bar.ButtonForegroundColor = text;
+        bar.ButtonHoverForegroundColor = text;
+        bar.ButtonPressedForegroundColor = text;
+        bar.ButtonInactiveForegroundColor = dark ? ColorHelper.FromArgb(255, 150, 150, 150) : ColorHelper.FromArgb(255, 120, 120, 120);
+        bar.ButtonHoverBackgroundColor = ColorHelper.FromArgb(26, text.R, text.G, text.B);
+        bar.ButtonPressedBackgroundColor = ColorHelper.FromArgb(51, text.R, text.G, text.B);
+    }
 
     internal void BringForward()
     {
