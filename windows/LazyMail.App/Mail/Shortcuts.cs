@@ -27,6 +27,15 @@ sealed class Shortcuts
 {
     bool afterG;
 
+    // The characters that are not a key of their own on every layout: # is Shift+3 on a US keyboard
+    // and elsewhere something else, so it is matched by what the key typed.
+    public MailCommand? Typed(char c)
+    {
+        if (c != '#') return null;
+        afterG = false;
+        return MailCommand.Delete;
+    }
+
     public MailCommand? Press(VirtualKey key, bool shift, bool ctrlOrAlt = false)
     {
         var wasG = afterG;
@@ -48,7 +57,6 @@ sealed class Shortcuts
         {
             return key switch
             {
-                VirtualKey.Number3 => MailCommand.Delete,
                 VirtualKey.I => MailCommand.MarkRead,
                 VirtualKey.U => MailCommand.MarkUnread,
                 _ => null,

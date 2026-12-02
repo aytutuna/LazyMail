@@ -47,6 +47,7 @@ public sealed partial class InboxPage : Page
     {
         InitializeComponent();
         KeyDown += OnKey;
+        CharacterReceived += OnCharacter;
         foreach (var (boxRole, name) in Mailboxes) Mailbox.Items.Add(new ComboBoxItem { Content = Strings.Get(name), Tag = boxRole });
         Mailbox.SelectedIndex = 0;
         ReadButton.Label = Strings.Get("ReadButtonUnread");
@@ -496,6 +497,14 @@ public sealed partial class InboxPage : Page
         e.Handled = true;
         // A key held down repeats; only moving along the list is meant to.
         if (e.KeyStatus.WasKeyDown && command is not (MailCommand.NextRow or MailCommand.PreviousRow)) return;
+        Run(command);
+    }
+
+    void OnCharacter(UIElement sender, CharacterReceivedRoutedEventArgs e)
+    {
+        if (FocusManager.GetFocusedElement(XamlRoot) is TextBox or PasswordBox or ComboBox or RichEditBox) return;
+        if (e.KeyStatus.WasKeyDown || shortcuts.Typed(e.Character) is not { } command) return;
+        e.Handled = true;
         Run(command);
     }
 

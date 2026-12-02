@@ -18,7 +18,6 @@ public class ShortcutTests
         Assert.Equal(expected, new Shortcuts().Press(key, shift: false));
 
     [Theory]
-    [InlineData(VirtualKey.Number3, MailCommand.Delete)]
     [InlineData(VirtualKey.I, MailCommand.MarkRead)]
     [InlineData(VirtualKey.U, MailCommand.MarkUnread)]
     public void MapsTheShiftedKeys(VirtualKey key, MailCommand expected) =>
@@ -62,6 +61,16 @@ public class ShortcutTests
         var s = new Shortcuts();
         Assert.Null(s.Press(VirtualKey.E, shift: false, ctrlOrAlt: true));
         Assert.Null(s.Press(VirtualKey.Z, shift: false, ctrlOrAlt: true));
+    }
+
+    [Fact]
+    public void HashDeletesWhicheverKeyTypedIt()
+    {
+        var s = new Shortcuts();
+        Assert.Equal(MailCommand.Delete, s.Typed('#'));
+        Assert.Null(s.Typed('3'));
+        // Shift+3 alone says nothing: on another layout that key is not #.
+        Assert.Null(s.Press(VirtualKey.Number3, shift: true));
     }
 
     [Fact]
