@@ -183,7 +183,7 @@ try {
         $deadline = (Get-Date).AddSeconds(6)
         while (@((Offered) -match '^Save photo\d+\.png$').Count -eq 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
         if (@((Offered) -match '^Save photo\d+\.png$').Count -gt 0) { break }
-        Write-Host "attempt $attempt: no photo offered, opening the conversation again"
+        Write-Host "attempt ${attempt}: no photo offered, opening the conversation again"
         $other = (List-Items $window) | Where-Object { $_.Current.Name -ne $rowName } | Select-Object -First 1
         Select-It $other
         Start-Sleep -Seconds 1
