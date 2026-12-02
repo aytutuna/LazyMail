@@ -1,9 +1,13 @@
 #!/bin/bash
 # Apple jobs of the CI (macos, ios, store-apple). They run on the Mac, not on GitHub:
 #   scripts/apple-ci.sh [sha]
-# Works in a detached checkout of ~/LazyMail at the sha (default: HEAD of the checkout this
-# script sits in), so other sessions' work trees are untouched. Prints one result line per
-# job and exits non-zero if a job failed. Only one run at a time (~/apple-ci.lock).
+# Works in its own checkout, ~/LazyMail-ci (cloned on first use), detached at the sha
+# (default: HEAD of the checkout this script sits in). The checkout is cleaned before and
+# after, except its target/, which stays so the Rust build is incremental. Build products
+# and DerivedData go in a temp folder that is removed at the end. Uses the simulator named
+# Alazy (created if missing) and shuts down only that one. One run at a time, through
+# ~/apple-ci.lock. Prints one result line per job. Exit 0 all passed, 3 passed with
+# something not run (the macOS UI test without the console), 1 a failure, 2 setup problem.
 
 REPO_URL=https://github.com/aytutuna/LazyMail.git
 SRC=$HOME/LazyMail-ci
