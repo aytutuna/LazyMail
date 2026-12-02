@@ -99,7 +99,8 @@ public sealed partial class MainWindow : Window
         settingsWindow.Activate();
     }
 
-    // Sizes saved while the app was not DPI aware were in other units; they are left out.
+    // Version 2 marks layouts saved by DPI-aware builds (ci/m4-dpi); sizes saved before were in other
+    // units and are left out.
     const int LayoutVersion = 2;
 
     void RestoreLayout()
