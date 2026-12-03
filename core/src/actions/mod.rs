@@ -20,8 +20,8 @@ use crate::error::{invalid, not_found, CoreError, Result};
 use crate::onserver::on_server;
 use crate::organize::UndoResult;
 use crate::shared::{AccountRt, Shared};
-use crate::views::role_folder;
 use crate::types::{MailView, ViewInfo};
+use crate::views::role_folder;
 
 pub use types::*;
 
