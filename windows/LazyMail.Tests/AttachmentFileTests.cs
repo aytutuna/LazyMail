@@ -140,6 +140,14 @@ public class AttachmentFileTests
         Assert.Equal((label, extension), AttachmentFile.SaveType(name, "All files"));
 
     [Theory]
+    [InlineData("report.pdf", "report")]
+    [InlineData("Scan 02.12 final", "Scan 02.12 final")]
+    [InlineData("data.abcdefghijklmnopq", "data.abcdefghijklmnopq")]
+    [InlineData("README", "README")]
+    public void SuggestsTheNameTheTypeLeavesWhole(string name, string suggested) =>
+        Assert.Equal(suggested, AttachmentFile.SuggestedName(name));
+
+    [Theory]
     [InlineData(0u, "0 B")]
     [InlineData(1023u, "1023 B")]
     [InlineData(1024u, "1 KB")]

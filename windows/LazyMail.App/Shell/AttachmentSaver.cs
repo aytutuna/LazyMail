@@ -16,7 +16,7 @@ static class AttachmentSaver
         {
             if (AttachmentFile.Warns(name) && !await Confirm(root, name)) return "";
 
-            var picker = new FileSavePicker { SuggestedFileName = Path.GetFileNameWithoutExtension(name) };
+            var picker = new FileSavePicker { SuggestedFileName = AttachmentFile.SuggestedName(name) };
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(owner));
             var (label, extension) = AttachmentFile.SaveType(name, Strings.Get("AttachmentAnyFile"));
             picker.FileTypeChoices.Add(label, [extension]);
