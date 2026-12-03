@@ -69,6 +69,13 @@ static class Fixture
         var messages = await Time("conversation messages", c => c.ThreadMessages(account, newest.ThreadId));
         await Time("one message", c => c.Message(account, messages[^1].Id));
         await Time("cleaned HTML of one message", c => c.MessageHtml(account, messages[^1].Id));
+        await Time("views", c => c.Views(account));
+        var trashed = await Time("first page of Trash conversations", c => c.AllThreads("trash", 0, 50));
+        if (trashed.Length > 0)
+        {
+            var inTrash = trashed[0].Thread;
+            await Time("open a Trash conversation", c => c.ThreadMessages(account, inTrash.ThreadId));
+        }
         File.WriteAllLines(file, lines);
     }
 
