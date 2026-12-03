@@ -66,11 +66,13 @@ static class AttachmentFile
     }
 
     // The one file type the save picker offers: the file's own, or "All files" for a name with
-    // no extension, which the picker takes as ".".
+    // no extension, which the picker takes as ".". The picker rejects an extension with anything
+    // but letters and digits, and a cleaned name like "Scan 02.12 final" can end in one.
     public static (string Label, string Extension) SaveType(string name, string anyFile)
     {
         var extension = Path.GetExtension(name);
-        return extension.Length > 0 ? (extension.TrimStart('.').ToUpperInvariant(), extension) : (anyFile, ".");
+        var plain = extension.Length is > 1 and <= 17 && extension.Skip(1).All(char.IsAsciiLetterOrDigit);
+        return plain ? (extension.TrimStart('.').ToUpperInvariant(), extension) : (anyFile, ".");
     }
 
     public static string SizeText(uint bytes) => bytes switch

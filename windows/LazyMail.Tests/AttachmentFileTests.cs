@@ -132,6 +132,10 @@ public class AttachmentFileTests
     [InlineData("archive.tar.gz", "GZ", ".gz")]
     [InlineData("Makefile", "All files", ".")]
     [InlineData("attachment", "All files", ".")]
+    [InlineData("Scan 02.12 final", "All files", ".")]
+    [InlineData("Notes v1.2 draft", "All files", ".")]
+    [InlineData("data.abcdefghijklmnopq", "All files", ".")]
+    [InlineData("data.abcdefghijklmnop", "ABCDEFGHIJKLMNOP", ".abcdefghijklmnop")]
     public void OffersTheFilesOwnTypeOrAllFiles(string name, string label, string extension) =>
         Assert.Equal((label, extension), AttachmentFile.SaveType(name, "All files"));
 
