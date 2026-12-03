@@ -73,10 +73,10 @@ const MAX_TALL_WITH_ANNOTATION: u32 = 3;
 /// fatha and four waqf signs (نَۚۛۖۙ), sums to 400 here. A second mark above the letter (a shadda
 /// beside a harakah) adds its own rise.
 const MAX_TALL_HEIGHT: u32 = 400;
-/// How far the marks under an Arabic or Latin letter reach, in half-marks: an ordinary mark below
-/// is 2, the deep ones (`draws_deep`) 3. A kasra, a hamza below and U+06ED, as in ي ِ ٕ ۭ, are
-/// the most real text has.
-const MAX_LOW_WEIGHT: u32 = 7;
+/// How far the marks under an Arabic or Latin letter reach together, by `low_weight`: a kasratan
+/// and U+06ED (حٍۭ, 22.8 px) and a kasra, a hamza below and U+06ED (ي ِ ٕ ۭ) are the most real
+/// text has.
+const MAX_LOW_WEIGHT: u32 = 210;
 /// How far the marks below a Syriac letter reach together, by `syriac_low` (fitted to rendered
 /// stacks on dalath): the Peshitta's dalath with a vowel, a line and a dot below, 18 px.
 const MAX_SYRIAC_LOW: u32 = 137;
@@ -224,26 +224,24 @@ fn second_above(c: char) -> u32 {
     }
 }
 
-/// Marks below that draw about as deep as U+0656 (U+06ED and U+06E3 reach 13 and 11 px on a nun).
-fn draws_deep(c: char) -> bool {
-    matches!(
-        c,
-        '\u{656}'
-            | '\u{6e3}'
-            | '\u{6ed}'
-            | '\u{8d9}'
-            | '\u{8e3}'
-            | '\u{8e9}'
-            | '\u{8f9}'
-            | '\u{8fa}'
-    )
-}
-
+/// How far a mark below a letter reaches, in tenths of a px at 32 px, each fitted to rendered
+/// stacks on ح and ي (the marks overlap, so the sums run a little above the drawn depth). Marks
+/// not listed take the common 80.
 fn low_weight(c: char) -> u32 {
-    if draws_deep(c) {
-        3
-    } else {
-        2
+    match c {
+        '\u{8cf}'..='\u{8d3}' => 30,
+        '\u{650}' => 35,
+        '\u{61a}' | '\u{8ed}'..='\u{8ef}' => 50,
+        '\u{655}' => 55,
+        '\u{8e6}' => 60,
+        '\u{8f2}' => 65,
+        '\u{8f6}' => 85,
+        '\u{65c}' => 90,
+        '\u{6ea}' | '\u{8e9}' | '\u{8fa}' => 100,
+        '\u{8f9}' => 105,
+        '\u{656}' | '\u{6e3}' | '\u{6ed}' | '\u{8e3}' => 120,
+        '\u{8d9}' => 155,
+        _ => 80,
     }
 }
 

@@ -2350,7 +2350,12 @@ fn an_arabic_annotation_mark_below_counts_with_the_marks_below() {
         "<p>\u{628}\u{65f}\u{8d9}\u{656}</p>",
     ] {
         let c = fragment(html);
-        assert_eq!(c.html, html.replace('\u{656}', ""));
+        let below = c
+            .html
+            .chars()
+            .filter(|m| matches!(m, '\u{656}' | '\u{8d9}'))
+            .count();
+        assert!(below <= 1, "{}", c.html);
         assert!(c.shortened);
     }
 }
@@ -3016,20 +3021,45 @@ fn a_tibetan_vowel_below_that_is_a_compatibility_mark_counts_as_one_below() {
 }
 
 #[test]
+fn arabic_marks_below_are_weighed_by_the_depth_they_are_drawn_at() {
+    let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+    // a hamza below under the other marks pushes them down: each of these reached 31 px or more
+    for text in [
+        "\u{62d}\u{655}\u{6ea}\u{8d9}",
+        "\u{62d}\u{655}\u{65c}\u{8d9}",
+        "\u{62d}\u{655}\u{8d9}\u{8f6}",
+        "\u{62d}\u{64d}\u{655}\u{8d9}",
+    ] {
+        let c = fragment(&span(text));
+        assert!(c.shortened, "{text:?}");
+        assert!(
+            !c.html
+                .ends_with(&format!("{}</span></p>", text.chars().last().unwrap())),
+            "{text:?}"
+        );
+    }
+    // the deepest real stacks
+    for text in ["\u{62d}\u{64d}\u{6ed}", "\u{64a}\u{650}\u{655}\u{6ed}"] {
+        let html = span(text);
+        assert_eq!(fragment(&html).html, html, "{text:?}");
+    }
+}
+
+#[test]
 fn hamza_below_counts_with_the_marks_below() {
     let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
     let c = fragment(&span("\u{62d}\u{8d9}\u{656}\u{655}"));
-    assert_eq!(c.html, span("\u{62d}\u{8d9}\u{656}"));
+    assert_eq!(c.html, span("\u{62d}\u{8d9}\u{655}"));
     assert!(c.shortened);
     let c = fragment(&span("\u{62d}\u{8d9}\u{656}\u{655}\u{651}\u{64e}"));
     assert!(c.shortened);
-    assert!(!c.html.contains('\u{655}'));
+    assert!(!c.html.contains('\u{656}'));
     // real text: kasra, hamza below and the small high meem below, a kasratan with a meem, and
-    // two of the tall ones below
+    // the deepest one alone
     for text in [
         "\u{64a}\u{650}\u{655}\u{6ed}",
         "\u{62d}\u{64d}\u{6ed}",
-        "\u{62d}\u{8d9}\u{656}",
+        "\u{62d}\u{8d9}",
     ] {
         let html = span(text);
         let c = fragment(&html);
