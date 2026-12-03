@@ -142,7 +142,7 @@ sealed class MessageItem : UserControl
             view.Margin = new Thickness(0, 8, 0, 0);
             body.Children.Add(view);
             await view.Show(ToContent(html));
-            if (Expanded && mine == load) await StartReading();
+            if (Expanded && mine == load) await StartReadingOnce();
         }
         catch (Exception)
         {
@@ -200,6 +200,18 @@ sealed class MessageItem : UserControl
             files.Children.Add(button);
         }
         files.Margin = new Thickness(0, files.Children.Count > 0 ? 8 : 0, 0, 0);
+    }
+
+    // The email is on the screen by now; when the setting cannot be read it just stays unread.
+    async Task StartReadingOnce()
+    {
+        try
+        {
+            await StartReading();
+        }
+        catch (Exception)
+        {
+        }
     }
 
     // Marked read once it has been on the screen for a second, or at once, or never: the Mail setting.

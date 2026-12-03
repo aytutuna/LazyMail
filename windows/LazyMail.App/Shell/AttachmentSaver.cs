@@ -22,7 +22,17 @@ static class AttachmentSaver
             picker.FileTypeChoices.Add(label, [extension]);
             if (await picker.PickSaveFileAsync() is not { } file) return "";
 
-            var data = await host.Read(c => c.Attachment(accountId, messageId, attachment.Id));
+            byte[] data;
+            try
+            {
+                data = await host.Read(c => c.Attachment(accountId, messageId, attachment.Id));
+            }
+            catch (Exception)
+            {
+                // The picker has already made the empty file the person chose.
+                await file.DeleteAsync();
+                throw;
+            }
             await Task.Run(() => AttachmentFile.Save(file.Path, data));
             return string.Format(Strings.Get("AttachmentSaved"), file.Name);
         }

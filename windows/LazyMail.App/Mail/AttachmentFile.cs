@@ -96,7 +96,7 @@ static class AttachmentFile
         {
             File.WriteAllText(path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
         }
-        catch (IOException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             // A drive without alternate streams cannot carry the mark.
         }
