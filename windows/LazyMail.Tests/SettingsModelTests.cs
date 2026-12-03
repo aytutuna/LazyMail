@@ -152,6 +152,18 @@ public class SettingsModelTests
     }
 
     [Fact]
+    public void ADefaultIsDroppedWhenAValueArrivedBeforeItsWrite()
+    {
+        var folder = new Dictionary<string, string>();
+        NotifyDefaults.SetIfUnset(folder.GetValueOrDefault, (k, v) => folder[k] = v, "a", "none");
+        Assert.Equal("none", folder["a"]);
+
+        folder["b"] = "all";
+        NotifyDefaults.SetIfUnset(folder.GetValueOrDefault, (k, v) => folder[k] = v, "b", "none");
+        Assert.Equal("all", folder["b"]);
+    }
+
+    [Fact]
     public async Task AllowingWritesTheOfferAndTheCodeComesOnlyAfterTheNewDeviceAnswers()
     {
         var steps = new List<string>();

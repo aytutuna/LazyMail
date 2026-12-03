@@ -39,7 +39,7 @@ sealed class CoreHost : IDisposable
         // The check runs in the queue, after any write the person made while the defaults were being worked out.
         Notify = new(local, SyncedValues, (k, v) => Write(SettingsQueue, c =>
         {
-            if (!c.Settings().Any(e => e.Key == k)) c.SetSetting(k, v);
+            NotifyDefaults.SetIfUnset(c.Setting, c.SetSetting, k, v);
         }));
     }
 
@@ -54,16 +54,28 @@ sealed class CoreHost : IDisposable
             FixtureLaunch.Apply(core);
 #endif
             core.StartSync();
-            _ = host.Notify.Flush();
+            _ = host.Flush();
             return host;
         });
+
+    // A failed flush leaves the pending defaults on this PC for the next event to send.
+    async Task Flush()
+    {
+        try
+        {
+            await Notify.Flush();
+        }
+        catch (CoreException)
+        {
+        }
+    }
 
     void Deliver(CoreEvent e)
     {
         State.Apply(e);
         Event?.Invoke(e);
         // The lease is taken once the settings sync is ready, so it also marks a join that finished.
-        if (e is CoreEvent.SettingsChanged or CoreEvent.LeaseChanged) _ = Notify.Flush();
+        if (e is CoreEvent.SettingsChanged or CoreEvent.LeaseChanged) _ = Flush();
     }
 
     // The synced settings by key, or null while the settings sync is not ready.

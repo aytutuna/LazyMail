@@ -30,6 +30,12 @@ sealed class NotifyDefaults(LocalSettings local, Func<Task<Dictionary<string, st
         return local.Get<Dictionary<string, string>>(LocalKeys.PendingNotify, []).GetValueOrDefault(key);
     }
 
+    // Run inside the settings write queue: a value that arrived since the check is not overwritten.
+    public static void SetIfUnset(Func<string, string?> get, Action<string, string> set, string key, string value)
+    {
+        if (get(key) is null) set(key, value);
+    }
+
     public async Task Flush()
     {
         await one.WaitAsync();
