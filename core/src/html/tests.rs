@@ -1988,6 +1988,24 @@ fn text_mail_with_many_addresses_is_made_in_one_pass() {
 }
 
 #[test]
+fn only_the_pictures_the_page_shows_are_reported_as_used() {
+    let data = "data:image/png;base64,AAAA".to_string();
+    let mut cids = HashMap::new();
+    for n in 0..5000 {
+        cids.insert(format!("p{n}@x"), data.clone());
+    }
+    let shown: String = (0..5000)
+        .step_by(2)
+        .map(|n| format!("<img src=\"cid:P{n}@x\">"))
+        .collect();
+    let start = std::time::Instant::now();
+    let c = clean(&shown, Mode::Email, Arc::new(cids));
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+    assert_eq!(c.cids_used.len(), 2500);
+    assert!(c.cids_used.contains("p0@x") && !c.cids_used.contains("p1@x"));
+}
+
+#[test]
 fn modern_assyrian_marks_below_a_syriac_letter_are_kept() {
     let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
     for text in [

@@ -392,14 +392,14 @@ impl Shared {
             }
             total += data.len();
             let uri = format!("data:{};base64,{}", a.mime, STANDARD.encode(data));
-            put_in.push((a.id, uri.clone()));
+            put_in.push((a.id, key.clone()));
             cids.insert(key, uri);
         }
 
         let cleaned = html::clean(source, Mode::Email, Arc::new(cids));
         let inline_attachments = put_in
             .into_iter()
-            .filter(|(_, uri)| cleaned.html.contains(uri.as_str()))
+            .filter(|(_, key)| cleaned.cids_used.contains(key))
             .map(|(id, _)| id)
             .collect();
         Ok(MessageHtml {

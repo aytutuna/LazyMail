@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use ammonia::{Builder, Url};
 
@@ -39,6 +39,8 @@ pub(crate) struct Cleaned {
     pub own_colours: bool,
     /// The document was cut where it passed the limits on nesting and tags.
     pub shortened: bool,
+    /// The content ids, as `cid_key` writes them, whose pictures ended up in `html`.
+    pub cids_used: HashSet<String>,
     /// The value of each anchor's href in `html` and the index of its link in `links`.
     anchors: Vec<(Range<usize>, usize)>,
 }
@@ -92,6 +94,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
     let (html, mut shortened) = bound::bound(html, &budget, mode == Mode::Fragment);
     let html = html.as_str();
     let remote = Arc::new(AtomicU32::new(0));
+    let used = Arc::new(Mutex::new(HashSet::new()));
     let colours = Arc::new(AtomicBool::new(false));
     let mut body = Builder::default();
     body.url_schemes(["http", "https", "mailto", "tel", "cid", "data"].into())
@@ -151,6 +154,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
     }
     let counter = remote.clone();
     let own = colours.clone();
+    let seen = used.clone();
     let src_remote = AtomicBool::new(false);
     let has_srcset = AtomicBool::new(false);
     body.set_tag_attribute_value("img", "data-end", "");
@@ -158,7 +162,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
         ("img", "src") => {
             // Counted once per element, at its end marker below.
             let found = AtomicU32::new(0);
-            let kept = image(value, &cids, &found);
+            let kept = image(value, &cids, &found, &seen);
             src_remote.store(found.load(Ordering::Relaxed) > 0, Ordering::Relaxed);
             kept
         }
@@ -221,6 +225,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
         body_html
     });
     let (links, anchors) = links(&html_out);
+    let cids_used = std::mem::take(&mut *used.lock().unwrap());
     Cleaned {
         links,
         anchors,
@@ -228,6 +233,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
         remote_images: remote.load(Ordering::Relaxed),
         own_colours: colours.load(Ordering::Relaxed),
         shortened,
+        cids_used,
     }
 }
 
@@ -371,11 +377,19 @@ fn plain_media(m: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || " ():,-.".contains(c))
 }
 
-fn image<'a>(src: &'a str, cids: &Cids, remote: &AtomicU32) -> Option<Cow<'a, str>> {
+fn image<'a>(
+    src: &'a str,
+    cids: &Cids,
+    remote: &AtomicU32,
+    used: &Mutex<HashSet<String>>,
+) -> Option<Cow<'a, str>> {
     let src = src.trim();
     let lower = src.to_ascii_lowercase();
     if let Some(id) = lower.strip_prefix("cid:") {
-        return cids.get(&cid_key(id)).map(|d| Cow::Owned(d.clone()));
+        let key = cid_key(id);
+        let data = cids.get(&key)?;
+        used.lock().unwrap().insert(key);
+        return Some(Cow::Owned(data.clone()));
     }
     if lower.starts_with("data:image/") {
         return Some(Cow::Owned(src.to_string()));
