@@ -213,7 +213,7 @@ try {
         $AE::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, $both)
     } 'the fixture tools window' 30
     Invoke-Id $tools 'FixtureSeedMore'
-    Wait-Until { Item-Like $window 'This is message 59 of the demo' } 'the row to show the reply' 30 | Out-Null
+    Wait-Until { Item-Like $window '(2), .*This is message 58 of the demo' } 'the row to count the reply' 30 | Out-Null
     Wait-Until { (& $headers) -eq 2 } 'the reply to appear in the open conversation' 30 | Out-Null
     Check ((& $headers) -eq 2) 'new mail in the open conversation shows in the reading pane'
 
