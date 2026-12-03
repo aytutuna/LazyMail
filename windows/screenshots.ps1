@@ -73,6 +73,8 @@ function Shoot-Marks($window, [string] $tag) {
     $row = Wait-Until { $window.FindAll($Descendants, $entry) | Where-Object { $_.Current.Name -like '*stacked marks*' } | Select-Object -First 1 } 'the row with the stack of marks'
     $row.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
     Wait-Until { By-Id $window 'ThreadView' } 'the conversation' | Out-Null
+    # The email is drawn once its view has a height; before that the pane is empty.
+    Wait-Until { $view = $window.FindFirst($Descendants, (Condition $AE::NameProperty 'Message')); if ($view -and $view.Current.BoundingRectangle.Height -gt 0) { $true } } 'the email to be drawn' | Out-Null
     Shot $window "Inbox-marks-$tag"
 }
 
