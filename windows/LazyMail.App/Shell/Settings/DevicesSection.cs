@@ -27,6 +27,12 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
 
     bool showingCodes;
 
+    // The code dialog is only asked for once per answer, so one skipped behind another dialog comes up here.
+    protected override async void DialogsClosed()
+    {
+        if (Join.AnyWaiting) await Guard(ShowAnswered);
+    }
+
     JoinProgress Join => Host.Join;
 
     protected override async Task Fill(StackPanel into)

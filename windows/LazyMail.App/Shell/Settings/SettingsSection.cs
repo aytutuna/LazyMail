@@ -342,7 +342,13 @@ abstract class SettingsSection : UserControl
         finally
         {
             dialogs--;
+            if (dialogs == 0) DialogsClosed();
         }
+    }
+
+    // What a section skipped while a dialog was open can run now.
+    protected virtual void DialogsClosed()
+    {
     }
 
     // What starting the settings sync came to: the recovery code once, to be kept.
