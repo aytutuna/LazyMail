@@ -37,8 +37,13 @@ sealed class UndoStack
         }
     }
 
-    // What the last action wrote is no longer worth undoing, as after the Trash was emptied.
-    public void Forget() => last = null;
+    // Entries whose mail is gone, as after the Trash was emptied; the rest of the last action stays.
+    public void Forget(string accountId, IReadOnlyCollection<long> entries)
+    {
+        if (last is not { } batch || batch.AccountId != accountId) return;
+        batch.Entries.RemoveAll(id => entries.Contains(id));
+        if (batch.Entries.Count == 0) last = null;
+    }
 
     // Puts the newest entry back first. An entry that fails stays, with the ones before it, for
     // another try. An entry the core no longer has (revert says false) is dropped; when none

@@ -472,9 +472,9 @@ public sealed partial class InboxPage : Page
         try
         {
             var folders = await actions.TrashFolders();
-            var body = Strings.Get("EmptyTrashBody") + string.Concat(folders.Select(f => "\n" + string.Format(Strings.Get("EmptyTrashLine"), f.Address, f.Folder, f.Count)));
+            var body = Strings.Get("EmptyTrashBody") + string.Concat(folders.Select(f => "\n" + string.Format(Strings.Get("EmptyTrashLine"), f.Address, f.Name, f.Count)));
             if (!await Confirm(Strings.Get("EmptyTrashTitle"), body, Strings.Get("EmptyTrashDo"))) return;
-            var failed = await actions.EmptyTrash();
+            var failed = await actions.EmptyTrash(folders);
             Say(failed.Count == 0
                 ? Strings.Get("StatusTrashEmptied")
                 : string.Format(Strings.Get("StatusTrashNotEmptied"), string.Join(", ", failed)));

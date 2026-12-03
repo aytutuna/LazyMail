@@ -11,6 +11,8 @@ sealed class PartialActionException(int done, int total, Exception inner) : Exce
     public int Total { get; } = total;
 }
 
+sealed record TrashFolder(string AccountId, string Address, long FolderId, string Name, uint Count);
+
 sealed class MailActions(CoreHost host)
 {
     // What the last action wrote to the core's Undo list, so Undo puts back all of it and only it.
@@ -124,40 +126,56 @@ sealed class MailActions(CoreHost host)
     }
 
     // The Trash folder of each account that has one, with what it holds, for the person to read before emptying.
-    public Task<List<(string Address, string Folder, uint Count)>> TrashFolders() => host.Read(c =>
+    public Task<List<TrashFolder>> TrashFolders() => host.Read(c =>
     {
-        var found = new List<(string, string, uint)>();
+        var found = new List<TrashFolder>();
         foreach (var account in c.Accounts())
-            if (c.Views(account.Id).FirstOrDefault(v => v.Role == "trash") is { } trash)
-                found.Add((account.Address, trash.Name, trash.Total));
+        {
+            if (c.RoleView(account.Id, "trash") is not uniffi.lazymail_core.MailView.Folder trash) continue;
+            if (c.Folders(account.Id).FirstOrDefault(f => f.Id == trash.Id) is { } folder)
+                found.Add(new TrashFolder(account.Id, account.Address, folder.Id, folder.Name, folder.Total));
+        }
         return found;
     });
 
-    // Empties the Trash of every account after the person has confirmed, each account on its own,
-    // and returns the addresses of the accounts that could not be emptied.
-    public async Task<List<string>> EmptyTrash()
+    // Empties the folders the person was shown, each account on its own, and returns the
+    // addresses of the accounts that could not be emptied.
+    public async Task<List<string>> EmptyTrash(IEnumerable<TrashFolder> folders)
     {
         var failed = new List<string>();
-        foreach (var account in await host.Read(c => c.Accounts()))
+        foreach (var trash in folders)
         {
             try
             {
-                await host.Write(account.Id, core =>
+                var gone = await host.Write(trash.AccountId, core =>
                 {
-                    // The folder the Trash list shows.
-                    if (core.RoleView(account.Id, "trash") is uniffi.lazymail_core.MailView.Folder trash)
-                        core.EmptyFolder(account.Id, trash.Id, true);
-                    return 0;
+                    // The entries whose mail is in this Trash go with it; an earlier archive or move stays.
+                    var inTrash = new List<long>();
+                    foreach (var r in core.ActionUndoRows(trash.AccountId))
+                        if (Folder(core, trash.AccountId, r.MessageId) == trash.FolderId) inTrash.Add(r.EntryId);
+                    core.EmptyFolder(trash.AccountId, trash.FolderId, true);
+                    return inTrash;
                 });
+                undo.Forget(trash.AccountId, gone);
             }
             catch (Exception)
             {
-                failed.Add(account.Address);
+                failed.Add(trash.Address);
             }
         }
-        // Entries of an earlier trashing point at mail that is gone now.
-        undo.Forget();
         return failed;
+    }
+
+    static long? Folder(Core core, string accountId, long messageId)
+    {
+        try
+        {
+            return core.Message(accountId, messageId).Summary.FolderId;
+        }
+        catch (CoreException.NotFound)
+        {
+            return null;
+        }
     }
 
     // Puts the last action back. The core answers Busy while a rules or Organize run holds the

@@ -120,12 +120,25 @@ public class UndoStackTests
     }
 
     [Fact]
-    public async Task AForgottenActionIsNotUndone()
+    public async Task ForgettingEntriesKeepsTheRestOfTheAction()
+    {
+        var stack = new UndoStack();
+        var reverts = new Reverts();
+        stack.Record("a", [1, 2, 3]);
+        stack.Forget("a", [2, 3]);
+        Assert.Equal(UndoOutcome.Done, await stack.Undo(reverts.Revert));
+        Assert.Equal([("a", 1L)], reverts.Done);
+    }
+
+    [Fact]
+    public async Task ForgettingEveryEntryOrOtherAccountsEntries()
     {
         var stack = new UndoStack();
         var reverts = new Reverts();
         stack.Record("a", [1]);
-        stack.Forget();
+        stack.Forget("b", [1]);
+        stack.Forget("a", [1]);
         Assert.Equal(UndoOutcome.Nothing, await stack.Undo(reverts.Revert));
+        Assert.Empty(reverts.Done);
     }
 }
