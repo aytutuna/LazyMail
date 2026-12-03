@@ -2896,6 +2896,19 @@ fn a_syriac_letter_keeps_two_marks_below() {
 }
 
 #[test]
+fn a_tibetan_vowel_below_that_is_a_compatibility_mark_counts_as_one_below() {
+    let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+    let stack = "\u{f40}\u{f90}\u{fb5}\u{fa8}\u{fb3}\u{fad}\u{fb2}\u{fb1}";
+    for tail in ["\u{f71}\u{f77}", "\u{f79}"] {
+        let c = fragment(&span(&format!("{stack}{tail}")));
+        assert!(c.shortened, "{tail:?}");
+        assert!(!c.html.contains(tail.chars().last().unwrap()), "{tail:?}");
+    }
+    let html = span(&format!("{stack}\u{f71}"));
+    assert_eq!(fragment(&html).html, html);
+}
+
+#[test]
 fn hamza_below_counts_with_the_marks_below() {
     let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
     let c = fragment(&span("\u{62d}\u{8d9}\u{656}\u{655}"));
