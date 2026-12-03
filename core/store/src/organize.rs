@@ -117,15 +117,16 @@ fn mv(r: &rusqlite::Row) -> rusqlite::Result<OrganizeMove> {
 }
 
 impl Store {
-    /// Every sender in the scope, the one with most mail first. Drafts and mail without a sender
-    /// address are left out.
-    pub fn sender_groups(&self, scope: &Scope) -> Result<Vec<SenderGroup>> {
-        let (clause, args) = scope.clause();
+    /// Every sender in the scope, the one with most mail first, counting only mail that had
+    /// arrived by `through`. Drafts and mail without a sender address are left out.
+    pub fn sender_groups(&self, scope: &Scope, through: i64) -> Result<Vec<SenderGroup>> {
+        let (clause, mut args) = scope.clause();
+        args.push(Value::Integer(through));
         let mut st = self.conn.prepare(&format!(
             "SELECT lower(m.from_addr), m.from_name, count(*), sum((m.flags & 1) = 0),
                     sum((m.flags & 2) != 0), max(m.date)
              FROM messages m
-             WHERE {clause} AND m.from_addr != '' AND (m.flags & 8) = 0
+             WHERE {clause} AND m.from_addr != '' AND (m.flags & 8) = 0 AND m.arrival <= ?
              GROUP BY lower(m.from_addr) ORDER BY count(*) DESC, lower(m.from_addr)"
         ))?;
         let rows = st.query_map(params_from_iter(args), |r| {
@@ -141,14 +142,22 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The newest messages of one sender in the scope.
-    pub fn sender_messages(&self, scope: &Scope, addr: &str, limit: usize) -> Result<Vec<Brief>> {
+    /// The newest messages of one sender in the scope that had arrived by `through`.
+    pub fn sender_messages(
+        &self,
+        scope: &Scope,
+        addr: &str,
+        limit: usize,
+        through: i64,
+    ) -> Result<Vec<Brief>> {
         let (clause, mut args) = scope.clause();
         args.push(Value::Text(addr.to_lowercase()));
+        args.push(Value::Integer(through));
         args.push(Value::Integer(limit as i64));
         let mut st = self.conn.prepare(&format!(
             "SELECT {BRIEF} FROM messages m INDEXED BY messages_from
              WHERE {clause} AND lower(m.from_addr) = ? AND (m.flags & 8) = 0
+               AND m.arrival <= ?
              ORDER BY m.date DESC, m.id DESC LIMIT ?"
         ))?;
         let rows = st.query_map(params_from_iter(args), brief)?;
@@ -166,13 +175,21 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// Messages in the scope that arrived after `after` (an arrival number), oldest first.
-    pub fn scope_messages_after(&self, scope: &Scope, after: i64) -> Result<Vec<Brief>> {
+    /// Messages in the scope that arrived after `after` and by `through` (arrival numbers),
+    /// oldest first.
+    pub fn scope_messages_after(
+        &self,
+        scope: &Scope,
+        after: i64,
+        through: i64,
+    ) -> Result<Vec<Brief>> {
         let (clause, mut args) = scope.clause();
         args.push(Value::Integer(after));
+        args.push(Value::Integer(through));
         let mut st = self.conn.prepare(&format!(
             "SELECT {BRIEF} FROM messages m
-             WHERE {clause} AND m.from_addr != '' AND (m.flags & 8) = 0 AND m.arrival > ? ORDER BY m.arrival"
+             WHERE {clause} AND m.from_addr != '' AND (m.flags & 8) = 0 AND m.arrival > ?
+               AND m.arrival <= ? ORDER BY m.arrival"
         ))?;
         let rows = st.query_map(params_from_iter(args), brief)?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

@@ -149,58 +149,79 @@ async fn outbox_loop(sh: &Arc<Shared>, acc: &Arc<AccountRt>, stop: &Stop) {
     }
 }
 
-/// Reads what other devices wrote, tells about devices that want to join, and keeps the
-/// lease for scheduled work.
-async fn settings_loop(sh: Arc<Shared>, stop: Stop) {
-    let mut announced = HashSet::new();
-    let mut leased: Option<Instant> = None;
-    let mut told_replaced = false;
-    while !stop.is_stopped() {
-        if sh.settings_state() == crate::types::SettingsState::Ready {
-            match sh.pull_settings().await {
-                Ok(p) => {
-                    if p.changed > 0 {
-                        sh.events
-                            .emit(CoreEvent::SettingsChanged { entries: p.changed });
-                    }
-                    if p.needs_rejoin {
-                        sh.events.emit(CoreEvent::NeedsRejoin);
-                    }
-                    if p.conflict {
-                        sh.events.emit(CoreEvent::KeyConflict);
-                    }
-                    if p.key_replaced && !told_replaced {
-                        sh.events.emit(CoreEvent::KeyReplaced);
-                    }
-                    told_replaced = p.key_replaced;
+/// What the settings loop remembers between passes.
+#[derive(Default)]
+pub(crate) struct SettingsPass {
+    announced: HashSet<String>,
+    answered: HashSet<String>,
+    leased: Option<Instant>,
+    told_replaced: bool,
+}
+
+impl SettingsPass {
+    /// One read of the settings folder serves everything below.
+    pub(crate) async fn run(&mut self, sh: &Arc<Shared>) {
+        if sh.settings_state() != crate::types::SettingsState::Ready {
+            return;
+        }
+        match sh.pull_settings().await {
+            Ok(p) => {
+                if p.changed > 0 {
+                    sh.events
+                        .emit(CoreEvent::SettingsChanged { entries: p.changed });
                 }
+                if p.needs_rejoin {
+                    sh.events.emit(CoreEvent::NeedsRejoin);
+                }
+                if p.conflict {
+                    sh.events.emit(CoreEvent::KeyConflict);
+                }
+                if p.key_replaced && !self.told_replaced {
+                    sh.events.emit(CoreEvent::KeyReplaced);
+                }
+                self.told_replaced = p.key_replaced;
+            }
+            Err(e) => sh.events.emit(CoreEvent::TaskFailed {
+                account_id: sh.sync_account_id(),
+                detail: e.to_string(),
+            }),
+        }
+        if let Ok(requests) = sh.known_join_requests().await {
+            for q in requests {
+                if self.announced.insert(q.nonce.clone()) {
+                    sh.events.emit(CoreEvent::JoinRequested {
+                        device_id: q.device_id,
+                        name: q.name,
+                    });
+                }
+                if !self.answered.contains(&q.nonce)
+                    && matches!(sh.known_join_code(&q.nonce).await, Ok(Some(_)))
+                {
+                    self.answered.insert(q.nonce.clone());
+                    sh.events.emit(CoreEvent::JoinAnswered { nonce: q.nonce });
+                }
+            }
+        }
+        if sh.settings_state() == crate::types::SettingsState::Ready
+            && self.leased.is_none_or(|t| t.elapsed() >= LEASE_RENEW)
+        {
+            match sh.hold_lease().await {
+                Ok(_) => self.leased = Some(Instant::now()),
                 Err(e) => sh.events.emit(CoreEvent::TaskFailed {
                     account_id: sh.sync_account_id(),
                     detail: e.to_string(),
                 }),
             }
-            if let Ok(requests) = sh.join_requests().await {
-                for q in requests {
-                    if announced.insert(q.nonce.clone()) {
-                        sh.events.emit(CoreEvent::JoinRequested {
-                            device_id: q.device_id,
-                            name: q.name,
-                        });
-                    }
-                }
-            }
-            if sh.settings_state() == crate::types::SettingsState::Ready
-                && leased.is_none_or(|t| t.elapsed() >= LEASE_RENEW)
-            {
-                match sh.hold_lease().await {
-                    Ok(_) => leased = Some(Instant::now()),
-                    Err(e) => sh.events.emit(CoreEvent::TaskFailed {
-                        account_id: sh.sync_account_id(),
-                        detail: e.to_string(),
-                    }),
-                }
-            }
         }
+    }
+}
+
+/// Reads what other devices wrote, tells about devices that want to join, and keeps the
+/// lease for scheduled work.
+async fn settings_loop(sh: Arc<Shared>, stop: Stop) {
+    let mut pass = SettingsPass::default();
+    while !stop.is_stopped() {
+        pass.run(&sh).await;
         pause(&stop, POLL).await;
     }
     // The folder's connection belongs to this runtime, which goes with the thread.

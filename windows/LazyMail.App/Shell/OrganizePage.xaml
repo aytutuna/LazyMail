@@ -1,6 +1,230 @@
 <Page
     x:Class="LazyMail.OrganizePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <TextBlock x:Uid="OrganizeTitle" Margin="24" Style="{StaticResource TitleTextBlockStyle}" />
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ap="using:Microsoft.UI.Xaml.Automation">
+    <Grid Padding="{StaticResource AlazyPagePadding}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <StackPanel x:Name="Bar" Margin="0,0,0,10" Spacing="8" Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <Button
+                    x:Name="StopButton"
+                    x:Uid="StopButton"
+                    ap:AutomationProperties.AutomationId="OrganizeStop"
+                    Click="OnStop" />
+                <TextBlock
+                    x:Name="Status"
+                    VerticalAlignment="Center"
+                    ap:AutomationProperties.AutomationId="OrganizeStatus" />
+            </StackPanel>
+            <ProgressBar x:Name="Progress" x:Uid="OrganizeProgress" />
+        </StackPanel>
+        <ScrollViewer x:Name="Scroller" Grid.Row="1">
+            <StackPanel Margin="0,0,0,12" Spacing="10" MaxWidth="860" HorizontalAlignment="Left">
+                <TextBlock x:Uid="OrganizeTitle" Style="{StaticResource AlazyTitle}" Margin="2,0,0,4" />
+    
+                <ComboBox
+                    x:Name="AccountPicker"
+                    x:Uid="OrganizeAccount"
+                    Visibility="Collapsed"
+                    ap:AutomationProperties.AutomationId="OrganizeAccount"
+                    SelectionChanged="OnAccountChanged" />
+                <InfoBar
+                    x:Name="Problem"
+                    x:Uid="OrganizeProblem"
+                    Severity="Error"
+                    ap:AutomationProperties.AutomationId="OrganizeProblem" />
+    
+                <Border Style="{StaticResource AlazyCard}" Padding="{StaticResource AlazyCardPadding}">
+                    <StackPanel Spacing="8">
+                        <TextBlock x:Uid="LookHeading" Style="{StaticResource AlazyHeading}" />
+                        <TextBlock x:Uid="LookIntro" Style="{StaticResource AlazyBody}" Foreground="{ThemeResource AlazyTextSecondary}" />
+                        <TextBlock x:Name="EngineLine" Style="{StaticResource AlazyCaption}" ap:AutomationProperties.AutomationId="OrganizeEngine" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button
+                                x:Name="LookButton"
+                                Style="{StaticResource AlazyPrimaryButton}"
+                                x:Uid="LookButton"
+                                ap:AutomationProperties.AutomationId="OrganizeLook"
+                                Click="OnLook" />
+                        </StackPanel>
+                        <TextBlock
+                            x:Name="LookResult"
+                            Style="{StaticResource AlazyBody}"
+                            ap:AutomationProperties.AutomationId="OrganizeLookResult" />
+                    </StackPanel>
+                </Border>
+    
+                <Border Style="{StaticResource AlazyCard}" Padding="{StaticResource AlazyCardPadding}">
+                    <StackPanel Spacing="8">
+                        <TextBlock x:Uid="PlanHeading" Style="{StaticResource AlazyHeading}" />
+                        <TextBlock x:Uid="PlanIntro" Style="{StaticResource AlazyBody}" Foreground="{ThemeResource AlazyTextSecondary}" />
+                        <StackPanel
+                            x:Name="PlanRows"
+                            Spacing="4"
+                            ap:AutomationProperties.AutomationId="OrganizePlan" />
+                        <TextBlock
+                            x:Name="PlanTotals"
+                            Style="{StaticResource AlazyBody}"
+                            ap:AutomationProperties.AutomationId="OrganizePlanTotals" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBox
+                                x:Name="NewFolder"
+                                x:Uid="NewFolder"
+                                Width="240"
+                                ap:AutomationProperties.AutomationId="OrganizeNewFolder" />
+                            <Button
+                                x:Uid="AddFolderButton"
+                                ap:AutomationProperties.AutomationId="OrganizeAddFolder"
+                                Click="OnAddFolder" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+    
+                <Border Style="{StaticResource AlazyCard}" Padding="{StaticResource AlazyCardPadding}">
+                    <StackPanel Spacing="8">
+                        <TextBlock x:Uid="ProtectedHeading" Style="{StaticResource AlazyHeading}" />
+                        <TextBlock x:Uid="ProtectedIntro" Style="{StaticResource AlazyBody}" Foreground="{ThemeResource AlazyTextSecondary}" />
+                        <Expander
+                            x:Name="ProtectedExpander"
+                            HorizontalAlignment="Stretch"
+                            ap:AutomationProperties.AutomationId="OrganizeProtected">
+                            <StackPanel x:Name="ProtectedRows" Spacing="4" />
+                        </Expander>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBox
+                                x:Name="NewProtected"
+                                x:Uid="NewProtected"
+                                Width="240"
+                                ap:AutomationProperties.AutomationId="OrganizeNewProtected" />
+                            <Button
+                                x:Uid="ProtectButton"
+                                ap:AutomationProperties.AutomationId="OrganizeProtect"
+                                Click="OnProtect" />
+                            <Button
+                                x:Uid="UnprotectButton"
+                                ap:AutomationProperties.AutomationId="OrganizeUnprotect"
+                                Click="OnUnprotect" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+    
+                <Border Style="{StaticResource AlazyCard}" Padding="{StaticResource AlazyCardPadding}">
+                    <StackPanel Spacing="8">
+                        <TextBlock x:Uid="LabelsHeading" Style="{StaticResource AlazyHeading}" />
+                        <TextBlock x:Uid="LabelsIntro" Style="{StaticResource AlazyBody}" Foreground="{ThemeResource AlazyTextSecondary}" />
+                        <Button
+                            x:Name="LabelButton"
+                            x:Uid="LabelButton"
+                            ap:AutomationProperties.AutomationId="OrganizeLabel"
+                            Click="OnLabel" />
+                        <TextBlock
+                            x:Name="LabelResult"
+                            Style="{StaticResource AlazyBody}"
+                            ap:AutomationProperties.AutomationId="OrganizeLabelResult" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <ComboBox
+                                x:Name="SampleLabel"
+                                x:Uid="SampleLabel"
+                                Width="240"
+                                ap:AutomationProperties.AutomationId="OrganizeSampleLabel" />
+                            <Button
+                                x:Uid="SampleButton"
+                                ap:AutomationProperties.AutomationId="OrganizeSample"
+                                Click="OnSample" />
+                        </StackPanel>
+                        <StackPanel
+                            x:Name="SampleRows"
+                            Spacing="4"
+                            ap:AutomationProperties.AutomationId="OrganizeSampleRows" />
+                    </StackPanel>
+                </Border>
+    
+                <Border Style="{StaticResource AlazyCard}" Padding="{StaticResource AlazyCardPadding}">
+                    <StackPanel Spacing="8">
+                        <TextBlock x:Uid="MoveHeading" Style="{StaticResource AlazyHeading}" />
+                        <TextBlock x:Uid="MoveIntro" Style="{StaticResource AlazyBody}" Foreground="{ThemeResource AlazyTextSecondary}" />
+                        <TextBlock
+                            x:Name="MoveSummary"
+                            Style="{StaticResource AlazyBody}"
+                            ap:AutomationProperties.AutomationId="OrganizeMoveSummary" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button
+                                x:Name="MoveButton"
+                                Style="{StaticResource AlazyPrimaryButton}"
+                                x:Uid="MoveButton"
+                                ap:AutomationProperties.AutomationId="OrganizeMove"
+                                Click="OnMove" />
+                            <Button
+                                x:Name="ContinueButton"
+                                x:Uid="ContinueButton"
+                                Visibility="Collapsed"
+                                ap:AutomationProperties.AutomationId="OrganizeContinue"
+                                Click="OnContinue" />
+                            <Button
+                                x:Name="UndoAllButton"
+                                x:Uid="UndoAllButton"
+                                ap:AutomationProperties.AutomationId="OrganizeUndoAll"
+                                Click="OnUndoAll" />
+                        </StackPanel>
+                        <TextBlock
+                            x:Name="MoveResult"
+                            Style="{StaticResource AlazyBody}"
+                            ap:AutomationProperties.AutomationId="OrganizeMoveResult" />
+                        <StackPanel
+                            x:Name="UndoRows"
+                            Spacing="4"
+                            ap:AutomationProperties.AutomationId="OrganizeUndoRows" />
+                    </StackPanel>
+                </Border>
+    
+                <Border Style="{StaticResource AlazyCard}" Padding="{StaticResource AlazyCardPadding}">
+                    <StackPanel Spacing="8">
+                        <TextBlock x:Uid="UnsureHeading" Style="{StaticResource AlazyHeading}" />
+                        <TextBlock x:Uid="UnsureIntro" Style="{StaticResource AlazyBody}" Foreground="{ThemeResource AlazyTextSecondary}" />
+                        <Expander
+                            x:Name="UnsureExpander"
+                            HorizontalAlignment="Stretch"
+                            ap:AutomationProperties.AutomationId="OrganizeUnsure">
+                            <StackPanel x:Name="UnsureRows" Spacing="4" />
+                        </Expander>
+                    </StackPanel>
+                </Border>
+    
+                <Border Style="{StaticResource AlazyCard}" Padding="{StaticResource AlazyCardPadding}">
+                    <StackPanel Spacing="8">
+                        <TextBlock x:Uid="NewMailHeading" Style="{StaticResource AlazyHeading}" />
+                        <TextBlock x:Uid="NewMailIntro" Style="{StaticResource AlazyBody}" Foreground="{ThemeResource AlazyTextSecondary}" />
+                        <Button
+                            x:Name="CheckNewButton"
+                            x:Uid="CheckNewButton"
+                            ap:AutomationProperties.AutomationId="OrganizeCheckNew"
+                            Click="OnCheckNew" />
+                        <TextBlock
+                            x:Name="NoProposals"
+                            x:Uid="NoProposals"
+                            ap:AutomationProperties.AutomationId="OrganizeNoProposals" />
+                        <StackPanel
+                            x:Name="ProposalRows"
+                            Spacing="4"
+                            ap:AutomationProperties.AutomationId="OrganizeProposals" />
+                        <StackPanel x:Name="ProposalButtons" Orientation="Horizontal" Spacing="8" Visibility="Collapsed">
+                            <Button
+                                x:Uid="ConfirmProposalsButton"
+                                Style="{StaticResource AlazyPrimaryButton}"
+                                ap:AutomationProperties.AutomationId="OrganizeConfirmProposals"
+                                Click="OnConfirmProposals" />
+                            <Button
+                                x:Uid="DismissProposalsButton"
+                                ap:AutomationProperties.AutomationId="OrganizeDismissProposals"
+                                Click="OnDismissProposals" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
 </Page>

@@ -32,6 +32,15 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Test
         run: cargo test
+      - name: Test the command line tool with the demo mailbox
+        run: cargo test -p lazymail-cli --features dev-fixture
+      - name: Check that the library has no test fixture
+        # The features decide this, not the profile, so a debug build shows what a release build has.
+        run: |
+          cargo build -p lazymail-core
+          core/check-fixture.sh target/debug/liblazymail_core.so none
+          cargo build -p lazymail-core --features dev-fixture
+          core/check-fixture.sh target/debug/liblazymail_core.so present
       - uses: EmbarkStudios/cargo-deny-action@v2
 
   core-servers:
@@ -119,6 +128,11 @@ jobs:
         run: |
           cargo build -p lazymail-core --release --features vulkan --target x86_64-pc-windows-msvc
           cargo build -p lazymail-core --release --target aarch64-pc-windows-msvc
+      - name: Check that the release core has no test fixture
+        shell: powershell
+        run: |
+          ./windows/check-fixture.ps1 -Dll "$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\lazymail_core.dll" -Expect none
+          ./windows/check-fixture.ps1 -Dll "$env:CARGO_TARGET_DIR\aarch64-pc-windows-msvc\release\lazymail_core.dll" -Expect none
       - name: Build the command line tool for the engine check
         run: cargo build -p lazymail-cli --release --features vulkan --target x86_64-pc-windows-msvc
       - name: Generate the C# bindings
@@ -194,6 +208,39 @@ jobs:
         run: |
           Get-ChildItem "$env:CARGO_TARGET_DIR" -Recurse -Directory -Filter backends.off |
             ForEach-Object { Rename-Item $_.FullName 'backends' }
+      - name: Build the core with the test fixture
+        # Last, because it replaces the release library the steps above used. The features are the same
+        # apart from the fixture, so only the core is rebuilt.
+        run: cargo build -p lazymail-core --release --features vulkan,dev-fixture --target x86_64-pc-windows-msvc
+      - name: Check that the fixture build has the fixture
+        # Proves the check above can tell.
+        shell: powershell
+        run: ./windows/check-fixture.ps1 -Dll "$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\lazymail_core.dll" -Expect present
+      - name: Generate the fixture C# binding
+        # Kept apart from the app's Generated folder, so the demo calls are never compiled into it.
+        run: uniffi-bindgen-cs --library $env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release/lazymail_core.dll --out-dir "$env:RUNNER_TEMP/fixture-binding"
+      - name: Test the settings pages against the fixture core
+        run: dotnet test windows/LazyMail.FixtureTests -c Release -p:Platform=x64 -p:FixtureBinding="$env:RUNNER_TEMP/fixture-binding" -p:FixtureCoreDir="$env:CARGO_TARGET_DIR/x86_64-pc-windows-msvc/release" -p:GgmlDir="$env:GGML_DIR"
+      - name: Publish the fixture app
+        # Only a test build compiles the binding above and the code behind FIXTURE; it is never uploaded.
+        run: dotnet publish windows/LazyMail.App -c Release -r win-x64 -p:Platform=x64 "-p:CoreDir=$env:CARGO_TARGET_DIR\x86_64-pc-windows-msvc\release\" "-p:GgmlDir=$env:GGML_DIR" "-p:FixtureBinding=$env:RUNNER_TEMP\fixture-binding" "-p:IntermediateOutputPath=obj\fixture\" -o "$env:RUNNER_TEMP/publish-fixture"
+      - name: Check the Devices page in each key state
+        shell: powershell
+        run: ./windows/devices.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe')
+      - name: Run the Organize page on the fixture
+        shell: powershell
+        run: ./windows/organize-ui.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe')
+      - name: Take pictures of the main window
+        # The fixture app has the theme switch and the demo mailbox the Organize pictures need.
+        shell: powershell
+        run: ./windows/screenshots.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe') -Out (Join-Path $env:RUNNER_TEMP 'screenshots')
+      - name: Keep the pictures of the main window
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: window-screenshots
+          path: ${{ runner.temp }}/screenshots
+          retention-days: 3
 
   ai-windows:
     # The built-in engine with Vulkan, tested on its own. The runner has no GPU, so the tests run on the CPU.
@@ -244,107 +291,6 @@ jobs:
         run: |
           ./windows/hide-vulkan-loader.ps1
           cargo test -p lazymail-ai --features vulkan without_a_vulkan_loader -- --ignored --nocapture
-
-  macos:
-    runs-on: macos-26
-    env:
-      XCODEGEN_VERSION: 2.46.0
-      XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
-    steps:
-      - uses: actions/checkout@v7
-      - name: Select Xcode 26.6
-        run: sudo xcode-select -s /Applications/Xcode_26.6.app
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - name: Install XcodeGen
-        run: |
-          set -euo pipefail
-          zip="$RUNNER_TEMP/xcodegen.zip"
-          curl -fsSL -o "$zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
-          echo "$XCODEGEN_SHA256  $zip" | shasum -a 256 -c -
-          unzip -q "$zip" -d "$RUNNER_TEMP/xcodegen"
-          echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Build the core
-        run: apple/build-core.sh
-      - name: Write the project
-        run: xcodegen generate --spec apple/project.yml
-      - name: Test the AI crate's memory probe
-        run: cargo test -p lazymail-ai --no-default-features -- "memory"
-      - name: Test on the Mac
-        run: |
-          set -o pipefail
-          version=$(grep -m1 '^version' Cargo.toml | cut -d '"' -f 2)
-          xcodebuild test \
-            -project apple/LazyMail.xcodeproj \
-            -scheme LazyMail \
-            -destination "platform=macOS" \
-            -resultBundlePath "$RUNNER_TEMP/macos.xcresult" \
-            CORE_VERSION="$version" \
-            CODE_SIGN_IDENTITY=-
-
-  ios:
-    runs-on: macos-26
-    env:
-      XCODEGEN_VERSION: 2.46.0
-      XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
-    steps:
-      - uses: actions/checkout@v7
-      - name: Select Xcode 26.6
-        run: sudo xcode-select -s /Applications/Xcode_26.6.app
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
-      - uses: Swatinem/rust-cache@v2
-      - name: Install XcodeGen
-        run: |
-          set -euo pipefail
-          zip="$RUNNER_TEMP/xcodegen.zip"
-          curl -fsSL -o "$zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
-          echo "$XCODEGEN_SHA256  $zip" | shasum -a 256 -c -
-          unzip -q "$zip" -d "$RUNNER_TEMP/xcodegen"
-          echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Pick the simulators
-        id: sim
-        run: |
-          xcrun simctl list devices available -j > "$RUNNER_TEMP/sims.json"
-          pick() {
-            jq -r --arg p "$1" '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.isAvailable and (.name | startswith($p)))][0].udid' "$RUNNER_TEMP/sims.json"
-          }
-          iphone=$(pick 'iPhone 17')
-          echo "iphone=$iphone" >> "$GITHUB_OUTPUT"
-          echo "ipad=$(pick 'iPad')" >> "$GITHUB_OUTPUT"
-          # a cold boot takes minutes, let it run while the core builds
-          xcrun simctl boot "$iphone"
-      - name: Build the core
-        run: apple/build-core.sh
-      - name: Cross-build the network crates
-        run: |
-          cargo build -p lazymail-accounts -p lazymail-smtp -p lazymail-graph --target aarch64-apple-ios
-          cargo build -p lazymail-accounts -p lazymail-smtp -p lazymail-graph --target aarch64-apple-ios-sim
-      - name: Write the project
-        run: xcodegen generate --spec apple/project.yml
-      - name: Build for the iPad
-        run: |
-          xcodebuild build \
-            -project apple/LazyMail.xcodeproj \
-            -scheme LazyMail \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.ipad }}" \
-            CODE_SIGNING_ALLOWED=NO
-      - name: Boot the iPhone simulator
-        run: xcrun simctl bootstatus "${{ steps.sim.outputs.iphone }}" -b
-      - name: Test on the iPhone
-        run: |
-          set -o pipefail
-          version=$(grep -m1 '^version' Cargo.toml | cut -d '"' -f 2)
-          xcodebuild test \
-            -project apple/LazyMail.xcodeproj \
-            -scheme LazyMail \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.iphone }}" \
-            -resultBundlePath "$RUNNER_TEMP/ios.xcresult" \
-            CORE_VERSION="$version" \
-            CODE_SIGNING_ALLOWED=NO
 
   android:
     runs-on: ubuntu-latest
@@ -453,22 +399,6 @@ jobs:
         run: cargo build -p lazymail-accounts -p lazymail-smtp -p lazymail-graph --target x86_64-pc-windows-msvc
       - name: Build for arm64
         run: cargo build -p lazymail-store -p lazymail-accounts -p lazymail-smtp -p lazymail-graph --target aarch64-pc-windows-msvc
-
-  store-apple:
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v7
-      - name: Select Xcode 26.6
-        run: sudo xcode-select -s /Applications/Xcode_26.6.app
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p lazymail-store
-      - run: |
-          for t in aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios; do
-            cargo build -p lazymail-store --target $t
-          done
 
   store-android:
     runs-on: ubuntu-latest

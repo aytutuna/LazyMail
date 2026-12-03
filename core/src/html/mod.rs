@@ -88,7 +88,8 @@ fn font_size(value: &str) -> Option<Cow<'_, str>> {
 }
 
 pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
-    let (html, shortened) = bound::bound(html, mode == Mode::Fragment);
+    let budget = bound::Budget::new();
+    let (html, mut shortened) = bound::bound(html, &budget, mode == Mode::Fragment);
     let html = html.as_str();
     let remote = Arc::new(AtomicU32::new(0));
     let colours = Arc::new(AtomicBool::new(false));
@@ -213,7 +214,9 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
     }
     let body_html = body.clean(html).to_string();
     html_out.push_str(&if mode == Mode::Fragment {
-        strip_bidi(&body_html)
+        let (done, cut) = bound::finish(&body_html);
+        shortened |= cut;
+        strip_bidi(&done)
     } else {
         body_html
     });
@@ -230,7 +233,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
 
 /// The text of an email's HTML: tags gone, blocks and line breaks kept as lines.
 pub(crate) fn to_text(html: &str) -> String {
-    let (html, _) = bound::bound(html, false);
+    let (html, _) = bound::bound(html, &bound::Budget::new(), false);
     let mut b = Builder::empty();
     b.generic_attributes(HashSet::new())
         .add_clean_content_tags(["title"])

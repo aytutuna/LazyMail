@@ -46,6 +46,8 @@ pub(crate) struct RulesState {
 struct MainComputer<'a> {
     shared: &'a Shared,
     failed: Option<CoreError>,
+    /// The answer to the first question, when the caller has just asked for the lease itself.
+    known: Option<bool>,
 }
 
 impl MainComputer<'_> {
@@ -60,6 +62,9 @@ impl MainComputer<'_> {
 
 impl Lease for MainComputer<'_> {
     async fn held(&mut self) -> lazymail_rules::Result<bool> {
+        if let Some(held) = self.known.take() {
+            return Ok(held);
+        }
         let held = self.shared.hold_lease().await;
         self.keep(held)
     }
@@ -255,6 +260,19 @@ impl Shared {
     /// Runs the rules on the Inbox mail that arrived since the last run. Only the main computer
     /// runs; the others return at once with `NotMainComputer`. Call it after each sync.
     pub(crate) async fn rules_run(&self, account_id: &str) -> Result<RulesRunReport> {
+        self.rules_run_from(account_id, None).await
+    }
+
+    /// `rules_run` for a caller that has just got the lease.
+    pub(crate) async fn rules_run_held(&self, account_id: &str) -> Result<RulesRunReport> {
+        self.rules_run_from(account_id, Some(true)).await
+    }
+
+    async fn rules_run_from(
+        &self,
+        account_id: &str,
+        known: Option<bool>,
+    ) -> Result<RulesRunReport> {
         let acc = self.account(account_id)?;
         let _job = self.begin_job(&acc.id)?;
         let set = self.rule_set().await?;
@@ -269,7 +287,19 @@ impl Shared {
         let mut lease = MainComputer {
             shared: self,
             failed: None,
+            known,
         };
+        #[cfg(feature = "dev-fixture")]
+        let done = if acc.mode() == MailAccess::None {
+            let mut ops = crate::fixture::LocalOps { store: &acc.store };
+            run_new_mail(&cx, &acc.store, &set, &mut ops, &mut lease).await
+        } else {
+            on_server!(self, acc, ImapOps, GraphOps, |ops| run_new_mail(
+                &cx, &acc.store, &set, &mut ops, &mut lease
+            )
+            .await)
+        };
+        #[cfg(not(feature = "dev-fixture"))]
         let done = on_server!(self, acc, ImapOps, GraphOps, |ops| run_new_mail(
             &cx, &acc.store, &set, &mut ops, &mut lease
         )
@@ -710,7 +740,6 @@ impl Shared {
         day: &str,
         start: i64,
         end: i64,
-        power: PowerState,
     ) -> Result<DigestResult> {
         let acc = self.account(account_id)?;
         let range = lazymail_rules::DayRange {
@@ -722,6 +751,7 @@ impl Shared {
         let mut lease = MainComputer {
             shared: self,
             failed: None,
+            known: None,
         };
         let done = lazymail_rules::build_digest(
             &acc.store,
@@ -732,7 +762,7 @@ impl Shared {
             &tools.prices,
             &tools.log,
             &mut lease,
-            power.into(),
+            self.power(),
             self.now(),
         )
         .await;

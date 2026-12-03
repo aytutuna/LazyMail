@@ -22,6 +22,27 @@ use crate::types::CoreEvent;
 
 pub use types::*;
 
+/// The server the organizer works on. The fixture build lets the demo account stand for one:
+/// its moves and labels stay in the store.
+#[cfg(feature = "dev-fixture")]
+macro_rules! on_mailbox {
+    ($sh:expr, $acc:expr, |$m:ident| $body:expr) => {
+        if $acc.mode() == lazymail_accounts::MailAccess::None {
+            let mut $m = crate::fixture::LocalMailbox { store: &$acc.store };
+            $body
+        } else {
+            on_server!($sh, $acc, ImapMailbox, GraphMailbox, |$m| $body)
+        }
+    };
+}
+
+#[cfg(not(feature = "dev-fixture"))]
+macro_rules! on_mailbox {
+    ($sh:expr, $acc:expr, |$m:ident| $body:expr) => {
+        on_server!($sh, $acc, ImapMailbox, GraphMailbox, |$m| $body)
+    };
+}
+
 const CONFIG_KEY: &str = "config";
 /// The engine choice the person made for this kind of task (`ai_set_task_engine`).
 const TASK: &str = "organize";
@@ -211,7 +232,11 @@ impl Shared {
         Ok((&config).into())
     }
 
-    pub(crate) async fn organize_look(&self, account_id: &str) -> Result<OrganizeLookReport> {
+    pub(crate) async fn organize_look(
+        &self,
+        account_id: &str,
+        through: Option<i64>,
+    ) -> Result<OrganizeLookReport> {
         let acc = self.account(account_id)?;
         let _job = self.begin_job(&acc.id)?;
         self.organize_adopt_config(&acc).await?;
@@ -224,17 +249,45 @@ impl Shared {
             prices: &tools.prices,
             log: &tools.log,
         };
+        let through = match through {
+            Some(t) => t,
+            None => self.org_result(&acc, org.last_arrival())?,
+        };
         let stop = self.organize.start(account_id);
         let r = org
-            .look(
+            .look_through(
                 &ai,
                 &scope,
                 self.now(),
+                through,
                 &stop,
                 &mut self.org_progress(account_id),
             )
             .await;
         Ok(self.org_result(&acc, r)?.into())
+    }
+
+    pub(crate) async fn organize_estimate(&self, account_id: &str) -> Result<OrganizeEstimate> {
+        let acc = self.account(account_id)?;
+        let org = self.organizer(&acc)?;
+        let scope = self.org_scope(&acc)?;
+        let through = self.org_result(&acc, org.last_arrival())?;
+        let tasks = self.org_result(&acc, org.look_tasks(&scope, through))?;
+        let estimate = self.ai_estimate_tasks(TASK, tasks).await?;
+        Ok(OrganizeEstimate { estimate, through })
+    }
+
+    pub(crate) async fn organize_estimate_propose(
+        &self,
+        account_id: &str,
+    ) -> Result<OrganizeEstimate> {
+        let acc = self.account(account_id)?;
+        let org = self.organizer(&acc)?;
+        let scope = self.org_scope(&acc)?;
+        let through = self.org_result(&acc, org.last_arrival())?;
+        let tasks = self.org_result(&acc, org.propose_tasks(&scope, through))?;
+        let estimate = self.ai_estimate_tasks(TASK, tasks).await?;
+        Ok(OrganizeEstimate { estimate, through })
     }
 
     pub(crate) fn organize_plan(&self, account_id: &str) -> Result<OrganizePlan> {
@@ -332,7 +385,7 @@ impl Shared {
         let stop = self.organize.start(account_id);
         let now = self.now();
         let mut progress = self.org_progress(account_id);
-        let done = on_server!(self, acc, ImapMailbox, GraphMailbox, |mb| org
+        let done = on_mailbox!(self, acc, |mb| org
             .apply_labels(&mut mb, &plan, now, &stop, &mut progress)
             .await);
         let report = self.org_result(&acc, done)?;
@@ -405,7 +458,7 @@ impl Shared {
         let stop = self.organize.start(account_id);
         let now = self.now();
         let mut progress = self.org_progress(account_id);
-        let done = on_server!(self, acc, ImapMailbox, GraphMailbox, |mb| org
+        let done = on_mailbox!(self, acc, |mb| org
             .run_moves(&mut mb, run, now, &stop, &mut progress)
             .await);
         Ok(self.org_result(&acc, done)?.into())
@@ -452,9 +505,7 @@ impl Shared {
         let _job = self.begin_job(&acc.id)?;
         let org = self.organizer(&acc)?;
         let now = self.now();
-        let done = on_server!(self, acc, ImapMailbox, GraphMailbox, |mb| org
-            .undo_one(&mut mb, entry_id, now)
-            .await);
+        let done = on_mailbox!(self, acc, |mb| org.undo_one(&mut mb, entry_id, now).await);
         Ok(match self.org_result(&acc, done)? {
             lazymail_organize::UndoOutcome::Restored => UndoResult::Restored,
             lazymail_organize::UndoOutcome::Skipped(reason) => UndoResult::Skipped { reason },
@@ -472,7 +523,7 @@ impl Shared {
         let stop = self.organize.start(account_id);
         let now = self.now();
         let mut progress = self.org_progress(account_id);
-        let done = on_server!(self, acc, ImapMailbox, GraphMailbox, |mb| org
+        let done = on_mailbox!(self, acc, |mb| org
             .undo_all(&mut mb, run, now, &stop, &mut progress)
             .await);
         let r = self.org_result(&acc, done)?;
@@ -487,7 +538,11 @@ impl Shared {
         })
     }
 
-    pub(crate) async fn organize_propose(&self, account_id: &str) -> Result<Vec<OrganizeProposal>> {
+    pub(crate) async fn organize_propose(
+        &self,
+        account_id: &str,
+        through: Option<i64>,
+    ) -> Result<Vec<OrganizeProposal>> {
         let acc = self.account(account_id)?;
         self.organize_adopt_config(&acc).await?;
         let org = self.organizer(&acc)?;
@@ -499,7 +554,11 @@ impl Shared {
             prices: &tools.prices,
             log: &tools.log,
         };
-        let r = org.propose_new_mail(&ai, &scope).await;
+        let through = match through {
+            Some(t) => t,
+            None => self.org_result(&acc, org.last_arrival())?,
+        };
+        let r = org.propose_through(&ai, &scope, through).await;
         Ok(self
             .org_result(&acc, r)?
             .into_iter()

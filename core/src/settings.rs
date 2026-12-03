@@ -36,6 +36,9 @@ impl Shared {
                 Ok(AccountFolder::imap(imap, &address))
             }
             MailAccess::Graph => Ok(AccountFolder::graph(acc.graph.clone(), &address)),
+            #[cfg(feature = "dev-fixture")]
+            MailAccess::None => Ok(AccountFolder::Memory(self.fixture.folder(&address))),
+            #[cfg(not(feature = "dev-fixture"))]
             MailAccess::None => Err(sync_error("the sync account needs a mailbox")),
         }
     }
@@ -64,7 +67,13 @@ impl Shared {
                     self.key_conflict.store(r.in_conflict(), Ordering::Relaxed);
                     r
                 }
-                None => Replica::new(folder, identity, self.clock.clone()),
+                None => {
+                    let mut r = Replica::new(folder, identity, self.clock.clone());
+                    if let Some(saved) = saved {
+                        r.restore(&saved);
+                    }
+                    r
+                }
             };
             *slot = Some(replica);
         }
@@ -119,6 +128,10 @@ impl Shared {
     }
 
     pub(crate) fn settings_state(&self) -> SettingsState {
+        #[cfg(feature = "dev-fixture")]
+        if let Some(state) = self.fixture.state() {
+            return state;
+        }
         let d = self.device.lock().unwrap();
         if d.sync_account.is_none() {
             SettingsState::NoSyncAccount
@@ -208,17 +221,14 @@ impl Shared {
     pub(crate) async fn join_requests(&self) -> Result<Vec<JoinRequest>> {
         self.with_replica(async |r| {
             r.pull().await?;
-            Ok(r.join_requests()
-                .into_iter()
-                .map(|q| JoinRequest {
-                    nonce: hex(&q.nonce),
-                    device_id: q.device.to_string(),
-                    name: q.name,
-                    look_alike: q.look_alike,
-                })
-                .collect())
+            Ok(requests(r))
         })
         .await
+    }
+
+    /// The requests the last read saw, for a loop that has just pulled.
+    pub(crate) async fn known_join_requests(&self) -> Result<Vec<JoinRequest>> {
+        self.with_replica(async |r| Ok(requests(r))).await
     }
 
     pub(crate) async fn offer_join(&self, nonce: &str) -> Result<()> {
@@ -226,12 +236,28 @@ impl Shared {
         self.with_replica(async |r| r.offer_join(nonce).await).await
     }
 
-    /// The code this device shows for a request, once the new device has answered its offer.
-    pub(crate) async fn join_code(&self, nonce: &str) -> Result<String> {
+    /// The code this device shows for a request, or None until the new device has answered its offer.
+    /// A request this device never offered has no code, which is said without reading the folder.
+    pub(crate) async fn join_code(&self, nonce: &str) -> Result<Option<String>> {
         let nonce = unhex::<16>(nonce).ok_or_else(|| invalid("that is not a request"))?;
         self.with_replica(async |r| {
+            if !r.has_offered(nonce) {
+                return Err(lazymail_sync::Error::NoOffer);
+            }
             r.pull().await?;
-            r.join_code(nonce)
+            shown_code(r, nonce)
+        })
+        .await
+    }
+
+    /// Like `join_code`, from the last read: for a loop that has just pulled.
+    pub(crate) async fn known_join_code(&self, nonce: &str) -> Result<Option<String>> {
+        let nonce = unhex::<16>(nonce).ok_or_else(|| invalid("that is not a request"))?;
+        self.with_replica(async |r| {
+            if !r.has_offered(nonce) {
+                return Ok(None);
+            }
+            shown_code(r, nonce)
         })
         .await
     }
@@ -533,5 +559,28 @@ async fn read(r: &mut Replica<AccountFolder>) -> lazymail_sync::Result<()> {
     match r.pull().await {
         Err(lazymail_sync::Error::Folder(_)) => Ok(()),
         other => other.map(drop),
+    }
+}
+
+fn requests(r: &Replica<AccountFolder>) -> Vec<JoinRequest> {
+    r.join_requests()
+        .into_iter()
+        .map(|q| JoinRequest {
+            nonce: hex(&q.nonce),
+            device_id: q.device.to_string(),
+            name: q.name,
+            look_alike: q.look_alike,
+            was_removed: q.was_removed,
+        })
+        .collect()
+}
+
+fn shown_code(
+    r: &Replica<AccountFolder>,
+    nonce: [u8; 16],
+) -> lazymail_sync::Result<Option<String>> {
+    match r.join_code(nonce) {
+        Err(lazymail_sync::Error::NotRevealed) => Ok(None),
+        code => code.map(Some),
     }
 }

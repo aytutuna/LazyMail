@@ -10,8 +10,8 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use common::{open, Events, Time};
 use lazymail_accounts::Provider;
 use lazymail_core::{
-    AccountSetup, AccountStatus, ConnectionSecurity, Core, CoreError, CoreEvent, FlagSet,
-    MailAddress, MailView, OutboxStatus, OutgoingMessage, ProviderKind, SearchRequest,
+    AccountSetup, AccountStatus, AutomationStop, ConnectionSecurity, Core, CoreError, CoreEvent,
+    FlagSet, MailAddress, MailView, OutboxStatus, OutgoingMessage, ProviderKind, SearchRequest,
     ServerConfig, SettingsSetup, SettingsState,
 };
 use lazymail_imap::{Connection, Credential, Server, Transport};
@@ -431,9 +431,10 @@ fn a_setting_reaches_a_second_device_after_it_joins_with_the_code() {
     let request = a.join_requests().unwrap().pop().unwrap();
     assert_eq!(request.name, "phone");
     a.offer_join(request.nonce.clone()).unwrap();
+    assert_eq!(a.join_code(request.nonce.clone()).unwrap(), None);
     let offer = b.join_offers().unwrap().pop().unwrap();
     assert_eq!(offer.name, "laptop");
-    let shown_on_laptop = a.join_code(request.nonce.clone()).unwrap();
+    let shown_on_laptop = a.join_code(request.nonce.clone()).unwrap().unwrap();
     assert_eq!(offer.code, shown_on_laptop);
 
     let wrong = if shown_on_laptop == "0000" {
@@ -509,7 +510,7 @@ fn the_lease_moves_to_another_device_when_the_main_computer_goes_quiet() {
     let request = a.join_requests().unwrap().pop().unwrap();
     a.offer_join(request.nonce.clone()).unwrap();
     let offer = b.join_offers().unwrap().pop().unwrap();
-    let shown = a.join_code(request.nonce.clone()).unwrap();
+    let shown = a.join_code(request.nonce.clone()).unwrap().unwrap();
     a.approve_join(request.nonce, offer.code).unwrap();
     b.finish_join(offer.device_id, shown).unwrap();
 
@@ -539,6 +540,56 @@ fn the_lease_moves_to_another_device_when_the_main_computer_goes_quiet() {
     assert!(!b.hold_lease().unwrap());
     assert!(a.hold_lease().unwrap());
     a.drop_lease().unwrap();
+}
+
+#[test]
+#[ignore]
+fn automation_runs_only_on_the_device_with_the_lease() {
+    let s = servers();
+    let time = Time::now();
+
+    let dir_a = TempDir::new().unwrap();
+    let a = open(dir_a.path(), "desktop", &time);
+    let id_a = a.add_account(s.setup()).unwrap().account.id;
+    let dir_b = TempDir::new().unwrap();
+    let (b, id_b) = second_device(&s, &dir_b, &time, "laptop");
+    b.request_join().unwrap();
+    let request = a.join_requests().unwrap().pop().unwrap();
+    a.offer_join(request.nonce.clone()).unwrap();
+    let offer = b.join_offers().unwrap().pop().unwrap();
+    let shown = a.join_code(request.nonce.clone()).unwrap().unwrap();
+    a.approve_join(request.nonce, offer.code).unwrap();
+    b.finish_join(offer.device_id, shown).unwrap();
+    let desktop = a
+        .devices()
+        .unwrap()
+        .into_iter()
+        .find(|d| d.is_this_device)
+        .unwrap()
+        .id;
+    a.set_main_computer(Some(desktop)).unwrap();
+
+    let done = a.automation_pass(id_a).unwrap();
+    assert_eq!(done.stopped, None);
+    assert!(done.rules.is_some());
+    let skipped = b.automation_pass(id_b.clone()).unwrap();
+    assert_eq!(skipped.stopped, Some(AutomationStop::NotMainComputer));
+    assert_eq!(skipped.rules, None);
+    assert_eq!(skipped.model, None);
+    // A pass that did not run does not hold the next one back.
+    let again = b.automation_pass(id_b).unwrap();
+    assert_eq!(again.stopped, Some(AutomationStop::NotMainComputer));
+}
+
+#[test]
+#[ignore]
+fn the_smtp_size_limit_comes_from_the_server() {
+    let s = servers();
+    let dir = TempDir::new().unwrap();
+    let core = open(dir.path(), "laptop", &Time::now());
+    let id = core.add_account(s.setup()).unwrap().account.id;
+    // The sink in testdata/servers announces SIZE 10485760.
+    assert_eq!(core.smtp_size_limit(id).unwrap(), Some(10_485_760));
 }
 
 #[test]
@@ -873,7 +924,7 @@ fn the_folder_set_and_the_protected_list_follow_the_account_to_another_computer(
     let request = a.join_requests().unwrap().pop().unwrap();
     a.offer_join(request.nonce.clone()).unwrap();
     let offer = b.join_offers().unwrap().pop().unwrap();
-    let code = a.join_code(request.nonce.clone()).unwrap();
+    let code = a.join_code(request.nonce.clone()).unwrap().unwrap();
     a.approve_join(request.nonce, offer.code.clone()).unwrap();
     b.finish_join(offer.device_id, code).unwrap();
 
@@ -899,6 +950,41 @@ fn reply_to(root: &str, from: &str, subject: &str, date: &str) -> String {
          Content-Type: text/plain; charset=utf-8\r\n\r\nme too\r\n",
         token()
     )
+}
+
+/// A removes C; C notices on its next pull.
+fn removed_device(s: &Servers, time: &Time) -> (Core, Core, TempDir, TempDir) {
+    let dir_a = TempDir::new().unwrap();
+    let a = open(dir_a.path(), "laptop", time);
+    a.add_account(s.setup()).unwrap();
+    a.set_setting("theme".into(), "dark".into()).unwrap();
+    let dir_c = TempDir::new().unwrap();
+    let (c, _) = second_device(s, &dir_c, time, "tablet");
+    c.request_join().unwrap();
+    let request = a.join_requests().unwrap().pop().unwrap();
+    a.offer_join(request.nonce.clone()).unwrap();
+    let offer = c.join_offers().unwrap().pop().unwrap();
+    let code = a.join_code(request.nonce.clone()).unwrap().unwrap();
+    a.approve_join(request.nonce, offer.code).unwrap();
+    c.finish_join(offer.device_id, code).unwrap();
+    c.set_setting("tablet.only".into(), "yes".into()).unwrap();
+    a.pull_settings().unwrap();
+    let devices = a.devices().unwrap();
+    let gone = devices
+        .iter()
+        .find(|d| d.name == "tablet")
+        .unwrap()
+        .id
+        .clone();
+    let keep = devices
+        .iter()
+        .filter(|d| d.id != gone)
+        .map(|d| d.id.clone())
+        .collect();
+    a.remove_device(gone, keep).unwrap();
+    assert!(c.pull_settings().unwrap().needs_rejoin);
+    assert_eq!(c.settings_state(), SettingsState::NeedsRejoin);
+    (a, c, dir_a, dir_c)
 }
 
 #[test]
@@ -1019,4 +1105,110 @@ fn views_conversations_and_cleaned_html_follow_what_the_server_holds() {
     assert_eq!(page.links[0].url, "https://example.org/x");
     assert_eq!(page.links[0].text, "the site");
     assert!(core.message(id, news).unwrap().attachments[0].stored);
+}
+
+#[test]
+#[ignore]
+fn a_removed_device_asks_to_join_again() {
+    let s = servers();
+    let time = Time::now();
+    let (a, c, _da, dir_c) = removed_device(&s, &time);
+
+    c.request_join().unwrap();
+    assert_eq!(c.settings_state(), SettingsState::NoKey);
+    let request = a.join_requests().unwrap().pop().unwrap();
+    assert_eq!(request.name, "tablet");
+    a.offer_join(request.nonce.clone()).unwrap();
+    let offer = c.join_offers().unwrap().pop().unwrap();
+    let shown = a.join_code(request.nonce.clone()).unwrap().unwrap();
+    a.approve_join(request.nonce, offer.code).unwrap();
+    c.finish_join(offer.device_id, shown).unwrap();
+
+    assert_eq!(c.settings_state(), SettingsState::Ready);
+    assert_eq!(c.setting("theme".into()).unwrap().as_deref(), Some("dark"));
+    drop(c);
+    let c = open(dir_c.path(), "tablet", &time);
+    assert_eq!(c.settings_state(), SettingsState::Ready);
+}
+
+#[test]
+#[ignore]
+fn a_removed_device_with_nothing_else_starts_a_new_key() {
+    let s = servers();
+    let time = Time::now();
+    let (_a, c, _da, _dc) = removed_device(&s, &time);
+
+    let warning = c.new_key_warning().unwrap();
+    assert!(!warning.devices.is_empty());
+    let code = c.start_new_key().unwrap();
+    assert!(!code.is_empty());
+    assert_eq!(c.settings_state(), SettingsState::Ready);
+    // The folder was emptied: the old key's devices are gone from it.
+    assert_eq!(c.devices().unwrap().len(), 1);
+}
+
+#[test]
+#[ignore]
+fn a_removed_device_keeps_its_own_settings_through_a_restart_while_asking_again() {
+    let s = servers();
+    let time = Time::now();
+    let (_a, c, _da, dir_c) = removed_device(&s, &time);
+
+    c.request_join().unwrap();
+    assert_eq!(c.settings_state(), SettingsState::NoKey);
+    drop(c);
+
+    let c = open(dir_c.path(), "tablet", &time);
+    assert_eq!(c.settings_state(), SettingsState::NoKey);
+    // Setting up again finds the folder in use and must not drop what was kept.
+    assert_eq!(c.setup_settings(), SettingsSetup::MustJoin);
+    let warning = c.new_key_warning().unwrap();
+    assert!(!warning.devices.is_empty());
+    c.start_new_key().unwrap();
+    assert_eq!(c.settings_state(), SettingsState::Ready);
+    assert_eq!(
+        c.setting("tablet.only".into()).unwrap().as_deref(),
+        Some("yes")
+    );
+}
+
+#[test]
+#[ignore]
+fn the_settings_loop_tells_when_a_new_device_has_answered_an_offer() {
+    let s = servers();
+    let time = Time::now();
+    let dir_a = TempDir::new().unwrap();
+    let a = open(dir_a.path(), "laptop", &time);
+    a.add_account(s.setup()).unwrap();
+    let dir_b = TempDir::new().unwrap();
+    let (b, _) = second_device(&s, &dir_b, &time, "phone");
+    b.request_join().unwrap();
+    let request = a.join_requests().unwrap().pop().unwrap();
+    a.offer_join(request.nonce.clone()).unwrap();
+
+    let events = Events::default();
+    a.set_listener(Some(Box::new(events.clone())));
+    a.start_sync();
+    // The phone has not pulled the offer, so no code exists yet.
+    let mut seen = events_until(&events, |e| matches!(e, CoreEvent::JoinRequested { .. }));
+    assert!(!seen
+        .iter()
+        .any(|e| matches!(e, CoreEvent::JoinAnswered { .. })));
+
+    // Pulling the offer writes the phone's answer; the laptop's next pass reports it.
+    assert_eq!(b.join_offers().unwrap().len(), 1);
+    for _ in 0..80 {
+        seen.extend(events.taken());
+        if seen
+            .iter()
+            .any(|e| matches!(e, CoreEvent::JoinAnswered { nonce } if *nonce == request.nonce))
+        {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1000));
+    }
+    a.stop_sync();
+    assert!(seen
+        .iter()
+        .any(|e| matches!(e, CoreEvent::JoinAnswered { nonce } if *nonce == request.nonce)));
 }

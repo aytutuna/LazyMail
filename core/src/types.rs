@@ -471,6 +471,10 @@ pub enum CoreEvent {
         device_id: String,
         name: String,
     },
+    /// The new device answered the offer made for this request: its code can be shown now.
+    JoinAnswered {
+        nonce: String,
+    },
     /// This device holds, or no longer holds, the lease for scheduled work.
     LeaseChanged {
         held: bool,
@@ -554,6 +558,8 @@ pub struct JoinRequest {
     pub name: String,
     /// Another request with the same name is open: ask which one is the person's.
     pub look_alike: bool,
+    /// The person removed this device earlier: a request from it needs a second look.
+    pub was_removed: bool,
 }
 
 /// A device that answered this device's request to join, with the code this device shows for it.

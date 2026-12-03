@@ -1,0 +1,39 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Runs the shell's settings code against the core built with dev-fixture. That binding has the demo
+       calls the release one must not have, so it is generated apart from the app's and compiled only here:
+         dotnet test windows/LazyMail.FixtureTests -p:FixtureBinding=<binding dir> -p:FixtureCoreDir=<dir with lazymail_core.dll> [-p:GgmlDir=<ggml folder of a Vulkan build>] -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RootNamespace>LazyMail.FixtureTests</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <Platforms>x64</Platforms>
+  </PropertyGroup>
+
+  <Target Name="RequireFixtureCore" BeforeTargets="BeforeBuild">
+    <Error Condition="'$(FixtureBinding)' == '' Or '$(FixtureCoreDir)' == ''" Text="Set FixtureBinding and FixtureCoreDir to the fixture build's binding and library folders." />
+  </Target>
+
+  <ItemGroup>
+    <Compile Include="..\LazyMail.App\Services\*.cs" />
+    <Compile Include="$(FixtureBinding)\*.cs" />
+    <Content Include="$(FixtureCoreDir)\lazymail_core.dll" Link="lazymail_core.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The Vulkan build keeps llama.cpp and ggml in libraries of their own, which the core loads at start. -->
+  <ItemGroup Condition="'$(GgmlDir)' != ''">
+    <Content Include="$(GgmlDir)bin\*.dll;$(GgmlDir)backends\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <Using Include="Xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+  </ItemGroup>
+
+</Project>

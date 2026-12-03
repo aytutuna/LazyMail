@@ -1,7 +1,7 @@
-use clap::{Subcommand, ValueEnum};
+use clap::Subcommand;
 use lazymail_core::{
-    ArchiveResult, Core, DigestResult, PowerState, RuleAction, RuleConditions, RuleInfo,
-    UndoResult, UnsubscribeDone, UnsubscribeMethod,
+    ArchiveResult, Core, DigestResult, RuleAction, RuleConditions, RuleInfo, UndoResult,
+    UnsubscribeDone, UnsubscribeMethod,
 };
 
 use crate::Failure;
@@ -111,21 +111,12 @@ pub enum RulesCmd {
         /// Start and end of the day as Unix seconds
         start: i64,
         end: i64,
-        #[arg(long, value_enum, default_value = "mains")]
-        power: Power,
     },
     /// Show a digest, or list the days that have one
     DigestShow {
         account: String,
         day: Option<String>,
     },
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-pub enum Power {
-    Battery,
-    Mains,
-    Unknown,
 }
 
 fn outcome(r: UndoResult) -> String {
@@ -314,22 +305,14 @@ pub fn rules(core: &Core, cmd: RulesCmd) -> Result<(), Failure> {
             day,
             start,
             end,
-            power,
-        } => {
-            let power = match power {
-                Power::Battery => PowerState::Battery,
-                Power::Mains => PowerState::Mains,
-                Power::Unknown => PowerState::Unknown,
-            };
-            match core.digest_build(account, day, start, end, power)? {
-                DigestResult::Built { digest } => println!(
-                    "{} newsletters, {} more not listed",
-                    digest.entries.len(),
-                    digest.omitted
-                ),
-                other => println!("{other:?}"),
-            }
-        }
+        } => match core.digest_build(account, day, start, end)? {
+            DigestResult::Built { digest } => println!(
+                "{} newsletters, {} more not listed",
+                digest.entries.len(),
+                digest.omitted
+            ),
+            other => println!("{other:?}"),
+        },
         RulesCmd::DigestShow { account, day } => match day {
             None => {
                 for d in core.digest_days(account, 30)? {

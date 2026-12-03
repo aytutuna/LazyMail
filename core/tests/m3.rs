@@ -343,7 +343,7 @@ fn a_look_labels_moves_and_undoes_through_the_facade() {
     assert!(settings.folders.contains(&"Receipts".to_string()));
     assert_eq!(settings.folders.last().map(String::as_str), Some("Unsure"));
 
-    let look = core.organize_look(id.clone()).unwrap();
+    let look = core.organize_look(id.clone(), None).unwrap();
     assert_eq!(
         (look.asked, look.decided, look.protected),
         (3, 3, 1),
@@ -421,7 +421,7 @@ fn a_look_labels_moves_and_undoes_through_the_facade() {
     s.deliver(mail("Pal <pal@friends.example>", "Another", ""));
     core.sync_now(id.clone()).unwrap();
     let calls = env.model_calls();
-    let proposals = core.organize_propose(id.clone()).unwrap();
+    let proposals = core.organize_propose(id.clone(), None).unwrap();
     assert_eq!(env.model_calls(), calls);
     assert!(proposals.iter().all(|p| p.known_sender));
     assert_eq!(proposals[0].category, "Receipts");
@@ -472,7 +472,7 @@ fn the_folder_set_and_the_protected_list_can_be_edited() {
     ));
 
     // A protected domain is never asked about.
-    let look = core.organize_look(id.clone()).unwrap();
+    let look = core.organize_look(id.clone(), None).unwrap();
     assert_eq!((look.asked, look.protected), (0, 1), "{look:?}");
     core.organize_unprotect(id.clone(), "shop.example".into())
         .unwrap();
@@ -496,14 +496,14 @@ fn a_look_stops_when_asked_and_goes_on_when_run_again() {
     core.sync_now(id.clone()).unwrap();
 
     let first = std::thread::scope(|scope| {
-        let look = scope.spawn(|| core.organize_look(id.clone()).unwrap());
+        let look = scope.spawn(|| core.organize_look(id.clone(), None).unwrap());
         std::thread::sleep(Duration::from_millis(350));
         core.organize_cancel(id.clone());
         look.join().unwrap()
     });
     assert!(first.stopped, "{first:?}");
     assert_eq!((first.requests, first.decided), (1, 25));
-    let second = core.organize_look(id.clone()).unwrap();
+    let second = core.organize_look(id.clone(), None).unwrap();
     assert!(!second.stopped);
     assert_eq!((second.asked, second.decided), (5, 5), "{second:?}");
 }
@@ -525,11 +525,11 @@ fn two_jobs_do_not_change_one_account_at_the_same_time() {
     core.sync_now(id.clone()).unwrap();
 
     std::thread::scope(|scope| {
-        let look = scope.spawn(|| core.organize_look(id.clone()).unwrap());
+        let look = scope.spawn(|| core.organize_look(id.clone(), None).unwrap());
         std::thread::sleep(Duration::from_millis(350));
         let busy = |e: CoreError| matches!(e, CoreError::Busy { .. });
         assert!(busy(core.rules_run(id.clone()).unwrap_err()));
-        assert!(busy(core.organize_look(id.clone()).unwrap_err()));
+        assert!(busy(core.organize_look(id.clone(), None).unwrap_err()));
         assert!(busy(core.organize_apply_labels(id.clone()).unwrap_err()));
         assert!(busy(
             core.archive_sender(id.clone(), "s1@bulk.example".into())
@@ -703,14 +703,10 @@ fn unsubscribing_archiving_and_the_digest_work_through_the_facade() {
     // The account does not allow the engine, so the newsletter is listed without a summary and
     // the model is never asked.
     let (start, end) = (1_672_704_000, 1_672_704_000 + 86_400);
+    // The machine running the tests may be on battery.
+    core.set_power_override(Some(PowerState::Mains));
     let built = core
-        .digest_build(
-            id.clone(),
-            "2023-01-03".into(),
-            start,
-            end,
-            PowerState::Mains,
-        )
+        .digest_build(id.clone(), "2023-01-03".into(), start, end)
         .unwrap();
     let DigestResult::Built { digest } = built else {
         panic!("{built:?}");
@@ -719,14 +715,8 @@ fn unsubscribing_archiving_and_the_digest_work_through_the_facade() {
     assert_eq!(digest.entries[0].summary, None);
     assert_eq!(env.model_calls(), 0);
     assert_eq!(
-        core.digest_build(
-            id.clone(),
-            "2023-01-03".into(),
-            start,
-            end,
-            PowerState::Mains
-        )
-        .unwrap(),
+        core.digest_build(id.clone(), "2023-01-03".into(), start, end,)
+            .unwrap(),
         DigestResult::Exists
     );
     assert_eq!(

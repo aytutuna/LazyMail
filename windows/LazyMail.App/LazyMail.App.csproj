@@ -15,6 +15,7 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <SelfContained>true</SelfContained>
     <EnableMsixTooling>true</EnableMsixTooling>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
     <!-- Where cargo put lazymail_core.dll for the platform being built. -->
     <WebDist>$(MSBuildThisFileDirectory)..\..\web\dist\</WebDist>
@@ -28,6 +29,18 @@
 
   <ItemGroup>
     <Content Include="$(CoreDir)lazymail_core.dll" Link="lazymail_core.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!-- The fixture build for windows/devices.ps1, the UI tests and screenshots: the core made with
+       dev-fixture, whose binding sits in FixtureBinding and takes the place of the generated one, so
+       the demo calls are never compiled into a shipped app. FIXTURE is the code behind that binding;
+       SHOTS adds the theme switch and sample controls. No release build sets it. -->
+  <PropertyGroup Condition="'$(FixtureBinding)' != ''">
+    <DefineConstants>$(DefineConstants);FIXTURE;SHOTS</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(FixtureBinding)' != ''">
+    <Compile Remove="Generated\**" />
+    <Compile Include="$(FixtureBinding)\*.cs" />
   </ItemGroup>
 
   <!-- The web part, built by npm run build in web, sits beside the program. -->

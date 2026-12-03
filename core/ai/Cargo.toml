@@ -18,6 +18,8 @@ vulkan = ["dynamic-backends", "llama-cpp-2/vulkan"]
 # Tests and tools that run from a build folder may take the backends from where cargo built them.
 dev-backends = ["dynamic-backends"]
 metal = ["llama-cpp-2/metal"]
+# A scripted engine that answers in process, for the UI fixture and the tests of the automation.
+fixture = []
 
 [dependencies]
 async-trait = "0.1"

@@ -853,3 +853,176 @@ async fn the_conflict_survives_a_restart_after_the_rival_is_gone() {
         ));
     }
 }
+
+#[tokio::test]
+async fn a_removed_device_asking_again_is_marked() {
+    let folder = MemoryFolder::new();
+    let (mut a, _) = R::create(folder.clone(), Identity::generate("laptop"), clock())
+        .await
+        .unwrap();
+    let mut b = join(&mut a, &folder, "phone").await;
+    let mut thief = join(&mut a, &folder, "tablet").await;
+    a.pull().await.unwrap();
+    b.pull().await.unwrap();
+
+    let keep = [a.id(), b.id()];
+    a.remove_device(thief.id(), &keep).await.unwrap();
+    assert!(thief.pull().await.unwrap().needs_rejoin);
+    thief.request_join().await.unwrap();
+    let mut newcomer = Replica::new(folder.clone(), Identity::generate("new phone"), clock());
+    newcomer.request_join().await.unwrap();
+
+    // The device that rotated and the one that followed both know; so does one that restarts.
+    b.pull().await.unwrap();
+    a.pull().await.unwrap();
+    let key = b.key().unwrap().clone();
+    let mut back = R::with_key(folder.clone(), Identity::generate("phone"), clock(), key);
+    back.restore(&b.save());
+    back.pull().await.unwrap();
+    for host in [&a, &b, &back] {
+        let list = host.join_requests();
+        assert_eq!(list.len(), 2);
+        for r in list {
+            assert_eq!(r.was_removed, r.device == thief.id(), "{}", r.name);
+        }
+    }
+}
+
+/// A folder that stops answering when told to, as a mailbox does while offline.
+#[derive(Clone)]
+struct Flaky(MemoryFolder, Arc<std::sync::atomic::AtomicBool>);
+
+impl Folder for Flaky {
+    fn scope(&self) -> &str {
+        self.0.scope()
+    }
+    async fn list(&self) -> crate::Result<Vec<String>> {
+        self.down()?;
+        self.0.list().await
+    }
+    async fn fetch(&self, id: &str) -> crate::Result<Option<Vec<u8>>> {
+        self.down()?;
+        self.0.fetch(id).await
+    }
+    async fn append(&self, body: Vec<u8>) -> crate::Result<String> {
+        self.down()?;
+        self.0.append(body).await
+    }
+    async fn delete(&self, id: &str) -> crate::Result<()> {
+        self.down()?;
+        self.0.delete(id).await
+    }
+}
+
+impl Flaky {
+    fn down(&self) -> crate::Result<()> {
+        if self.1.load(Ordering::SeqCst) {
+            Err(crate::Error::Folder("offline".into()))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// A removed device with a setting of its own, reading the folder through `Flaky`.
+async fn removed_with_a_setting() -> (
+    R,
+    Replica<Flaky>,
+    Arc<std::sync::atomic::AtomicBool>,
+    MemoryFolder,
+) {
+    let folder = MemoryFolder::new();
+    let (mut a, _) = R::create(folder.clone(), Identity::generate("laptop"), clock())
+        .await
+        .unwrap();
+    let thief = join(&mut a, &folder, "tablet").await;
+    let down = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut t = Replica::with_key(
+        Flaky(folder.clone(), down.clone()),
+        thief.me.clone(),
+        clock(),
+        thief.key().unwrap().clone(),
+    );
+    t.restore(&thief.save());
+    t.set("tablet.only", "yes").await.unwrap();
+    a.pull().await.unwrap();
+    a.remove_device(thief.id(), &[a.id()]).await.unwrap();
+    assert!(t.pull().await.unwrap().needs_rejoin);
+    (a, t, down, folder)
+}
+
+#[tokio::test]
+async fn asking_again_while_offline_keeps_the_devices_own_settings() {
+    let (_a, mut t, down, _folder) = removed_with_a_setting().await;
+    down.store(true, Ordering::SeqCst);
+    assert!(t.request_join().await.is_err());
+    assert_eq!(t.get("tablet.only"), Some("yes"));
+    assert!(t.key().is_some());
+}
+
+#[tokio::test]
+async fn a_new_key_after_asking_again_carries_the_old_settings() {
+    let (_a, mut t, _down, _folder) = removed_with_a_setting().await;
+    t.request_join().await.unwrap();
+    assert!(t.key().is_none());
+    assert_eq!(t.get("tablet.only"), Some("yes"));
+    let warning = t.lost_key_warning().await.unwrap();
+    t.replace_key(warning).await.unwrap();
+    // The new snapshot holds the entries the device kept.
+    let key = t.key().unwrap().clone();
+    let mut fresh = Replica::with_key(t.folder.clone(), Identity::generate("fresh"), clock(), key);
+    fresh.pull().await.unwrap();
+    assert_eq!(fresh.get("tablet.only"), Some("yes"));
+}
+
+#[tokio::test]
+async fn a_device_let_back_in_is_no_longer_marked_removed() {
+    let folder = MemoryFolder::new();
+    let (mut a, _) = R::create(folder.clone(), Identity::generate("laptop"), clock())
+        .await
+        .unwrap();
+    let mut thief = join(&mut a, &folder, "tablet").await;
+    a.pull().await.unwrap();
+    let id = thief.id();
+    a.remove_device(id, &[a.id()]).await.unwrap();
+    thief.pull().await.unwrap();
+    thief.request_join().await.unwrap();
+    a.pull().await.unwrap();
+    assert!(a.was_removed(id));
+    // The person lets the device back in under the current key.
+    let req = a
+        .join_requests()
+        .into_iter()
+        .find(|r| r.device == id)
+        .unwrap();
+    a.offer_join(req.nonce).await.unwrap();
+    thief.pull().await.unwrap();
+    let offer = thief.join_offers().pop().unwrap();
+    a.pull().await.unwrap();
+    let shown = a.join_code(req.nonce).unwrap();
+    a.approve_join(req.nonce, &offer.code).await.unwrap();
+    thief.pull().await.unwrap();
+    thief.finish_join(offer.device, &shown).await.unwrap();
+    a.pull().await.unwrap();
+    assert!(!a.was_removed(id));
+}
+
+#[tokio::test]
+async fn a_successful_rejoin_merges_the_kept_settings_by_clock() {
+    let (mut a, mut t, _down, _folder) = removed_with_a_setting().await;
+    t.request_join().await.unwrap();
+    a.set("shared", "newer").await.unwrap();
+    a.pull().await.unwrap();
+    let req = a.join_requests().pop().unwrap();
+    a.offer_join(req.nonce).await.unwrap();
+    t.pull().await.unwrap();
+    let offer = t.join_offers().pop().unwrap();
+    a.pull().await.unwrap();
+    let shown = a.join_code(req.nonce).unwrap();
+    a.approve_join(req.nonce, &offer.code).await.unwrap();
+    t.pull().await.unwrap();
+    t.finish_join(offer.device, &shown).await.unwrap();
+    a.pull().await.unwrap();
+    assert_eq!(a.get("tablet.only"), Some("yes"));
+    assert_eq!(t.get("shared"), Some("newer"));
+}

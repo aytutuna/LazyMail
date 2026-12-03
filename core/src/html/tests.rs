@@ -1129,34 +1129,6 @@ fn headings_lose_their_tags_in_a_fragment_and_stay_in_an_email() {
 }
 
 #[test]
-fn a_letter_keeps_at_most_two_combining_marks_in_a_fragment() {
-    let tower = format!("a{}b", "\u{301}".repeat(300));
-    let c = fragment(&format!("<p>{tower}</p>"));
-    assert_eq!(c.html, "<p>a\u{301}\u{301}b</p>");
-    let c = fragment("<p>e\u{323}\u{302}a\u{301}</p>");
-    assert_eq!(c.html, "<p>e\u{323}\u{302}a\u{301}</p>");
-    let c = fragment(&format!("<p>{}</p>", "\u{20e3}".repeat(9)));
-    assert_eq!(c.html.chars().count(), "<p></p>".len() + 2);
-}
-
-#[test]
-fn invisible_characters_do_not_start_a_new_run_of_marks() {
-    for gap in ["\u{200d}", "\u{200c}", "\u{2060}", "\u{ad}", "\u{fe0f}"] {
-        let groups = format!(
-            "a{}",
-            format!("\u{346}\u{34a}\u{342}\u{343}{gap}").repeat(20)
-        );
-        let c = fragment(&format!("<p>{groups}</p>"));
-        let marks = c
-            .html
-            .chars()
-            .filter(|c| ('\u{300}'..'\u{370}').contains(c))
-            .count();
-        assert_eq!(marks, 2, "{gap:?}");
-    }
-}
-
-#[test]
 fn a_fragment_reads_large_font_sizes_as_five() {
     let size = |v: &str| fragment(&format!("<font size=\"{v}\">x</font>")).html;
     for v in ["7", "6", "+4", "+3", "99999999999999999999", "9px"] {
@@ -1304,7 +1276,7 @@ fn a_document_cut_at_the_limits_says_so() {
     let deep = "<div>".repeat(600);
     assert!(email(&deep).shortened);
     assert!(fragment(&deep).shortened);
-    assert!(email(&"<span>x</span>".repeat(60_000)).shortened);
+    assert!(email(&"<span>x</span>".repeat(260_000)).shortened);
     assert!(!email(&"<span>x</span>".repeat(9_000)).shortened);
     assert!(!email("<p>a</p>").shortened);
 }
@@ -1383,40 +1355,6 @@ fn a_long_table_and_a_long_newsletter_are_not_cut() {
 }
 
 #[test]
-fn marks_are_counted_in_document_order_across_elements() {
-    let run = "&#x301;&#x302;";
-    for gap in [
-        "<span></span>",
-        "<i></i>",
-        "<wbr>",
-        "<span style=color:red></span>",
-        "<b><u></u></b>",
-        "<script>q</script>",
-    ] {
-        let html = format!(
-            "<div style=\"font-size:32px\">a{}b</div>",
-            format!("{run}{gap}").repeat(30)
-        );
-        let c = fragment(&html);
-        assert_eq!(marks_in(&c.html), 2, "{gap}: {}", c.html);
-    }
-    let tibetan = format!("a{}", "&#xf90;&#xf91;<span></span>".repeat(20));
-    assert_eq!(marks_in(&fragment(&tibetan).html), 2);
-    // A new base letter starts a new count, in another element too.
-    let c = fragment("<p>a&#x301;&#x302;&#x303;<b>e&#x301;&#x302;&#x303;</b></p>");
-    assert_eq!(marks_in(&c.html), 4, "{}", c.html);
-    assert_eq!(marks_in(&email("<p>a&#x301;&#x302;&#x303;</p>").html), 3);
-}
-
-#[test]
-fn a_precomposed_letter_counts_its_own_diacritics() {
-    let c = fragment("<p>\u{1ea4}\u{303}\u{309}</p>");
-    assert_eq!(c.html, "<p>\u{1ea4}</p>");
-    let c = fragment("<p>\u{1ea0}\u{302}\u{301}\u{303}</p>");
-    assert_eq!(c.html, "<p>\u{1ea0}\u{302}</p>");
-}
-
-#[test]
 fn ordinary_quoted_mail_and_vietnamese_text_are_unchanged() {
     let html = "<blockquote><p>On Mon, Ana wrote:</p><p>Ti\u{1ebf}ng Vi\u{1ec7}t: \
         Nguy\u{1ec5}n V\u{103}n H\u{1ea3}i \u{1edf} H\u{e0} N\u{1ed9}i, th\u{1ead}t tuy\u{1ec7}t \
@@ -1424,4 +1362,704 @@ fn ordinary_quoted_mail_and_vietnamese_text_are_unchanged() {
     assert_eq!(fragment(html).html, html);
     let parts = "<p>Vie\u{323}\u{302}t Nam, \u{1ea4} \u{1ea5}</p>";
     assert_eq!(fragment(parts).html, parts);
+}
+
+// The limit is for a release build; debug builds of the dependencies run about ten times slower.
+fn timed(limit_secs: u64, html: &str) -> [Cleaned; 2] {
+    let limit_secs = limit_secs * if cfg!(debug_assertions) { 10 } else { 1 };
+    let start = std::time::Instant::now();
+    let both = both(html);
+    let text = to_text(html);
+    assert!(text.len() < 4_000_000);
+    assert!(
+        start.elapsed().as_secs() < limit_secs,
+        "{} bytes took {:?}",
+        html.len(),
+        start.elapsed()
+    );
+    both
+}
+
+#[test]
+fn distinct_formatting_elements_with_attributes_do_not_cost_seconds() {
+    let attrs: String = (0..20).map(|a| format!(" a{a}")).collect();
+    let nested: String = (0..1000).map(|k| format!("<b{attrs} z={k}>")).collect();
+    let html = format!("{nested}{}", "<b></b>".repeat(8_900));
+    for c in timed(5, &html) {
+        assert!(c.shortened);
+    }
+    let many: String = (0..200).map(|a| format!(" a{a}")).collect();
+    let nested: String = (0..500).map(|k| format!("<b{many} z={k}>")).collect();
+    let html = format!("{nested}{}", "<b></b>".repeat(9_400));
+    for c in timed(5, &html) {
+        assert!(c.shortened);
+    }
+}
+
+#[test]
+fn long_runs_of_ampersands_stay_fast() {
+    for html in [
+        "&".repeat(1_000_000),
+        "x&y ".repeat(250_000),
+        "\u{a0}".repeat(490_000),
+        "&amp;".repeat(200_000),
+    ] {
+        timed(5, &html);
+    }
+}
+
+#[test]
+fn one_tag_with_a_hundred_thousand_attributes_stays_fast() {
+    let attrs: String = (0..120_000).map(|a| format!(" a{a}")).collect();
+    let html = format!("<b{attrs}>x</b>");
+    for c in timed(8, &html) {
+        assert!(c.shortened);
+    }
+    let few: String = (0..300).map(|a| format!(" a{a}")).collect();
+    let c = email(&format!("<td{few}>x</td>"));
+    assert!(c.shortened || c.html.matches('=').count() == 0);
+}
+
+#[test]
+fn ordinary_long_reports_and_digests_are_not_cut() {
+    let cells = "<td><font face=Arial size=2>v</font></td>".repeat(4);
+    let report = format!(
+        "<table>{}</table><p>END-MARKER</p>",
+        format!("<tr>{cells}</tr>").repeat(2_600)
+    );
+    let digest = format!(
+        "<ul>{}</ul><p>END-MARKER</p>",
+        "<li><a href=\"https://a.example/x\">story</a> <b>new</b></li>".repeat(5_100)
+    );
+    let plain = format!(
+        "<table>{}</table><p>END-MARKER</p>",
+        format!("<tr>{}</tr>", "<td>v</td>".repeat(8)).repeat(5_600)
+    );
+    for html in [report, digest, plain] {
+        for c in timed(5, &html) {
+            assert!(!c.shortened);
+            assert!(c.html.contains("END-MARKER"));
+        }
+    }
+}
+
+fn longest_marks(html: &str) -> usize {
+    let (mut best, mut now) = (0, 0);
+    for c in html.chars() {
+        now = if ('\u{300}'..'\u{370}').contains(&c) {
+            now + 1
+        } else {
+            0
+        };
+        best = best.max(now);
+    }
+    best
+}
+
+#[test]
+fn escaping_is_linear_in_attribute_values_and_clones() {
+    let amps = "&".repeat(1_040_000);
+    let nbsp = "\u{a0}".repeat(500_000);
+    let clones = |n: usize| {
+        format!(
+            "<p><b title=\"{}\"></p>{}",
+            "&".repeat(n),
+            "<p>x</p>".repeat(405)
+        )
+    };
+    for html in [
+        format!("<img alt=\"{amps}\">"),
+        format!("<img alt=\"{nbsp}\">"),
+        clones(20_000),
+        clones(200_000),
+    ] {
+        for c in timed(5, &html) {
+            assert!(c.shortened || c.html.len() < 4_000_000);
+            assert!(c.html.len() < 6_000_000, "{}", c.html.len());
+        }
+    }
+    let c = email(&clones(20_000));
+    assert!(c.html.len() < 6_000_000, "{}", c.html.len());
+}
+
+#[test]
+fn text_of_literal_elements_is_cut_in_pieces() {
+    let amps = "&".repeat(400_000);
+    for tag in [
+        "textarea",
+        "iframe",
+        "noembed",
+        "noframes",
+        "noscript",
+        "plaintext",
+        "xmp",
+    ] {
+        let html = format!("<{tag}>{amps}</{tag}>");
+        timed(5, &html);
+    }
+    let c = email(&format!("<xmp>{}</xmp>", "a".repeat(2000)));
+    assert!(!c.html.contains("&lt;!--"), "{}", c.html);
+    assert_eq!(c.html.matches('a').count(), 2000);
+    // Each element's text is short and they follow one another.
+    let many = "<textarea>&</textarea>".repeat(20_000);
+    timed(5, &many);
+}
+
+#[test]
+fn a_long_value_without_ampersands_stays_whole() {
+    let alt = "x".repeat(100_000);
+    let c = email(&format!("<img alt=\"{alt}\">"));
+    assert!(c.html.contains(&alt));
+    assert!(!c.shortened);
+    let href = format!("https://a.example/?q={}", "y".repeat(50_000));
+    let c = email(&format!("<a href=\"{href}\">l</a>"));
+    assert_eq!(c.links[0].url, href);
+    let c = email(&format!(
+        "<a href=\"https://a.example/?{}\">l</a>",
+        "a=b&".repeat(5_000)
+    ));
+    assert!(c.links.is_empty() && c.shortened);
+}
+
+#[test]
+fn unclosed_formatting_elements_in_sloppy_mail_are_kept_whole() {
+    let fonts: String = (0..200)
+        .map(|i| format!("<font face=\"Arial\" size=\"2\">line {i}<br>"))
+        .collect();
+    let spans: String = (0..150)
+        .map(|i| format!("<span style=\"color:red\"><font color=#333>row {i}<br>"))
+        .collect();
+    let bold: String = (0..200)
+        .map(|i| format!("<b>Name:</b> x<br><b>Item {i}<br>"))
+        .collect();
+    for (n, body) in [fonts, spans, bold].into_iter().enumerate() {
+        let html = format!("<div>{body}</div><p>END-MARKER</p>");
+        for c in both(&html) {
+            // 150 pairs nest deeper than the tree is written.
+            assert!(n == 1 || !c.shortened);
+            assert!(c.html.contains("END-MARKER"));
+        }
+        assert!(to_text(&html).contains("END-MARKER"));
+    }
+}
+
+#[test]
+fn link_addresses_keep_their_combining_marks() {
+    let href = "https://a.example/\u{301}\u{302}\u{303}\u{304}?q=\u{301}";
+    let c = fragment(&format!("<a href=\"{href}\">l</a>"));
+    assert_eq!(c.links.len(), 1);
+    assert_eq!(
+        c.links[0].url,
+        email(&format!("<a href=\"{href}\">l</a>")).links[0].url
+    );
+}
+
+#[test]
+fn text_flattened_into_a_table_cannot_move_marks_onto_the_line_before_it() {
+    for depth in [250, 252, 253, 254, 255, 300] {
+        let html = format!(
+            "<span>a\u{301}\u{302}</span>{}<table>{}</table>",
+            "<span>".repeat(depth),
+            "<caption>b</caption><tr><td>\u{301}\u{302}</td></tr>".repeat(40)
+        );
+        let c = fragment(&html);
+        assert!(longest_marks(&c.html) <= 2, "{depth}: {}", c.html);
+    }
+}
+
+#[test]
+fn a_fragment_written_again_is_the_same_string() {
+    let foster = format!(
+        "<span>a\u{301}</span>{}<table>{}</table>",
+        "<span>".repeat(253),
+        "<caption>b</caption><tr><td>\u{301}\u{302}</td></tr>".repeat(40)
+    );
+    let inputs = [
+        foster,
+        "<p>a&#x301;&#x302;&#x303;<b>e&#x301;</b></p><table><tr><td>x</td></tr></table>".into(),
+        "<ul><li>one<li>two</ul><pre>x\n\ny</pre><textarea>&amp;<b></textarea><br>".into(),
+        "a<table>b<tr>c<td>d</table><font>e<font>f".into(),
+        "<img alt=\"a\u{301}\u{302}\u{303}\" src=\"data:image/png;base64,AAAA\"><p>&nbsp;x&lt;</p>"
+            .into(),
+    ];
+    for html in inputs {
+        let once = fragment(&html).html;
+        let (twice, _) = super::bound::finish(&once);
+        assert_eq!(once, twice);
+        assert_eq!(fragment(&once).html, once);
+    }
+}
+
+#[test]
+fn a_style_past_the_depth_limit_is_dropped_with_its_text() {
+    let html = format!(
+        "{}<style>{}</style>END-MARKER",
+        "<div>".repeat(257),
+        "&".repeat(100_000)
+    );
+    let c = email(&html);
+    assert!(c.shortened);
+    assert!(!c.html.contains("&&&"), "{}", c.html.len());
+    assert!(c.html.contains("END-MARKER"));
+    let text = to_text(&html);
+    assert!(!text.contains("&&&"));
+    assert!(text.contains("END-MARKER"));
+    let shallow = email("<style>p{color:red}</style><p>x</p>");
+    assert!(shallow.html.contains("p{color:red}") || shallow.html.contains("color"));
+}
+
+#[test]
+fn rebuilt_formatting_elements_keep_the_output_near_the_input() {
+    let amp = format!(
+        "<p><b title=\"{}\">{}<p>END-MARKER",
+        "&".repeat(2_048),
+        "<p>x".repeat(6_000)
+    );
+    let quotes = format!(
+        "<p><b title='{}'>{}",
+        "\"".repeat(900_000),
+        "<p>x".repeat(200)
+    );
+    let lt = format!(
+        "<p><b title=\"{}\">{}",
+        "<".repeat(2_048),
+        "<p>x".repeat(6_000)
+    );
+    for html in [amp, quotes, lt] {
+        for c in [email(&html), fragment(&html)] {
+            assert!(
+                c.html.len() <= 4 * html.len() + (2 << 20),
+                "{}",
+                c.html.len()
+            );
+        }
+        assert!(to_text(&html).len() <= 4 * html.len() + (2 << 20));
+    }
+}
+
+#[test]
+fn spacing_marks_are_not_counted() {
+    let burmese = "<p>\u{1019}\u{103c}\u{1014}\u{103a}\u{1019}\u{102c} \
+        \u{101c}\u{103b}\u{103e}\u{1031}\u{102c}\u{1037}\u{1005}\u{103b}\u{1031}</p>";
+    for c in both(burmese) {
+        assert!(c.html.contains('\u{1037}'), "{}", c.html);
+        assert!(!c.shortened);
+    }
+}
+
+#[test]
+fn a_long_table_without_end_tags_is_not_shortened() {
+    let rows: String = (0..30_000)
+        .map(|k| format!("<tr><td>r{k}<td>c<td>d"))
+        .collect();
+    let c = email(&format!("<table>{rows}</table><p>END-MARKER"));
+    assert!(!c.shortened);
+    assert!(c.html.contains("END-MARKER"));
+}
+
+#[test]
+fn a_long_srcset_with_costly_characters_is_dropped_not_cut() {
+    let html = format!(
+        "<img srcset=\"data:image/png;base64,{} 1x, http://x.example/a.png?a&amp;b 2x\">",
+        "A".repeat(9_000) + "\u{a0}"
+    );
+    for c in both(&html) {
+        assert!(!c.html.contains("srcset"), "{}", c.html);
+        assert!(c.shortened);
+    }
+}
+
+#[test]
+fn a_srcset_over_two_kilobytes_still_shows_its_remote_candidate() {
+    let html = format!(
+        "<img srcset=\"data:image/png;base64,{}\u{a0} 1x, http://x.example/a.png?a&amp;b 2x\">",
+        "A".repeat(2_100)
+    );
+    for c in both(&html) {
+        assert_eq!(c.remote_images, 1, "{}", c.html);
+    }
+}
+
+#[test]
+fn a_text_cut_by_the_output_limit_is_reported() {
+    let rebuilt = format!(
+        "<p><font color=\"{}\">a{}<p>{}END-MARKER",
+        "&".repeat(2_040),
+        "<p>a".repeat(100),
+        "&".repeat(150_000)
+    );
+    let long = format!("{}END-MARKER", "&".repeat(1_040_000));
+    for html in [rebuilt, long] {
+        for c in [email(&html), fragment(&html)] {
+            assert!(c.shortened || c.html.contains("END-MARKER"));
+        }
+    }
+}
+
+#[test]
+fn a_dropped_srcset_still_counts_its_remote_candidates() {
+    let html = format!(
+        "<img srcset=\"data:image/png;base64,{}\u{a0} 1x, http://x.example/a.png 2x\">",
+        "A".repeat(9_000)
+    );
+    for c in both(&html) {
+        assert_eq!(c.remote_images, 1, "{}", c.html);
+        assert!(!c.html.contains("srcset") && c.shortened);
+    }
+}
+
+#[test]
+fn a_style_value_written_by_the_css_pass_is_not_cut_again() {
+    let family = "&quot;".repeat(1_100);
+    let html = format!("<p style=\"font-family:'{family}'\">a</p>");
+    let c = fragment(&html);
+    assert!(!c.shortened, "{}", c.html);
+}
+
+#[test]
+fn a_long_escaped_style_value_is_cut_by_the_first_pass() {
+    let html = format!(
+        "<p style=\"font-family:'{}'\">a</p>",
+        r"\b0".repeat(349_000)
+    );
+    let start = std::time::Instant::now();
+    for c in both(&html) {
+        assert!(c.html.len() < 10_000, "{}", c.html.len());
+    }
+    assert!(start.elapsed().as_secs_f32() < 1.0);
+}
+
+#[test]
+fn real_text_comes_through_unchanged() {
+    let nfd = icu_normalizer::DecomposingNormalizer::new_nfd();
+    let mut lines: Vec<String> = include_str!("testdata/real_text.txt")
+        .lines()
+        .map(String::from)
+        .collect();
+    let viet = lines.iter().find(|l| l.starts_with("Tiếng")).unwrap();
+    let decomposed = nfd.normalize(viet).into_owned();
+    assert_ne!(&decomposed, viet);
+    lines.push(decomposed);
+    for line in lines {
+        for size in ["", " style=\"font-size:32px\""] {
+            let html = format!("<p><span{size}>{line}</span></p>");
+            for c in both(&html) {
+                assert_eq!(c.html, html);
+                assert!(!c.shortened, "{line}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_dropped_remote_img_src_is_still_counted() {
+    let html = format!(
+        "<img src=\"http://a.example/?q={}\">",
+        "&amp;".repeat(5_000)
+    );
+    for c in both(&html) {
+        assert_eq!(c.remote_images, 1);
+    }
+}
+
+#[test]
+fn decomposed_greek_and_lithuanian_keep_their_marks() {
+    for text in [
+        "\u{3c9}\u{314}\u{342}\u{345}",
+        "\u{3b7}\u{313}\u{342}\u{345}",
+        "v\u{12f}\u{307}\u{303}s",
+        "a\u{303}\u{330}\u{301}",
+        "a\u{365}\u{35c}\u{362}",
+    ] {
+        let html = format!("<p>{text}</p>");
+        for c in both(&html) {
+            assert_eq!(c.html, html);
+            assert!(!c.shortened);
+        }
+    }
+}
+
+#[test]
+fn gurung_khema_vowel_signs_keep_their_marks() {
+    for sign in ['\u{16121}', '\u{16126}', '\u{16127}', '\u{16128}'] {
+        let html = format!("<p>\u{16100}{sign}</p>");
+        for c in both(&html) {
+            assert_eq!(c.html, html, "{sign:?}");
+            assert!(!c.shortened);
+        }
+    }
+}
+
+fn is_mark_or_spacing(c: char) -> bool {
+    use unicode_general_category::{get_general_category, GeneralCategory as G};
+    matches!(
+        get_general_category(c),
+        G::NonspacingMark | G::SpacingMark | G::EnclosingMark
+    )
+}
+
+#[test]
+fn every_mark_alone_on_a_letter_of_its_script_comes_through() {
+    use unicode_general_category::{get_general_category, GeneralCategory as G};
+    use unicode_script::{Script, UnicodeScript};
+    let mut bases = std::collections::HashMap::new();
+    for c in (0..0x11_0000).filter_map(char::from_u32) {
+        if matches!(
+            get_general_category(c),
+            G::OtherLetter | G::UppercaseLetter | G::LowercaseLetter | G::ModifierLetter
+        ) {
+            bases.entry(c.script()).or_insert(c);
+        }
+    }
+    let mut bad = Vec::new();
+    for c in (0..0x11_0000).filter_map(char::from_u32) {
+        if !is_mark_or_spacing(c) {
+            continue;
+        }
+        let base = match c.script() {
+            Script::Inherited | Script::Common | Script::Unknown => 'a',
+            s => bases.get(&s).copied().unwrap_or('a'),
+        };
+        let html = format!("<p>{base}{c}</p>");
+        if fragment(&html).html != html || email(&html).html != html {
+            bad.push(format!("U+{:04X} on U+{:04X}", c as u32, base as u32));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn every_precomposed_letter_alone_comes_through() {
+    use unicode_general_category::{get_general_category, GeneralCategory as G};
+    let nfd = icu_normalizer::DecomposingNormalizer::new_nfd();
+    let mut bad = Vec::new();
+    let mut buf = [0; 4];
+    for c in (0xc0..0x11_0000).filter_map(char::from_u32) {
+        if !matches!(
+            get_general_category(c),
+            G::OtherLetter | G::UppercaseLetter | G::LowercaseLetter | G::ModifierLetter
+        ) || nfd.normalize(c.encode_utf8(&mut buf)).chars().count() == 1
+        {
+            continue;
+        }
+        let html = format!("<p>{c}</p>");
+        if fragment(&html).html != html {
+            bad.push(format!("U+{:04X}", c as u32));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn a_stacked_letter_keeps_the_marks_of_its_own() {
+    // Khmer coeng ro and a vowel sign, Myanmar kinzi with a virama stack
+    for text in [
+        "\u{1798}\u{17d2}\u{178f}\u{17d2}\u{179a}\u{17b8}",
+        "\u{1019}\u{1039}\u{1019}\u{1031}",
+    ] {
+        let html = format!("<p>{text}</p>");
+        assert_eq!(fragment(&html).html, html);
+    }
+}
+
+#[test]
+fn a_vowel_sign_after_a_four_letter_stack_stays() {
+    for text in [
+        "\u{c15}\u{c3e}\u{c30}\u{c4d}\u{c24}\u{c4d}\u{c38}\u{c4d}\u{c28}\u{c4d}\u{c2f}\u{c47}\u{c28}",
+        "\u{c95}\u{cbe}\u{cb0}\u{ccd}\u{ca4}\u{ccd}\u{cb8}\u{ccd}\u{ca8}\u{ccd}\u{caf}\u{cc7}\u{ca8}",
+        "\u{c15}\u{c3e}\u{c30}\u{c4d}\u{c24}\u{c4d}\u{c38}\u{c4d}\u{c28}\u{c4d}\u{c2f}\u{c3e}\u{c24}\u{c4d}",
+    ] {
+        let html = format!("<p>{text}</p>");
+        let c = fragment(&html);
+        assert_eq!(c.html, html);
+        assert!(!c.shortened);
+    }
+}
+
+#[test]
+fn indopak_sukun_keeps_the_marks_that_go_with_it() {
+    // 2:27 iqlab meem, 2:19 madd, 2:7 waqf sign after a zero width space
+    for text in [
+        "\u{645}\u{650}\u{646}\u{6e1}\u{6e2}",
+        "\u{649}\u{6e1}\u{6e4}",
+        "\u{648}\u{6e1}\u{6e4}",
+        "\u{645}\u{6e1}\u{200b}\u{615}",
+    ] {
+        let html = format!("<p>{text}</p>");
+        let c = fragment(&html);
+        assert_eq!(c.html, html);
+        assert!(!c.shortened);
+    }
+}
+
+#[test]
+fn the_kalachakra_monogram_comes_through() {
+    for text in [
+        "\u{f67}\u{f90}\u{fb5}\u{fa8}\u{fb3}\u{fba}\u{fbc}\u{fbb}\u{f7e}",
+        "\u{f67}\u{f90}\u{fb5}\u{fa8}\u{fb3}\u{fba}\u{fbc}\u{fbb}\u{f83}",
+        "\u{f67}\u{f90}\u{fb5}\u{fa8}\u{fb3}\u{fad}\u{fb2}\u{fb1}\u{f71}\u{f7e}",
+    ] {
+        let html = format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+        let c = fragment(&html);
+        assert_eq!(c.html, html, "{text:?}");
+        assert!(!c.shortened, "{text:?}");
+    }
+}
+
+#[test]
+fn a_byte_order_mark_at_a_chunk_start_stays() {
+    for at in [60, 61, 62, 63, 64] {
+        let html = format!("<p>{}\u{feff}z</p>", "a".repeat(at - 3));
+        let c = fragment(&html);
+        assert_eq!(c.html, html, "{at}");
+        assert!(!c.shortened);
+    }
+    let html = format!("<p>{}&lt;\u{feff}b&gt;shown as text</p>", "a".repeat(57));
+    let c = fragment(&html);
+    assert_eq!(c.html, html);
+    let email = format!(
+        "<p>{}<\u{feff}img src=http://x.test/a.png>tail",
+        "a".repeat(60)
+    );
+    for c in both(&email) {
+        assert_eq!(c.remote_images, 0);
+        assert!(!c.html.contains("<img"));
+    }
+}
+
+#[test]
+fn the_marchen_marks_are_marchens_own() {
+    // sgru and sgrung, with a Marchen letter and its subjoined letters and vowel signs
+    let sgrung = "\u{11c8d}\u{11c94}\u{11caa}\u{11cb2}\u{11cb5}";
+    let html = format!("<p><span style=\"font-size:32px\">{sgrung}</span></p>");
+    assert_eq!(fragment(&html).html, html);
+}
+
+#[test]
+fn indopak_waqf_signs_come_through_in_pairs_and_threes() {
+    for text in [
+        "\u{628}\u{64e}\u{6db}\u{6da}\u{6d6}",
+        "\u{628}\u{6db}\u{6da}",
+        "\u{628}\u{6d6}\u{6da}",
+    ] {
+        let html = format!("<p>{text}</p>");
+        assert_eq!(fragment(&html).html, html);
+    }
+}
+
+#[test]
+fn modern_assyrian_marks_below_a_syriac_letter_are_kept() {
+    let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+    for text in [
+        "\u{710}\u{735}\u{72c}\u{324}\u{735}\u{710}",
+        "\u{717}\u{324}\u{718}",
+        "\u{726}\u{32e}",
+        "\u{71f}\u{324}",
+        "\u{71f}\u{1dfa}",
+        "\u{71f}\u{650}",
+        "\u{71f}\u{325}",
+        "\u{71f}\u{32d}",
+        "\u{71f}\u{64d}",
+        "\u{71f}\u{655}",
+        "\u{718}\u{324}",
+        "\u{72c}\u{324}",
+    ] {
+        let html = span(text);
+        let c = fragment(&html);
+        assert_eq!(c.html, html, "{text:?}");
+        assert!(!c.shortened, "{text:?}");
+    }
+}
+
+fn combining(n: usize) -> String {
+    "\u{301}".repeat(n)
+}
+
+fn grave_run(n: usize) -> String {
+    (0..n)
+        .map(|k| ['\u{300}', '\u{301}', '\u{302}', '\u{303}'][k % 4])
+        .collect()
+}
+
+#[test]
+fn thirty_marks_on_a_letter_stay_and_the_thirty_first_goes() {
+    let kept = format!("<p>a{}</p>", grave_run(30));
+    for c in both(&kept) {
+        assert_eq!(c.html, kept);
+        assert!(!c.shortened);
+    }
+    let c = fragment(&format!("<p>a{}</p>", grave_run(31)));
+    assert_eq!(c.html, kept);
+    assert!(c.shortened);
+    let c = fragment(&format!("<p>a{}b</p>", grave_run(500)));
+    assert_eq!(c.html, format!("<p>a{}b</p>", grave_run(30)));
+    assert!(c.shortened);
+}
+
+#[test]
+fn a_new_letter_starts_a_new_count_of_marks() {
+    let html = format!("<p>a{}b{}</p>", grave_run(30), grave_run(30));
+    let c = fragment(&html);
+    assert_eq!(c.html, html);
+    assert!(!c.shortened);
+}
+
+#[test]
+fn marks_are_counted_in_document_order_across_elements() {
+    let html = format!("<p>a{}<b></b><i>{}</i></p>", grave_run(20), combining(20));
+    let c = fragment(&html);
+    assert_eq!(marks_in(&c.html), 30, "{}", c.html);
+    assert!(c.shortened);
+}
+
+#[test]
+fn a_precomposed_letter_counts_its_marks_after_decomposition() {
+    let c = fragment(&format!("<p>\u{1ea4}{}</p>", combining(29)));
+    assert_eq!(marks_in(&c.html), 28, "{}", c.html);
+    assert!(c.shortened);
+}
+
+#[test]
+fn invisible_characters_do_not_start_a_new_run_of_marks() {
+    for gap in ["\u{200d}", "\u{200c}", "\u{2060}", "\u{ad}", "\u{fe0f}"] {
+        let html = format!("<p>a{}</p>", format!("\u{301}\u{302}{gap}").repeat(40));
+        let c = fragment(&html);
+        assert_eq!(marks_in(&c.html), 30, "{gap:?}");
+        assert!(c.shortened, "{gap:?}");
+    }
+}
+
+#[test]
+fn default_ignorable_characters_between_marks_do_not_reset_the_count() {
+    for gap in [
+        "\u{34f}", "\u{180b}", "\u{180d}", "\u{115f}", "\u{3164}", "\u{ffa0}",
+    ] {
+        let html = format!("<p>a{}</p>", format!("\u{301}{gap}").repeat(100));
+        let c = fragment(&html);
+        assert_eq!(c.html.matches('\u{301}').count(), 30, "{gap:?}");
+        assert!(c.shortened, "{gap:?}");
+    }
+}
+
+#[test]
+fn class_zero_nonspacing_marks_count_toward_the_cap() {
+    let thai = "\u{e31}\u{e34}\u{e35}\u{e36}\u{e37}\u{e47}";
+    let html = format!("<p>\u{e01}{}</p>", thai.repeat(20));
+    let c = fragment(&html);
+    let kept = c
+        .html
+        .chars()
+        .filter(|c| ('\u{e31}'..='\u{e47}').contains(c))
+        .count();
+    assert_eq!(kept, 30, "{}", c.html);
+    assert!(c.shortened);
+    let short = format!("<p>\u{e01}{}</p>", thai.repeat(5));
+    assert_eq!(fragment(&short).html, short);
+}
+
+#[test]
+fn marks_in_attribute_values_are_capped_the_same_way() {
+    let c = fragment(&format!("<p title=\"a{}\">x</p>", grave_run(100)));
+    assert_eq!(marks_in(&c.html), 30, "{}", c.html);
+    assert!(c.shortened);
 }

@@ -24,8 +24,14 @@ pub enum OrganizeCmd {
     Unprotect {
         entry: String,
     },
+    /// Who would receive a look and what it could cost, before it runs
+    Estimate,
     /// Ask the model about the Inbox senders that have no decision yet
-    Look,
+    Look {
+        /// Only mail that had arrived by this arrival number, as the estimate printed
+        #[arg(long)]
+        through: Option<i64>,
+    },
     /// What a sorting would do, counted per folder
     Plan,
     /// The senders whose mail never moves, with the reason
@@ -64,7 +70,12 @@ pub enum OrganizeCmd {
         run: Option<i64>,
     },
     /// Propose a folder for each new email
-    Propose,
+    Propose {
+        #[arg(long)]
+        through: Option<i64>,
+    },
+    /// What proposing would send and cost
+    EstimatePropose,
     Proposals,
     Confirm {
         messages: Vec<i64>,
@@ -92,8 +103,9 @@ pub fn organize(core: &Core, account: String, cmd: OrganizeCmd) -> Result<(), Fa
         OrganizeCmd::RemoveFolder { name } => print_settings(core.organize_remove_folder(a, name)?),
         OrganizeCmd::Protect { entry } => print_settings(core.organize_protect(a, entry)?),
         OrganizeCmd::Unprotect { entry } => print_settings(core.organize_unprotect(a, entry)?),
-        OrganizeCmd::Look => {
-            let r = core.organize_look(a)?;
+        OrganizeCmd::Estimate => print_estimate(core.organize_estimate(a)?),
+        OrganizeCmd::Look { through } => {
+            let r = core.organize_look(a, through)?;
             println!(
                 "asked {} senders in {} requests: {} decided, {} mixed, {} emails read, {} protected, {} unanswered{}",
                 r.asked,
@@ -204,7 +216,8 @@ pub fn organize(core: &Core, account: String, cmd: OrganizeCmd) -> Result<(), Fa
                 println!("  {}: {}", s.message_id, s.reason);
             }
         }
-        OrganizeCmd::Propose => print_proposals(core.organize_propose(a)?),
+        OrganizeCmd::EstimatePropose => print_estimate(core.organize_estimate_propose(a)?),
+        OrganizeCmd::Propose { through } => print_proposals(core.organize_propose(a, through)?),
         OrganizeCmd::Proposals => print_proposals(core.organize_proposals(a)?),
         OrganizeCmd::Confirm { messages } => match core.organize_confirm_proposals(a, messages)? {
             Some(run) => println!("run {run}"),
@@ -233,4 +246,9 @@ fn print_proposals(list: Vec<lazymail_core::OrganizeProposal>) {
             if p.known_sender { "" } else { " (new sender)" }
         );
     }
+}
+
+fn print_estimate(e: lazymail_core::OrganizeEstimate) {
+    crate::ai::print_estimate(&e.estimate);
+    println!("through arrival {}", e.through);
 }

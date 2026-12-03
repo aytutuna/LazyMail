@@ -15,6 +15,7 @@ html5ever = "0.40"
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 cssparser = "0.38.0"
 unicode-general-category = "1"
+async-trait = { version = "0.1", optional = true }
 base64 = "0.22"
 chacha20poly1305 = { version = "0.11.0", optional = true }
 getrandom = "0.4.3"
@@ -55,8 +56,12 @@ vulkan = ["lazymail-ai/vulkan"]
 # A wrapping key kept in a plain file next to the data, for the command line tool and tests.
 # Anything that ships to people keeps the key in the platform's own store instead.
 dev-key = ["dep:chacha20poly1305"]
+# Demo data and stand-in engines for UI tests, and the exports that reach them. No shipped build
+# turns it on; CI checks that the release library has none of it.
+dev-fixture = ["lazymail-ai/fixture", "dep:async-trait"]
 
 [dev-dependencies]
 wiremock = "0.6"
-lazymail-core = { path = ".", features = ["dev-key"] }
+lazymail-core = { path = ".", features = ["dev-key", "dev-fixture"] }
 tempfile = "3"
+unicode-script = "0.5"
