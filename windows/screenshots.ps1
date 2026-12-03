@@ -1,7 +1,7 @@
 # Saves a picture of each page of the main window of the fixture build in the light and the dark
 # theme, with the default accent and with plum, for a look at the theme in the CI run's artifacts.
 # The default accent runs also take Organize on the demo mailbox after a look, after the labels and
-# with proposals for new mail. Each section of the Settings window is taken too, General also with plum.
+# with proposals for new mail. The Inbox is also shot with the message that carries a stack of marks open. Each section of the Settings window is taken too, General also with plum.
 # Run with Windows PowerShell 5.1.
 #   powershell windows/screenshots.ps1 -Exe <path to the fixture LazyMail.exe> -Out <folder>
 param(
@@ -64,6 +64,16 @@ function Shot($window, [string] $name) {
     $bitmap.Save((Join-Path $Out "$name.png"))
     $graphics.Dispose()
     $bitmap.Dispose()
+}
+
+# The newest demo message has a stack of 30 marks on a letter of its subject and sender; its row and the reading
+# pane must keep the ink inside their own lines.
+function Shoot-Marks($window, [string] $tag) {
+    $entry = Condition $AE::ControlTypeProperty ([Windows.Automation.ControlType]::ListItem)
+    $row = Wait-Until { $window.FindAll($Descendants, $entry) | Where-Object { $_.Current.Name -like '*stacked marks*' } | Select-Object -First 1 } 'the row with the stack of marks'
+    $row.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    Wait-Until { By-Id $window 'ThreadView' } 'the conversation' | Out-Null
+    Shot $window "Inbox-marks-$tag"
 }
 
 # The page is longer than the window; the end of it holds the moves and the proposals.
@@ -172,6 +182,7 @@ foreach ($run in @('light', ''), @('dark', ''), @('light', 'plum'), @('dark', 'p
             $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
             Start-Sleep -Seconds 2
             Shot $window "$page-$theme$suffix"
+            if ($page -eq 'Inbox') { Shoot-Marks $window "$theme$suffix" }
         }
         if (-not $accent) { Shoot-Organize $window $fixture $theme }
         Shoot-Settings $process $window "$theme$suffix" $(if ($accent) { @('General') } else { $allSections })

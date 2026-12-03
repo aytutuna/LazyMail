@@ -259,8 +259,16 @@ impl Shared {
         store.atomic(|s| {
             for (k, i) in (base..base + count).enumerate() {
                 let (name, addr) = SENDERS[i % SENDERS.len()];
-                let reply = i % 3 == 2;
-                let subject = format!("{} update {}", name, i / SENDERS.len() + 1);
+                // The newest message of a first seeding carries a stack of marks on a letter, so a
+                // picture of the list shows how they are held.
+                let marked = base == 0 && k + 1 == count;
+                let stack = "\u{301}".repeat(30);
+                let reply = i % 3 == 2 && !marked;
+                let subject = if marked {
+                    format!("a{stack} stacked marks")
+                } else {
+                    format!("{} update {}", name, i / SENDERS.len() + 1)
+                };
                 let own_mail = i % 20 == 0;
                 let html = i % 5 == 1;
                 let mut attachments = Vec::new();
@@ -312,7 +320,13 @@ impl Shared {
                     } else {
                         subject.clone()
                     },
-                    from_name: if own_mail { "Me".into() } else { name.into() },
+                    from_name: if own_mail {
+                        "Me".into()
+                    } else if marked {
+                        format!("Z{stack}")
+                    } else {
+                        name.into()
+                    },
                     from_addr: if own_mail { own.clone() } else { addr.into() },
                     to: if own_mail { addr.into() } else { own.clone() },
                     date: now - (count - k) as i64 * 1020,

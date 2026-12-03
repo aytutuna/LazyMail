@@ -73,6 +73,10 @@ fn the_demo_mailbox_has_folders_threads_attachments_and_html() {
     assert!(all.iter().any(|m| !m.flags.seen));
     assert!(all.iter().any(|m| m.flags.flagged));
     assert!(all.iter().any(|m| m.has_attachments));
+    // The newest message has a stack of 30 marks on one letter, for the pictures of the lists.
+    let stacked = all.iter().max_by_key(|m| m.date).unwrap();
+    assert!(stacked.subject.ends_with(" stacked marks"));
+    assert_eq!(stacked.subject.matches('\u{301}').count(), 30);
 
     let html = all
         .iter()
