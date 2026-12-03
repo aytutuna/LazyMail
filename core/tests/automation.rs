@@ -463,6 +463,60 @@ fn the_log_forgets_after_fourteen_days() {
     assert!(core.diagnostic_log().is_empty());
 }
 
+#[test]
+fn the_demo_settings_state_can_be_forced_and_cleared() {
+    let dir = TempDir::new().unwrap();
+    let (core, _) = demo(&dir, &Time::now(), 3);
+    assert_eq!(core.settings_state(), SettingsState::Ready);
+    for state in [
+        SettingsState::NoKey,
+        SettingsState::NeedsRejoin,
+        SettingsState::KeyConflict,
+    ] {
+        core.set_demo_settings_state(Some(state.clone()));
+        assert_eq!(core.settings_state(), state);
+    }
+    core.set_demo_settings_state(None);
+    assert_eq!(core.settings_state(), SettingsState::Ready);
+}
+
+fn local_account(core: &Core) -> String {
+    core.add_account(AccountSetup {
+        address: "me@demo.test".into(),
+        name: "Me".into(),
+        provider: Some(ProviderKind::Local),
+        password: None,
+        server: None,
+        pinned_certificate: None,
+        use_graph: false,
+    })
+    .unwrap()
+    .account
+    .id
+}
+
+#[test]
+fn a_demo_account_can_be_made_a_second_device_of_another_cores_settings() {
+    let (dir_a, dir_b) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let time = Time::now();
+    let first = std::sync::Arc::new(demo(&dir_a, &time, 3).0);
+    let second = open(dir_b.path(), "phone", &time);
+    let id = local_account(&second);
+    second.join_demo_settings_of(id, first.clone()).unwrap();
+    assert_eq!(second.settings_state(), SettingsState::NoKey);
+
+    second.request_join().unwrap();
+    let request = first.join_requests().unwrap().pop().unwrap();
+    assert_eq!(request.name, "phone");
+    first.offer_join(request.nonce.clone()).unwrap();
+    let offer = second.join_offers().unwrap().pop().unwrap();
+    let shown = first.join_code(request.nonce.clone()).unwrap().unwrap();
+    first.approve_join(request.nonce, offer.code).unwrap();
+    second.finish_join(offer.device_id, shown).unwrap();
+    assert_eq!(second.settings_state(), SettingsState::Ready);
+    assert_eq!(second.devices().unwrap().len(), 2);
+}
+
 fn in_folder(core: &Core, id: &str, role: &str) -> usize {
     let folder = core
         .folders(id.to_string())

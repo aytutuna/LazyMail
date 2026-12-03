@@ -91,7 +91,7 @@ function Shoot-Organize($window, $fixture, [string] $tag) {
     Invoke-It (Wait-Until { $window.FindFirst($Descendants, $ok) } 'the Move button of the dialog')
     Wait-Until { (Text-Of $window 'OrganizeMoveResult') -match '^Moved \d+' } 'the moves' | Out-Null
 
-    Invoke-It (By-Id $fixture 'FixtureSeedMore')
+    Invoke-It (Wait-Until { By-Id $fixture 'FixtureSeedMore' } 'the seed button of the fixture tools')
     # The core runs one pass every 30 seconds, so the proposals may wait for the retry.
     $box = Condition $AE::ControlTypeProperty ([Windows.Automation.ControlType]::CheckBox)
     try {

@@ -443,8 +443,9 @@ impl Core {
         self.run(self.shared.offer_join(&nonce))
     }
 
-    /// Device with the key: the code to read out and type on the new device.
-    pub fn join_code(&self, nonce: String) -> Result<String, CoreError> {
+    /// Device with the key: the code to read out and type on the new device, or None until the
+    /// new device has answered the offer.
+    pub fn join_code(&self, nonce: String) -> Result<Option<String>, CoreError> {
         self.run(self.shared.join_code(&nonce))
     }
 

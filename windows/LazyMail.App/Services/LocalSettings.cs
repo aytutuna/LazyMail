@@ -16,6 +16,9 @@ static class LocalKeys
     public const string StartAtLogin = "startAtLogin";
     public const string FirstRunDone = "firstRunDone";
     public const string ReadingPaneBelow = "readingPaneBelow";
+    public const string Appearance = "appearance";
+    public const string Language = "language";
+    public const string PendingNotify = "pendingNotify";
     public const string AccentChoice = "accent";
     public const string ConversationList = "conversationList";
     // When an opened email counts as read: "delay" (after a second), "now" or "never".

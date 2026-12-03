@@ -471,7 +471,10 @@ impl Shared {
         let key = replica
             .key()
             .map(|k| STANDARD.encode(k.to_secret().as_slice()));
-        let state = key.is_some().then(|| STANDARD.encode(replica.save()));
+        // A device that let go of its key to join again keeps its own settings, so a restart
+        // before it has a key again does not lose them.
+        let keeps = key.is_some() || replica.entries().next().is_some();
+        let state = keeps.then(|| STANDARD.encode(replica.save()));
         let mut d = self.device.lock().unwrap();
         if d.settings_key != key || d.replica != state {
             d.settings_key = key;

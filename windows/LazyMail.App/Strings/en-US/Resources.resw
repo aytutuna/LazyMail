@@ -17,6 +17,216 @@
   <data name="SettingsButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Settings</value></data>
   <data name="SettingsButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Settings (Ctrl+,)</value></data>
   <data name="SettingsTitle" xml:space="preserve"><value>Settings</value></data>
+  <data name="Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="Save" xml:space="preserve"><value>Save</value></data>
+  <data name="SettingsGeneral" xml:space="preserve"><value>General</value></data>
+  <data name="SettingsAccounts" xml:space="preserve"><value>Accounts</value></data>
+  <data name="SettingsDevices" xml:space="preserve"><value>Devices</value></data>
+  <data name="SettingsAi" xml:space="preserve"><value>AI</value></data>
+  <data name="SettingsOrganize" xml:space="preserve"><value>Organize</value></data>
+  <data name="SettingsMail" xml:space="preserve"><value>Mail</value></data>
+  <data name="SettingsNotifications" xml:space="preserve"><value>Notifications</value></data>
+  <data name="SettingsPrivacy" xml:space="preserve"><value>Privacy</value></data>
+  <data name="SettingsMakeSyncMustJoin" xml:space="preserve"><value>{0} already holds settings from another device; nothing was changed.</value></data>
+  <data name="SettingsMustJoin" xml:space="preserve"><value>Another device already keeps settings in this mailbox. Open Settings, then Devices, and ask it to let this one in.</value></data>
+  <data name="SettingsSetupFailed" xml:space="preserve"><value>Settings could not be set up: {0}</value></data>
+  <data name="RecoveryCodeTitle" xml:space="preserve"><value>Recovery code</value></data>
+  <data name="RecoveryCodeBody" xml:space="preserve"><value>Print this code or write it down and keep it somewhere safe. It is the only way to get your settings back if all your devices are lost. It is shown once.</value></data>
+  <data name="RecoveryCodeName" xml:space="preserve"><value>Recovery code</value></data>
+  <data name="RecoveryCopy" xml:space="preserve"><value>Copy</value></data>
+  <data name="GeneralDeviceNote" xml:space="preserve"><value>These settings stay on this PC.</value></data>
+  <data name="GeneralAppearance" xml:space="preserve"><value>Appearance</value></data>
+  <data name="AppearanceSystem" xml:space="preserve"><value>Use the Windows setting</value></data>
+  <data name="AppearanceLight" xml:space="preserve"><value>Light</value></data>
+  <data name="AppearanceDark" xml:space="preserve"><value>Dark</value></data>
+  <data name="GeneralLanguage" xml:space="preserve"><value>Language</value></data>
+  <data name="LanguageSystem" xml:space="preserve"><value>Use the Windows language</value></data>
+  <data name="GeneralLanguageRestart" xml:space="preserve"><value>The language changes the next time Alazy starts.</value></data>
+  <data name="GeneralBackground" xml:space="preserve"><value>Background</value></data>
+  <data name="GeneralTray" xml:space="preserve"><value>Keep Alazy running in the tray after the window is closed</value></data>
+  <data name="GeneralStartAtLogin" xml:space="preserve"><value>Start Alazy when I sign in to Windows</value></data>
+  <data name="AccountsMail" xml:space="preserve"><value>Mail accounts</value></data>
+  <data name="AccountsNone" xml:space="preserve"><value>No mail account yet.</value></data>
+  <data name="AccountsAdd" xml:space="preserve"><value>Add an account</value></data>
+  <data name="AccountsSyncAccount" xml:space="preserve"><value>keeps your settings</value></data>
+  <data name="AccountsNeedsSignIn" xml:space="preserve"><value>Needs sign-in: {0}</value></data>
+  <data name="AccountsSignInAgain" xml:space="preserve"><value>Sign in again</value></data>
+  <data name="AccountsChangePassword" xml:space="preserve"><value>Change app password</value></data>
+  <data name="AccountsMakeSync" xml:space="preserve"><value>Keep settings here</value></data>
+  <data name="AccountsRemove" xml:space="preserve"><value>Remove</value></data>
+  <data name="AccountsAppPassword" xml:space="preserve"><value>App password</value></data>
+  <data name="AccountsMakeSyncAsk" xml:space="preserve"><value>Alazy will keep your settings in the mailbox of {0} from now on, with a new key, and shows you a new recovery code. Your other devices keep using the old mailbox until you make the same change on each of them.</value></data>
+  <data name="AccountsRemoveTitle" xml:space="preserve"><value>Remove this account?</value></data>
+  <data name="AccountsRemoveAsk" xml:space="preserve"><value>Removing {0} from this PC deletes its mail, its search index, its AI log entries and its saved passwords here. It does not sign anything out at the provider, and your other devices keep the account.</value></data>
+  <data name="AddAccountAddress" xml:space="preserve"><value>Email address</value></data>
+  <data name="AddAccountName" xml:space="preserve"><value>Your name</value></data>
+  <data name="AddAccountStatus" xml:space="preserve"><value>Add account status</value></data>
+  <data name="AddAccountContinue" xml:space="preserve"><value>Continue</value></data>
+  <data name="AddAccountAdd" xml:space="preserve"><value>Add</value></data>
+  <data name="AddAccountNotFound" xml:space="preserve"><value>Alazy could not find the mail settings for this address.</value></data>
+  <data name="AddAccountConfirmServer" xml:space="preserve"><value>These settings were found in the domain's records and are not verified: mail from {0}, sending through {1}. Your password is sent to these servers if you continue.</value></data>
+  <data name="AddAccountConfirmAdd" xml:space="preserve"><value>Use these servers and add</value></data>
+  <data name="ProviderOther" xml:space="preserve"><value>Other provider</value></data>
+  <data name="ProviderLocal" xml:space="preserve"><value>Local</value></data>
+  <data name="AccountsAlazy" xml:space="preserve"><value>Alazy account</value></data>
+  <data name="AlazyAccountBody" xml:space="preserve"><value>The Alazy account is for hosted AI and the Alazy plan. Mail does not need it.</value></data>
+  <data name="AlazySignedOut" xml:space="preserve"><value>Sign in to your Alazy account to use hosted AI.</value></data>
+  <data name="AlazyNoUseYet" xml:space="preserve"><value>No hosted AI used yet.</value></data>
+  <data name="AlazyAllowanceLeft" xml:space="preserve"><value>About US${0} of hosted AI left this month. It resets on {1}.</value></data>
+  <data name="AlazyPlan" xml:space="preserve"><value>Your plan has no monthly limit on hosted AI.</value></data>
+  <data name="DevicesNoSyncAccount" xml:space="preserve"><value>Add a mail account first. Alazy keeps your settings in a folder in that mailbox and shares them with your other devices from there.</value></data>
+  <data name="DevicesNoKey" xml:space="preserve"><value>This device does not have the settings key yet. Ask one of your other devices to let it in, type the recovery code, or set up again.</value></data>
+  <data name="DevicesNeedsRejoin" xml:space="preserve"><value>Another device changed the settings key. Ask one of your devices to let this one in again, or type the recovery code.</value></data>
+  <data name="DevicesKeyConflict" xml:space="preserve"><value>Two devices started a new key at the same time, so settings are not being saved. Check the devices below, then type the recovery code or start a new key.</value></data>
+  <data name="DevicesReady" xml:space="preserve"><value>Settings are shared through your mailbox with the devices below.</value></data>
+  <data name="DevicesSetUp" xml:space="preserve"><value>Set up again</value></data>
+  <data name="DevicesJoin" xml:space="preserve"><value>Join with another device</value></data>
+  <data name="DevicesAskJoin" xml:space="preserve"><value>Ask my other devices</value></data>
+  <data name="DevicesCheckAnswers" xml:space="preserve"><value>Check for answers</value></data>
+  <data name="DevicesShowCode" xml:space="preserve"><value>{0} answered. Read this code out on {0}: {1}</value></data>
+  <data name="DevicesTypeCode" xml:space="preserve"><value>Code shown on {0}</value></data>
+  <data name="DevicesJoinFinish" xml:space="preserve"><value>Join</value></data>
+  <data name="DevicesRecover" xml:space="preserve"><value>Recovery code</value></data>
+  <data name="DevicesRecoveryCode" xml:space="preserve"><value>Recovery code</value></data>
+  <data name="DevicesRecoverButton" xml:space="preserve"><value>Recover</value></data>
+  <data name="DevicesStartNewKey" xml:space="preserve"><value>Start a new key</value></data>
+  <data name="DevicesNewKeyAsk" xml:space="preserve"><value>A new key leaves the devices that cannot join again without your settings: {0}. {1} changes in the settings folder are lost. This cannot be undone.</value></data>
+  <data name="DevicesNoOthers" xml:space="preserve"><value>no other device wrote to the folder</value></data>
+  <data name="DevicesOffersFailed" xml:space="preserve"><value>Could not check for answers from other devices. Check the connection and open this page again.</value></data>
+  <data name="DevicesRequestsFailed" xml:space="preserve"><value>Could not check for requests from new devices. Check the connection and open this page again.</value></data>
+  <data name="DevicesRequests" xml:space="preserve"><value>Devices asking to join</value></data>
+  <data name="DevicesRequest" xml:space="preserve"><value>{0} wants to join.</value></data>
+  <data name="DevicesWaiting" xml:space="preserve"><value>Waiting for {0} to answer. A code to read out appears here within a minute of its answer, or press Check again.</value></data>
+  <data name="DevicesCheckAgain" xml:space="preserve"><value>Check again</value></data>
+  <data name="DevicesCheckAgainNamed" xml:space="preserve"><value>Check again for {0}</value></data>
+  <data name="DevicesLookAlikeRequest" xml:space="preserve"><value>Another request has the same name. Check on the device itself that this one is yours.</value></data>
+  <data name="DevicesRemovedRequest" xml:space="preserve"><value>You removed a device with this name earlier. If it was lost or stolen, do not allow it.</value></data>
+  <data name="DevicesAllow" xml:space="preserve"><value>Allow</value></data>
+  <data name="DevicesAllowNamed" xml:space="preserve"><value>Allow {0}</value></data>
+  <data name="DevicesDeny" xml:space="preserve"><value>Deny</value></data>
+  <data name="DevicesDenyNamed" xml:space="preserve"><value>Deny {0}</value></data>
+  <data name="DevicesAllowTitle" xml:space="preserve"><value>Allow this device?</value></data>
+  <data name="DevicesReadOut" xml:space="preserve"><value>Read this code to {0}: {1}. Then type the code that {0} shows.</value></data>
+  <data name="DevicesList" xml:space="preserve"><value>Devices</value></data>
+  <data name="DevicesThisDevice" xml:space="preserve"><value>this device</value></data>
+  <data name="DevicesMainComputer" xml:space="preserve"><value>main computer</value></data>
+  <data name="DevicesLookAlike" xml:space="preserve"><value>Another device has the same name. Check which one is yours before keeping both.</value></data>
+  <data name="DevicesNoRecord" xml:space="preserve"><value>This device wrote to the settings folder but has no record there. It can still be removed.</value></data>
+  <data name="DevicesRemove" xml:space="preserve"><value>Remove</value></data>
+  <data name="DevicesRemoveNamed" xml:space="preserve"><value>Remove {0}</value></data>
+  <data name="DevicesRemoveAsk" xml:space="preserve"><value>Removing {0} ends it at once and gives your other devices a new settings key. Anything signed in on it should be signed out at your mail provider too.</value></data>
+  <data name="DevicesRemoveLoses" xml:space="preserve"><value>These devices have no record in the settings folder and will lose access: {0}.</value></data>
+  <data name="DevicesSignOutTitle" xml:space="preserve"><value>Sign the device out</value></data>
+  <data name="DevicesSignOutBody" xml:space="preserve"><value>Removing a device does not sign it out of your mail accounts. Each provider has a page for that.</value></data>
+  <data name="DevicesMain" xml:space="preserve"><value>Main computer</value></data>
+  <data name="DevicesMainBody" xml:space="preserve"><value>Scheduled work, such as rules and send later, runs on the main computer. Another device takes over only after it has been silent for about 12 minutes.</value></data>
+  <data name="DevicesNoMain" xml:space="preserve"><value>None chosen</value></data>
+  <data name="DevicesLeaseHolder" xml:space="preserve"><value>{0} is doing the scheduled work now.</value></data>
+  <data name="DevicesRecovery" xml:space="preserve"><value>Recovery</value></data>
+  <data name="DevicesRecoveryBody" xml:space="preserve"><value>If you lost the printed recovery code, make a new one. Your other devices get a new key.</value></data>
+  <data name="DevicesNewRecoveryCode" xml:space="preserve"><value>Make a new recovery code</value></data>
+  <data name="DevicesNewRecoveryAsk" xml:space="preserve"><value>This makes a new recovery code and a new settings key. The old code stops working.</value></data>
+  <data name="AiHosted" xml:space="preserve"><value>Hosted by Alazy</value></data>
+  <data name="AiAllowanceLeft" xml:space="preserve"><value>About US${0} of hosted AI left this month.</value></data>
+  <data name="AiMonthCost" xml:space="preserve"><value>This month: on this computer US${0}, hosted US${1}, your own keys US${2}.</value></data>
+  <data name="AiEngines" xml:space="preserve"><value>Engines</value></data>
+  <data name="AiClassLocal" xml:space="preserve"><value>On this computer</value></data>
+  <data name="AiClassHosted" xml:space="preserve"><value>Alazy's server</value></data>
+  <data name="AiClassCloud" xml:space="preserve"><value>Cloud</value></data>
+  <data name="AiStatusReady" xml:space="preserve"><value>ready</value></data>
+  <data name="AiStatusSignedOut" xml:space="preserve"><value>sign in to your Alazy account</value></data>
+  <data name="AiStatusNeedsModel" xml:space="preserve"><value>needs a model</value></data>
+  <data name="AiStatusUnavailable" xml:space="preserve"><value>unavailable: {0}</value></data>
+  <data name="AiTest" xml:space="preserve"><value>Test</value></data>
+  <data name="AiTestNamed" xml:space="preserve"><value>Test {0}</value></data>
+  <data name="AiTestOk" xml:space="preserve"><value>The engine answered in {0} ms.</value></data>
+  <data name="AiTestFailed" xml:space="preserve"><value>The engine did not answer: {0}</value></data>
+  <data name="AiRemove" xml:space="preserve"><value>Remove</value></data>
+  <data name="AiRemoveNamed" xml:space="preserve"><value>Remove {0}</value></data>
+  <data name="AiRemoveAsk" xml:space="preserve"><value>Remove {0}? Tasks that used it go back to the hosted engine.</value></data>
+  <data name="AiFindLocal" xml:space="preserve"><value>Find local servers</value></data>
+  <data name="AiNoLocal" xml:space="preserve"><value>No Ollama or LM Studio server was found on this computer.</value></data>
+  <data name="AiAddServerNamed" xml:space="preserve"><value>Add {0}</value></data>
+  <data name="AiAddCloud" xml:space="preserve"><value>Add an engine with my own key</value></data>
+  <data name="AiAdd" xml:space="preserve"><value>Add</value></data>
+  <data name="AiProvider" xml:space="preserve"><value>Provider</value></data>
+  <data name="AiProviderCompatible" xml:space="preserve"><value>Other OpenAI-style address</value></data>
+  <data name="AiEngineLabel" xml:space="preserve"><value>Name</value></data>
+  <data name="AiEngineModel" xml:space="preserve"><value>Model</value></data>
+  <data name="AiEngineAddress" xml:space="preserve"><value>Address (only for other OpenAI-style servers)</value></data>
+  <data name="AiEngineKey" xml:space="preserve"><value>Key</value></data>
+  <data name="AiEnginePlainHttp" xml:space="preserve"><value>This plain http address is my own network</value></data>
+  <data name="AiEngineKeyNote" xml:space="preserve"><value>The key is kept encrypted on this PC and is never shown again.</value></data>
+  <data name="AiTaskEngines" xml:space="preserve"><value>Engine for each task</value></data>
+  <data name="AiTaskEnginesBody" xml:space="preserve"><value>Nothing switches engines on its own. A task uses the engine chosen here.</value></data>
+  <data name="AiTaskorganize" xml:space="preserve"><value>Organize</value></data>
+  <data name="AiTaskrules" xml:space="preserve"><value>Rule suggestions</value></data>
+  <data name="AiTaskdigest" xml:space="preserve"><value>Daily digest</value></data>
+  <data name="AiModels" xml:space="preserve"><value>Models on this computer</value></data>
+  <data name="AiHardwareGpu" xml:space="preserve"><value>This computer has {0} of graphics memory and {1} of memory.</value></data>
+  <data name="AiHardwareRam" xml:space="preserve"><value>This computer has {0} of memory and no separate graphics card.</value></data>
+  <data name="AiModelRecommended" xml:space="preserve"><value>recommended</value></data>
+  <data name="AiModelInstalled" xml:space="preserve"><value>downloaded</value></data>
+  <data name="AiModelLoaded" xml:space="preserve"><value>in use</value></data>
+  <data name="AiModelOwnLicence" xml:space="preserve"><value>Not in Alazy's list: its licence is yours to follow.</value></data>
+  <data name="AiTierSmall" xml:space="preserve"><value>small</value></data>
+  <data name="AiTierMedium" xml:space="preserve"><value>medium</value></data>
+  <data name="AiTierLarge" xml:space="preserve"><value>large</value></data>
+  <data name="AiTierPhone" xml:space="preserve"><value>phone</value></data>
+  <data name="AiTierEmbedding" xml:space="preserve"><value>search</value></data>
+  <data name="AiTierVision" xml:space="preserve"><value>pictures</value></data>
+  <data name="AiModelDownload" xml:space="preserve"><value>Download</value></data>
+  <data name="AiModelDownloadNamed" xml:space="preserve"><value>Download {0}</value></data>
+  <data name="AiModelCancel" xml:space="preserve"><value>Stop</value></data>
+  <data name="AiModelCancelNamed" xml:space="preserve"><value>Stop downloading {0}</value></data>
+  <data name="AiModelLoad" xml:space="preserve"><value>Use</value></data>
+  <data name="AiModelLoadNamed" xml:space="preserve"><value>Use {0}</value></data>
+  <data name="AiModelLoadedGpu" xml:space="preserve"><value>{0} is ready and runs on the graphics card.</value></data>
+  <data name="AiModelLoadedCpu" xml:space="preserve"><value>{0} is ready and runs on the processor.</value></data>
+  <data name="AiModelDelete" xml:space="preserve"><value>Delete</value></data>
+  <data name="AiModelDeleteNamed" xml:space="preserve"><value>Delete {0}</value></data>
+  <data name="AiModelDeleteAsk" xml:space="preserve"><value>Delete {0} from this PC? You can download it again.</value></data>
+  <data name="AiDownloading" xml:space="preserve"><value>Downloading {0} of {1}</value></data>
+  <data name="AiDownloadingUnknown" xml:space="preserve"><value>Downloading {0}</value></data>
+  <data name="AiModelLink" xml:space="preserve"><value>Hugging Face link to a model file</value></data>
+  <data name="AiModelsUnsupported" xml:space="preserve"><value>This version of Alazy has no built-in engine, so there are no models to manage here. The other engines above work as usual.</value></data>
+  <data name="AiModelLinkNote" xml:space="preserve"><value>You can add a model that is not in the list. Its licence is yours to follow.</value></data>
+  <data name="AiModelLinkDownload" xml:space="preserve"><value>Download from link</value></data>
+  <data name="AiCloudRules" xml:space="preserve"><value>Cloud rules</value></data>
+  <data name="CloudRulesBody" xml:space="preserve"><value>Hosted and cloud engines only read mail from accounts you allow here. Nothing is allowed until you say so.</value></data>
+  <data name="CloudRulesAccount" xml:space="preserve"><value>Allow hosted and cloud AI</value></data>
+  <data name="CloudRulesAccountNamed" xml:space="preserve"><value>Allow hosted and cloud AI to read {0}</value></data>
+  <data name="CloudRulesLocalItems" xml:space="preserve"><value>Allow local calendars, subscriptions and to-dos to go to hosted and cloud AI</value></data>
+  <data name="AiLog" xml:space="preserve"><value>AI log</value></data>
+  <data name="AiLogEmpty" xml:space="preserve"><value>Nothing has been sent to an engine yet.</value></data>
+  <data name="AiLogExport" xml:space="preserve"><value>Export</value></data>
+  <data name="AiLogClear" xml:space="preserve"><value>Clear</value></data>
+  <data name="AiLogClearAsk" xml:space="preserve"><value>Delete the AI log on this PC?</value></data>
+  <data name="OrganizeBody" xml:space="preserve"><value>Sorting your mail, the plan and the protected senders are on the Organize page.</value></data>
+  <data name="OrganizeOpen" xml:space="preserve"><value>Open Organize</value></data>
+  <data name="MailReading" xml:space="preserve"><value>Reading</value></data>
+  <data name="MailReadingBelow" xml:space="preserve"><value>Show the message below the list</value></data>
+  <data name="MailNotSynced" xml:space="preserve"><value>These settings are shared between your devices once an account is added and the settings sync is set up.</value></data>
+  <data name="MailConversations" xml:space="preserve"><value>Group messages into conversations</value></data>
+  <data name="MailMarkRead" xml:space="preserve"><value>Mark a message as read</value></data>
+  <data name="MailMarkReadDelay" xml:space="preserve"><value>After it has been open for a second</value></data>
+  <data name="MailMarkReadNow" xml:space="preserve"><value>As soon as it opens</value></data>
+  <data name="MailMarkReadNever" xml:space="preserve"><value>Never</value></data>
+  <data name="SettingsImagesBlocked" xml:space="preserve"><value>Images from the web are blocked.</value></data>
+  <data name="MailWriting" xml:space="preserve"><value>Writing</value></data>
+  <data name="MailWriteFormat" xml:space="preserve"><value>New messages are written in</value></data>
+  <data name="MailWriteRich" xml:space="preserve"><value>Rich text</value></data>
+  <data name="MailWritePlain" xml:space="preserve"><value>Plain text</value></data>
+  <data name="MailPastePlain" xml:space="preserve"><value>Always paste as plain text</value></data>
+  <data name="NotifyBody" xml:space="preserve"><value>Choose which accounts show a notification for new mail while Alazy is running.</value></data>
+  <data name="NotifyAccount" xml:space="preserve"><value>Notifications</value></data>
+  <data name="NotifyAccountNamed" xml:space="preserve"><value>Notifications for {0}</value></data>
+  <data name="NotifyAll" xml:space="preserve"><value>All new mail</value></data>
+  <data name="NotifyNone" xml:space="preserve"><value>None</value></data>
+  <data name="NotifyRules" xml:space="preserve"><value>Show a notification when a rule asks for one</value></data>
+  <data name="PrivacyImages" xml:space="preserve"><value>Images from the web</value></data>
+  <data name="TodayTitle.Text" xml:space="preserve"><value>Today</value></data>
   <data name="DateLanguage" xml:space="preserve"><value>en-US</value></data>
   <data name="GreetingMorning" xml:space="preserve"><value>Good morning</value></data>
   <data name="GreetingAfternoon" xml:space="preserve"><value>Good afternoon</value></data>
@@ -203,7 +413,6 @@
   <data name="ProposalPick" xml:space="preserve"><value>Move {0}: {1}</value></data>
   <data name="ConfirmProposalsButton.Content" xml:space="preserve"><value>Move checked</value></data>
   <data name="DismissProposalsButton.Content" xml:space="preserve"><value>Dismiss checked</value></data>
-  <data name="Cancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="RecipientHosted" xml:space="preserve"><value>Alazy's server</value></data>
   <data name="RecipientHostedModel" xml:space="preserve"><value>Alazy's server, which passes it on to Anthropic's Claude Haiku 5.5, with zero data retention requested</value></data>
   <data name="ConsentTitle" xml:space="preserve"><value>Send mail for sorting?</value></data>

@@ -59,6 +59,9 @@ pub struct JoinRequestInfo {
     /// Another request waiting now has the same name. Look-alikes are how
     /// someone with access to the mailbox would try to be picked.
     pub look_alike: bool,
+    /// A rotation left this device out: the person removed it, or someone who still has
+    /// its old key is asking.
+    pub was_removed: bool,
 }
 
 /// A device that offered to let this one in, with the code to compare with
@@ -143,7 +146,7 @@ impl<F: Folder> Replica<F> {
     /// `join_offers` lists a device, then `finish_join` with the code that
     /// device shows, once it has approved.
     pub async fn request_join(&mut self) -> Result<()> {
-        if self.key.is_some() {
+        if self.key.is_some() && !self.rejoin {
             return Err(Error::AlreadyJoined);
         }
         if let Some(old) = self.join.pending.take() {
@@ -173,8 +176,14 @@ impl<F: Folder> Replica<F> {
             commit,
             revealed: None,
             wrong: 0,
-            request_id,
+            request_id: request_id.clone(),
         });
+        // A key that was replaced under this device is no key to keep: the device has to be
+        // let in again. Its own settings stay, and the key goes only once the request is out.
+        if self.rejoin {
+            self.drop_key();
+            self.seen.retain(|id, _| *id == request_id);
+        }
         Ok(())
     }
 
@@ -256,6 +265,7 @@ impl<F: Folder> Replica<F> {
                 look_alike: live
                     .iter()
                     .any(|o| o.nonce != r.nonce && o.name.eq_ignore_ascii_case(&r.name)),
+                was_removed: self.was_removed(r.id),
             })
             .collect();
         all.sort_by_key(|r| (r.at, r.nonce));
@@ -270,6 +280,11 @@ impl<F: Folder> Replica<F> {
             .filter(|s| now.saturating_sub(s.first_seen) <= REQUEST_TTL_MS)
             .map(|s| &s.request)
             .ok_or(Error::UnknownRequest)
+    }
+
+    /// Whether this device has offered to let the request's device in.
+    pub fn has_offered(&self, nonce: [u8; 16]) -> bool {
+        self.join.offered.contains_key(&nonce)
     }
 
     /// The code this device shows for a request, to be compared with the
@@ -449,7 +464,8 @@ impl<F: Folder> Replica<F> {
         ids.dedup();
         self.join = JoinState::default();
         self.delete_all(&ids).await?;
-        self.publish_device().await
+        self.publish_device().await?;
+        self.republish_own().await
     }
 
     /// New device: gives up the request.

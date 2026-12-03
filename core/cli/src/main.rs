@@ -1000,11 +1000,18 @@ fn devices(core: &Core, cmd: DevicesCmd) -> Result<(), Failure> {
                 } else {
                     ""
                 };
-                println!("{}  {}  {}{alike}", r.nonce, r.name, r.device_id);
+                let removed = if r.was_removed {
+                    "  (removed earlier)"
+                } else {
+                    ""
+                };
+                println!("{}  {}  {}{alike}{removed}", r.nonce, r.name, r.device_id);
             }
         }
         DevicesCmd::Offer { request } => core.offer_join(request)?,
-        DevicesCmd::Code { request } => println!("{}", core.join_code(request)?),
+        DevicesCmd::Code { request } => {
+            println!("{}", core.join_code(request)?.unwrap_or_default())
+        }
         DevicesCmd::Approve { request, code } => core.approve_join(request, code)?,
         DevicesCmd::Deny { request } => core.deny_join(request)?,
         DevicesCmd::Recover { code } => core.recover(code)?,

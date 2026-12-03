@@ -1,5 +1,6 @@
-# Checks the core library for the exports only the test fixture build has: the demo mailbox
-# and the call that points the AI engines at a test server. A release build must have neither.
+# Checks the core library for the exports only the test fixture build has: the demo mailbox, the demo
+# settings state and the call that points the AI engines at a test server. A release build must
+# have none of them.
 #   powershell windows/check-fixture.ps1 -Dll <lazymail_core.dll> -Expect none|present
 param(
     [Parameter(Mandatory)] [string] $Dll,
@@ -16,7 +17,7 @@ $exports = (& $dumpbin /nologo /exports $Dll) -join "`n"
 if ($exports -notmatch 'uniffi_lazymail_core_fn_method_core_folders') { throw "$Dll exports no core calls" }
 
 $wrong = @()
-foreach ($name in 'seed_demo_mailbox', 'set_ai_address_override') {
+foreach ($name in 'seed_demo_mailbox', 'set_ai_address_override', 'set_demo_settings_state', 'join_demo_settings_of') {
     $has = $exports -match "uniffi_lazymail_core_fn_method_core_$name\b"
     Write-Host ("{0}: {1}" -f $name, $(if ($has) { 'exported' } else { 'not exported' }))
     if ($has -ne ($Expect -eq 'present')) { $wrong += $name }

@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
         Title = Strings.Get("AppName");
         Version.Text = LazymailCoreMethods.CoreVersion();
         Root.KeyboardAccelerators.Add(OpenSettingsAccelerator());
+        Appearance.Register(this, settings);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
         AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
@@ -52,8 +53,20 @@ public sealed partial class MainWindow : Window
     }
 
     // The caption buttons follow the system theme unless told, which shows when the app forces its own.
-    void MatchCaptionButtons() =>
-        AppWindow.TitleBar.ButtonForegroundColor = Root.ActualTheme == ElementTheme.Dark ? Colors.White : Colors.Black;
+    // Forcing a theme leaves the caption buttons' hover and inactive colors on the system's, which
+    // can be unreadable against the other theme.
+    void MatchCaptionButtons()
+    {
+        var dark = Root.ActualTheme == ElementTheme.Dark;
+        var text = dark ? Colors.White : Colors.Black;
+        var bar = AppWindow.TitleBar;
+        bar.ButtonForegroundColor = text;
+        bar.ButtonHoverForegroundColor = text;
+        bar.ButtonPressedForegroundColor = text;
+        bar.ButtonInactiveForegroundColor = dark ? ColorHelper.FromArgb(255, 150, 150, 150) : ColorHelper.FromArgb(255, 120, 120, 120);
+        bar.ButtonHoverBackgroundColor = ColorHelper.FromArgb(26, text.R, text.G, text.B);
+        bar.ButtonPressedBackgroundColor = ColorHelper.FromArgb(51, text.R, text.G, text.B);
+    }
 
     internal void BringForward()
     {
@@ -93,7 +106,7 @@ public sealed partial class MainWindow : Window
     {
         if (settingsWindow is null)
         {
-            settingsWindow = new SettingsWindow();
+            settingsWindow = new SettingsWindow(Host, settings, OpenOrganize);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
         }
         settingsWindow.Activate();
@@ -102,6 +115,12 @@ public sealed partial class MainWindow : Window
     // Version 2 marks layouts saved by DPI-aware builds (ci/m4-dpi); sizes saved before were in other
     // units and are left out.
     const int LayoutVersion = 2;
+
+    void OpenOrganize()
+    {
+        Rail.Children.OfType<RadioButton>().First(i => i.Tag as string == "Organize").IsChecked = true;
+        BringForward();
+    }
 
     void RestoreLayout()
     {
