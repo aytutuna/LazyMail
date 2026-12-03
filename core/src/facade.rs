@@ -335,7 +335,8 @@ impl Core {
         self.run(self.shared.move_message(&account_id, message_id, folder_id))
     }
 
-    /// Deletes for good over IMAP; over Graph the message goes to Deleted Items first.
+    /// Deletes for good over IMAP; over Graph the message goes to Deleted Items first. The apps
+    /// call `trash_message` and `delete_forever`, which act the same on every account.
     pub fn delete_message(&self, account_id: String, message_id: i64) -> Result<(), CoreError> {
         self.run(self.shared.delete_message(&account_id, message_id))
     }

@@ -1670,3 +1670,34 @@ fn a_database_keyed_with_the_plain_pragma_opens() {
     let store = Store::open(dir.path(), &key, Arc::new(TestWrapper::new())).unwrap();
     assert_eq!(store.schema_version().unwrap(), 6);
 }
+
+#[test]
+fn renaming_a_folder_or_label_renames_what_is_inside_it() {
+    let dir = TempDir::new().unwrap();
+    let (store, _, _) = open(&dir);
+    let top = store.upsert_folder("Work", None).unwrap();
+    let kid = store.upsert_folder("Work.2024", None).unwrap();
+    let other = store.upsert_folder("Workshop", None).unwrap();
+    store.rename_folder(top.id, "Jobs", Some(".")).unwrap();
+    let name = |id| store.folder(id).unwrap().unwrap().name;
+    assert_eq!(name(top.id), "Jobs");
+    assert_eq!(name(kid.id), "Jobs.2024");
+    assert_eq!(name(other.id), "Workshop");
+
+    let id = store.insert_message(&msg(top.id, "a", "b", 1)).unwrap();
+    store
+        .set_labels(
+            id,
+            &[
+                "Receipts".into(),
+                "Receipts/2024".into(),
+                "Receipts2".into(),
+            ],
+        )
+        .unwrap();
+    store.rename_label("Receipts", "Bills").unwrap();
+    assert_eq!(
+        store.labels(id).unwrap(),
+        vec!["Bills", "Bills/2024", "Receipts2"]
+    );
+}

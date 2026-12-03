@@ -1873,6 +1873,7 @@ dependencies = [
  "lazymail-smtp",
  "lazymail-store",
  "lazymail-sync",
+ "lazymail-testserver",
  "rustls",
  "serde",
  "serde_json",

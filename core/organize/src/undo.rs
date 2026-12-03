@@ -9,7 +9,7 @@ use crate::mailbox::{Mailbox, MailboxError};
 use crate::{Organizer, Phase, Progress};
 
 /// The undo entries of the organizer's own changes. Plain IMAP moves made elsewhere in the app
-/// are kept under "imap-move" and are listed and undone here too.
+/// before it kept its own Undo list are under "imap-move" and are listed and undone here too.
 const KIND: &str = "organize";
 const IMAP_MOVE: &str = "imap-move";
 
@@ -219,8 +219,8 @@ impl Organizer<'_> {
             .into_iter()
             .filter(|r| match run {
                 Some(n) => r.run == Some(n),
-                // The list also shows moves made elsewhere in the app; those are put back one
-                // at a time, never by the organizer's "Undo all".
+                // The list also shows older moves made elsewhere in the app; those are put back
+                // one at a time, never by the organizer's "Undo all".
                 None => r.run.is_some(),
             })
             .collect();

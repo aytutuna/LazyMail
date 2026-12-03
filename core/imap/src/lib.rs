@@ -4,6 +4,7 @@ mod actions;
 mod blobs;
 mod conn;
 mod error;
+mod folder_ops;
 mod folders;
 mod parse;
 mod run;
