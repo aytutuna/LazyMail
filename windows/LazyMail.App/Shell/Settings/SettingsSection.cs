@@ -19,7 +19,7 @@ readonly record struct Choice(string Value, string Label)
 abstract class SettingsSection : UserControl
 {
     readonly StackPanel body = new() { Spacing = 12 };
-    int dialogs;
+    readonly IdleGate gate;
     readonly InfoBar error = new() { Severity = InfoBarSeverity.Error, IsOpen = false };
     readonly TextBlock title;
     bool building;
@@ -29,6 +29,7 @@ abstract class SettingsSection : UserControl
     protected SettingsSection(SettingsContext ctx, string titleKey)
     {
         Ctx = ctx;
+        gate = new(DialogsClosed);
         title = new TextBlock { Text = Strings.Get(titleKey), Style = Styled("AlazyTitle") };
         AutomationProperties.SetAutomationId(title, "SectionTitle");
         AutomationProperties.SetName(title, Strings.Get(titleKey));
@@ -56,7 +57,7 @@ abstract class SettingsSection : UserControl
     protected SettingsContext Ctx { get; }
 
     // WinUI shows one dialog at a time, so a section that wants to open another waits for this one.
-    protected bool DialogOpen => dialogs > 0;
+    protected bool DialogOpen => gate.DialogOpen;
     protected CoreHost Host => Ctx.Host;
     protected XamlRoot Root => XamlRoot;
 
@@ -262,6 +263,7 @@ abstract class SettingsSection : UserControl
     protected async Task Guard(Func<Task> action)
     {
         ClearError();
+        gate.ActionStarted();
         try
         {
             await action();
@@ -269,6 +271,10 @@ abstract class SettingsSection : UserControl
         catch (Exception e)
         {
             ShowError(e);
+        }
+        finally
+        {
+            gate.ActionEnded();
         }
     }
 
@@ -334,15 +340,14 @@ abstract class SettingsSection : UserControl
 
     protected async Task<ContentDialogResult> Show(ContentDialog dialog)
     {
-        dialogs++;
+        gate.DialogOpened();
         try
         {
             return await dialog.ShowAsync();
         }
         finally
         {
-            dialogs--;
-            if (dialogs == 0) DialogsClosed();
+            gate.DialogClosed();
         }
     }
 
