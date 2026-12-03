@@ -12,7 +12,9 @@ use std::time::{Duration, Instant};
 use html5ever::driver::{parse_fragment, ParseOpts};
 use html5ever::interface::tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
 use html5ever::tendril::{StrTendril, TendrilSink};
+use html5ever::tokenizer::TokenizerOpts;
 use html5ever::{local_name, ns, Attribute, LocalName, QualName};
+use icu_normalizer::properties::CanonicalCombiningClassMapBorrowed;
 use icu_normalizer::DecomposingNormalizer;
 use unicode_general_category::{get_general_category, GeneralCategory};
 
@@ -43,13 +45,9 @@ const MAX_ERRORS: usize = 20_000;
 /// The input goes to the parser in pieces this long, and stops after the piece in which a limit
 /// was passed, which keeps what a single piece can still build small.
 const CHUNK: usize = 64;
-/// Combining marks one base letter keeps in a fragment, and how many of them may be the generic
-/// marks that stack on any letter or reach far into the next line (see `generic_mark`); the rest
-/// belong to a script (Hebrew points, Tibetan subjoined letters, Indic vowel signs).
-const MAX_MARKS: u32 = 4;
-const MAX_GENERIC_MARKS: u32 = 2;
-/// Arabic annotation marks reach far above or below the line, and real text puts one on a letter.
-const MAX_ARABIC_MARKS: u32 = 1;
+/// Unicode's stream-safe limit (UAX #15): non-starters kept in a row after one base. Real text in
+/// any script stays far below it; the limit is only there to stop a runaway stack.
+const MAX_NON_STARTERS: u32 = 30;
 /// An attribute value that holds `&`, a quote, `<`, `>` or a character from U+0080 to U+00BF
 /// costs the sanitizer's writer time with the square of its length, and a rebuilt formatting
 /// element repeats it, so such a value is cut here: links and srcset by dropping them, since a cut
@@ -118,72 +116,46 @@ fn nameless() -> QualName {
     QualName::new(None, ns!(), local_name!(""))
 }
 
-fn is_mark(c: char) -> bool {
-    matches!(
-        get_general_category(c),
-        GeneralCategory::NonspacingMark | GeneralCategory::EnclosingMark
-    )
-}
-
-/// Spacing marks mostly draw beside the letter, but a few (Batak U+1BEE) stack, so they are counted
-/// on their own and neither count with the other marks nor end a run.
+/// Spacing marks have a combining class of 0 and mostly draw beside the letter, so they neither
+/// count nor end a run.
 fn spacing_mark(c: char) -> bool {
     get_general_category(c) == GeneralCategory::SpacingMark
 }
 
 /// Characters that draw nothing of their own, so they neither end a run of marks nor count in it.
 fn invisible(c: char) -> bool {
-    matches!(c, '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
-        || get_general_category(c) == GeneralCategory::Format
-}
-
-/// Marks that stack above or below a letter and reach into the line next to it: the diacriticals
-/// that go on any letter, the Cyrillic titlo and its kin, Arabic harakat and Thai vowels and tones.
-fn generic_mark(c: char) -> bool {
     matches!(
         c,
-        '\u{300}'..='\u{36f}'
-            | '\u{483}'..='\u{489}'
-            | '\u{64b}'..='\u{652}'
-            | '\u{656}'..='\u{65f}'
-            | '\u{e31}'
-            | '\u{e34}'..='\u{e3a}'
-            | '\u{e47}'..='\u{e4e}'
-            | '\u{1ab0}'..='\u{1aff}'
-            | '\u{1dc0}'..='\u{1dff}'
-            | '\u{20d0}'..='\u{20ff}'
-            | '\u{fe20}'..='\u{fe2f}'
+        '\u{34f}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{ffa0}'
+            | '\u{e0100}'..='\u{e01ef}'
+    ) || get_general_category(c) == GeneralCategory::Format
+}
+
+/// Nonspacing and enclosing marks, which count whatever their combining class is.
+fn mark(c: char) -> bool {
+    matches!(
+        get_general_category(c),
+        GeneralCategory::NonspacingMark | GeneralCategory::EnclosingMark
     )
 }
 
-/// The Arabic annotation marks (Quranic signs, extended harakat) that stack tall.
-fn arabic_mark(c: char) -> bool {
-    matches!(
-        c,
-        '\u{610}'..='\u{61a}'
-            | '\u{6d6}'..='\u{6dc}'
-            | '\u{6df}'..='\u{6e4}'
-            | '\u{6e7}'..='\u{6e8}'
-            | '\u{6ea}'..='\u{6ed}'
-            | '\u{8d3}'..='\u{8ff}'
-    )
-}
-
-/// The marks a base letter has so far, all of them and the generic ones.
+/// The marks (non-starters, and nonspacing marks of class 0) a base letter has so far.
 #[derive(Clone, Copy, Default)]
 struct Run {
-    total: u32,
-    generic: u32,
-    arabic: u32,
-    spacing: u32,
+    non_starters: u32,
 }
 
-/// The text with each base letter's marks cut to `MAX_MARKS` in all and `MAX_GENERIC_MARKS` of
-/// written out in parts, so a precomposed letter counts its own diacritics. `run` carries on into
-/// the next text.
-/// its own diacritics. `run` carries on into the next text.
-fn cap_marks(run: &mut Run, text: &str) -> String {
+/// The text without the non-starters past `MAX_NON_STARTERS` after a base, counted on the
+/// decomposition and carried on in `run` into the next text. `cut` is set when one was dropped.
+fn cap_marks(run: &mut Run, text: &str, cut: &mut bool) -> String {
     let nfd = DecomposingNormalizer::new_nfd();
+    let classes = CanonicalCombiningClassMapBorrowed::new();
     let mut out = String::with_capacity(text.len());
     let mut buf = [0; 4];
     for c in text.chars() {
@@ -196,32 +168,23 @@ fn cap_marks(run: &mut Run, text: &str) -> String {
             *run = Run::default();
             out.push(c);
         } else {
-            let (mut base, mut marks) = (false, Run::default());
+            let (mut base, mut marks, mut fits) = (false, *run, true);
             for d in nfd.normalize(c.encode_utf8(&mut buf)).chars() {
-                if is_mark(d) {
-                    marks.total += 1;
-                    marks.generic += u32::from(generic_mark(d));
-                    marks.arabic += u32::from(arabic_mark(d));
-                } else if spacing_mark(d) {
-                    marks.spacing += 1;
-                } else {
-                    base = true;
-                    marks = Run::default();
+                if invisible(d) {
+                    continue;
+                }
+                if classes.get_u8(d) != 0 || mark(d) {
+                    marks.non_starters += 1;
+                    fits &= marks.non_starters <= MAX_NON_STARTERS;
+                } else if !spacing_mark(d) {
+                    (base, marks, fits) = (true, Run::default(), true);
                 }
             }
-            if base {
+            if base || fits {
                 *run = marks;
                 out.push(c);
-            } else if run.total + marks.total <= MAX_MARKS
-                && run.generic + marks.generic <= MAX_GENERIC_MARKS
-                && run.arabic + marks.arabic <= MAX_ARABIC_MARKS
-                && run.spacing + marks.spacing <= MAX_MARKS
-            {
-                run.total += marks.total;
-                run.generic += marks.generic;
-                run.arabic += marks.arabic;
-                run.spacing += marks.spacing;
-                out.push(c);
+            } else {
+                *cut = true;
             }
         }
     }
@@ -601,9 +564,13 @@ impl Writer {
         {
             self.cut = true;
             if link {
-                // The sanitizer drops srcset, so what it would count is left as a stand-in.
-                let remote =
-                    tag == "img" && &*name.local == "srcset" && super::srcset_remote(&value);
+                // A dropped remote image address is left as a stand-in, so it is still counted.
+                let remote = tag == "img"
+                    && match &*name.local {
+                        "srcset" => super::srcset_remote(&value),
+                        "src" => super::is_remote(&value),
+                        _ => false,
+                    };
                 return remote.then_some(Cow::Borrowed("http://dropped.invalid/"));
             }
             let mut end = cap;
@@ -613,7 +580,7 @@ impl Writer {
             value = Cow::Owned(value[..end].to_string());
         }
         if self.opts.marks && name.ns == ns!() && matches!(&*name.local, "alt" | "title") {
-            value = Cow::Owned(cap_marks(&mut Run::default(), &value));
+            value = Cow::Owned(cap_marks(&mut Run::default(), &value, &mut self.cut));
         }
         Some(value)
     }
@@ -718,7 +685,7 @@ fn write(dom: &Dom, opts: Opts, input: usize) -> (String, bool) {
                     w.out.push_str(t);
                     w.run_len = 0;
                 } else if opts.marks {
-                    let capped = cap_marks(&mut run, t);
+                    let capped = cap_marks(&mut run, t, &mut w.cut);
                     w.text(&capped);
                 } else {
                     w.text(t);
@@ -792,7 +759,14 @@ fn run(html: &str, budget: Option<&Budget>, opts: Opts) -> (String, bool) {
     };
     let mut parser = parse_fragment(
         sink,
-        ParseOpts::default(),
+        // Every piece would otherwise lose a U+FEFF it starts with.
+        ParseOpts {
+            tokenizer: TokenizerOpts {
+                discard_bom: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
         QualName::new(None, ns!(html), local_name!("div")),
         vec![],
         false,

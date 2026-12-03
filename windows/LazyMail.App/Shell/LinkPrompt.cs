@@ -29,6 +29,7 @@ static class LinkPrompt
         var dialog = new ContentDialog
         {
             XamlRoot = root,
+            RequestedTheme = Appearance.ThemeOf(root),
             Title = Strings.Get("LinkPromptTitle"),
             Content = new StackPanel
             {

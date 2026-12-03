@@ -1,3 +1,4 @@
+using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -22,14 +23,21 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         Title = Strings.Get("AppName");
         Version.Text = LazymailCoreMethods.CoreVersion();
-        Nav.KeyboardAccelerators.Add(OpenSettingsAccelerator());
+        Root.KeyboardAccelerators.Add(OpenSettingsAccelerator());
+        Appearance.Register(this, settings);
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(TitleBar);
+        AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
+        AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+        Root.ActualThemeChanged += (_, _) => MatchCaptionButtons();
+        MatchCaptionButtons();
         RestoreLayout();
         Closed += (_, _) =>
         {
             SaveLayout();
             settingsWindow?.Close();
         };
-        Nav.SelectedItem = Nav.MenuItems[0];
+        ((RadioButton)Rail.Children[0]).IsChecked = true;
     }
 
     KeyboardAccelerator OpenSettingsAccelerator()
@@ -44,6 +52,22 @@ public sealed partial class MainWindow : Window
         return accelerator;
     }
 
+    // The caption buttons follow the system theme unless told, which shows when the app forces its own.
+    // Forcing a theme leaves the caption buttons' hover and inactive colors on the system's, which
+    // can be unreadable against the other theme.
+    void MatchCaptionButtons()
+    {
+        var dark = Root.ActualTheme == ElementTheme.Dark;
+        var text = dark ? Colors.White : Colors.Black;
+        var bar = AppWindow.TitleBar;
+        bar.ButtonForegroundColor = text;
+        bar.ButtonHoverForegroundColor = text;
+        bar.ButtonPressedForegroundColor = text;
+        bar.ButtonInactiveForegroundColor = dark ? ColorHelper.FromArgb(255, 150, 150, 150) : ColorHelper.FromArgb(255, 120, 120, 120);
+        bar.ButtonHoverBackgroundColor = ColorHelper.FromArgb(26, text.R, text.G, text.B);
+        bar.ButtonPressedBackgroundColor = ColorHelper.FromArgb(51, text.R, text.G, text.B);
+    }
+
     internal void BringForward()
     {
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
@@ -51,16 +75,29 @@ public sealed partial class MainWindow : Window
         Activate();
     }
 
-    void OnNavigate(NavigationView sender, NavigationViewSelectionChangedEventArgs e)
+    void OnNavigate(object sender, RoutedEventArgs e)
     {
-        var page = (e.SelectedItem as NavigationViewItem)?.Tag switch
+        var page = ((RadioButton)sender).Tag switch
         {
             "Today" => typeof(TodayPage),
             "Inbox" => typeof(InboxPage),
             "Organize" => typeof(OrganizePage),
             _ => null,
         };
-        if (page is not null) Pages.Navigate(page);
+        if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page, new PageArgs(Host, settings));
+    }
+
+    // Up and Down move between the rail entries and select the one reached, as the navigation pane did.
+    void OnRailKey(object sender, KeyRoutedEventArgs e)
+    {
+        var step = e.Key switch { VirtualKey.Up => -1, VirtualKey.Down => 1, _ => 0 };
+        if (step == 0 || e.OriginalSource is not RadioButton from) return;
+        var next = Rail.Children.IndexOf(from) + step;
+        if (next < 0 || next >= Rail.Children.Count) return;
+        var item = (RadioButton)Rail.Children[next];
+        item.IsChecked = true;
+        item.Focus(FocusState.Keyboard);
+        e.Handled = true;
     }
 
     void OnOpenSettings(object sender, RoutedEventArgs e) => OpenSettings();
@@ -69,10 +106,16 @@ public sealed partial class MainWindow : Window
     {
         if (settingsWindow is null)
         {
-            settingsWindow = new SettingsWindow();
+            settingsWindow = new SettingsWindow(Host, settings, OpenOrganize);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
         }
         settingsWindow.Activate();
+    }
+
+    void OpenOrganize()
+    {
+        Rail.Children.OfType<RadioButton>().First(i => i.Tag as string == "Organize").IsChecked = true;
+        BringForward();
     }
 
     void RestoreLayout()

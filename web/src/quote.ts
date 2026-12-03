@@ -100,37 +100,47 @@ function header(src: QuoteSource, l: QuoteLabels): [string, string][] {
   return rows;
 }
 
-// Second layer behind the core's cleaning: whatever the quoted mail does with
-// position or overflow stays inside this box and cannot cover the person's text.
+// Quoted mail sits in its own box that clips everything drawn inside it, as a mail
+// client's message view does: marks, transforms, negative margins, fixed or sticky
+// positions, outlines and shadows cannot paint over the person's text or the app.
+// Wide content scrolls inside the box.
 export const QUOTE_BOX_STYLE = "contain:paint;overflow:auto;isolation:isolate;position:relative";
 
-// The inside of the quote box. The box itself is an element the quote is
-// parsed into, so stray closing tags in the mail cannot end it early.
-export function buildQuote(kind: QuoteKind, src: QuoteSource, l: QuoteLabels = englishLabels): string {
+// The attribution or forward header, which stays outside the box, and the quoted
+// mail for the inside of it. The box itself is an element the body is parsed
+// into, so stray closing tags in the mail cannot end it early.
+export type QuoteParts = { head: string; body: string };
+
+export function buildQuote(kind: QuoteKind, src: QuoteSource, l: QuoteLabels = englishLabels): QuoteParts {
   const body = stripActive(src.html);
   if (kind === "forward") {
     const rows = header(src, l)
       .map(([k, v]) => `${escapeHtml(k)}: ${escapeHtml(v)}`)
       .join("<br>");
-    return `<div>---------- ${escapeHtml(l.forwarded)} ----------<br>${rows}</div><br>${body}`;
+    return { head: `<div>---------- ${escapeHtml(l.forwarded)} ----------<br>${rows}</div><br>`, body };
   }
   const attribution = escapeHtml(l.wrote(src.date, src.from));
-  return `<p>${attribution}</p><blockquote style="margin:0 0 0 0.5em;padding-left:1em;border-left:2px solid #c7c7cc">${body}</blockquote>`;
+  return {
+    head: `<p>${attribution}</p>`,
+    body: `<blockquote style="margin:0 0 0 0.5em;padding-left:1em;border-left:2px solid #c7c7cc">${body}</blockquote>`,
+  };
 }
 
 // An empty line to type in before the quote and another after it, so the
 // caret can leave the box at its end.
-export function appendQuote(body: HTMLElement, inner: string): void {
+export function appendQuote(body: HTMLElement, quote: QuoteParts): void {
+  const head = document.createElement("div");
+  head.innerHTML = quote.head;
   const box = document.createElement("div");
   box.setAttribute("style", QUOTE_BOX_STYLE);
   box.dataset.quoteBox = "";
-  box.innerHTML = inner;
+  box.innerHTML = quote.body;
   const line = () => {
     const p = document.createElement("p");
     p.append(document.createElement("br"));
     return p;
   };
-  body.append(line(), box, line());
+  body.append(line(), ...head.childNodes, box, line());
 }
 
 // The box only contains the quote while editing; it must not go out.

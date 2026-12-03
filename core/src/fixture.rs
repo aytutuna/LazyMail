@@ -4,7 +4,9 @@
 
 use std::sync::Mutex;
 
+use async_trait::async_trait;
 use lazymail_ai::Fixture;
+use lazymail_organize::{find_folder, LabelKind, Mailbox, MailboxError};
 use lazymail_rules::{DraftFate, DraftRef, MailOps};
 use lazymail_store::{Flags, NewAttachment, NewMessage, Store};
 use lazymail_sync::MemoryFolder;
@@ -13,7 +15,7 @@ use crate::ai::{AiEngineClass, AiEngineInfo, AiEngineStatus};
 use crate::error::{invalid, CoreError, Result};
 use crate::facade::Core;
 use crate::shared::{AccountRt, Shared};
-use crate::types::OutboxReport;
+use crate::types::{CoreEvent, OutboxReport, SettingsState, SyncSummary};
 
 /// Engine ids a test picks with `ai_set_task_engine`. They answer in this process.
 pub(crate) const LOCAL_ENGINE: &str = "fixture-local";
@@ -43,9 +45,14 @@ pub(crate) fn engines() -> Vec<AiEngineInfo> {
 #[derive(Default)]
 pub(crate) struct FixtureState {
     folder: Mutex<Option<MemoryFolder>>,
+    state: Mutex<Option<SettingsState>>,
 }
 
 impl FixtureState {
+    pub(crate) fn state(&self) -> Option<SettingsState> {
+        self.state.lock().unwrap().clone()
+    }
+
     pub(crate) fn folder(&self, address: &str) -> MemoryFolder {
         self.folder
             .lock()
@@ -124,6 +131,49 @@ impl MailOps for LocalOps<'_> {
     }
 }
 
+/// What the organizer asks of a server, for the demo account: moves happen in the store, and
+/// labels are refused so the organizer keeps them itself, as it does for a server without any.
+pub(crate) struct LocalMailbox<'a> {
+    pub store: &'a Mutex<Store>,
+}
+
+fn store_failed(e: lazymail_store::Error) -> MailboxError {
+    MailboxError::Fatal(e.to_string())
+}
+
+#[async_trait(?Send)]
+impl Mailbox for LocalMailbox<'_> {
+    fn kind(&self) -> LabelKind {
+        LabelKind::Keyword
+    }
+
+    async fn ensure_folder(&mut self, name: &str) -> Result<i64, MailboxError> {
+        let store = self.store.lock().unwrap();
+        let known = find_folder(&store.folders().map_err(store_failed)?, name).map(|f| f.id);
+        match known {
+            Some(id) => Ok(id),
+            None => Ok(store.upsert_folder(name, None).map_err(store_failed)?.id),
+        }
+    }
+
+    async fn move_to_folder(
+        &mut self,
+        message_id: i64,
+        folder_id: i64,
+    ) -> Result<Option<u32>, MailboxError> {
+        self.store
+            .lock()
+            .unwrap()
+            .move_message(message_id, folder_id, None)
+            .map_err(store_failed)?;
+        Ok(None)
+    }
+
+    async fn relabel(&mut self, _: i64, _: &[String], _: &[String]) -> Result<(), MailboxError> {
+        Err(MailboxError::Unsupported)
+    }
+}
+
 const SENDERS: [(&str, &str); 10] = [
     ("Corner Shop", "orders@shop.example.test"),
     ("The Weekly Digest", "hello@news.example.test"),
@@ -176,6 +226,16 @@ impl Shared {
             self.set_sync_account(Some(acc.id.clone()))?;
             self.setup_settings().await;
         }
+        // What a sync of the Inbox reports, so a shell reacts to the new mail as it would to real mail.
+        self.events.emit(CoreEvent::FolderSynced {
+            account_id: acc.id.clone(),
+            folder: "INBOX".into(),
+            summary: SyncSummary {
+                added: count,
+                removed: 0,
+                changed: 0,
+            },
+        });
         Ok(count)
     }
 
@@ -295,5 +355,126 @@ impl Core {
     /// folder (see `Shared::seed_demo_mailbox`). Returns how many messages it made.
     pub fn seed_demo_mailbox(&self, account_id: String, count: u32) -> Result<u32, CoreError> {
         self.run(self.shared.seed_demo_mailbox(&account_id, count))
+    }
+
+    /// Makes `settings_state` report `state` whatever the demo account's sync is really doing,
+    /// so a UI test can reach the key states that need a second device. `None` goes back to the
+    /// real state. Nothing is written to the settings folder.
+    pub fn set_demo_settings_state(&self, state: Option<SettingsState>) {
+        *self.shared.fixture.state.lock().unwrap() = state;
+    }
+
+    /// Makes `account_id`, a local account with the same address as the other core's demo
+    /// account, the sync account of this core on the other's settings folder and with no key,
+    /// so this core is a second device that has to join or recover.
+    pub fn join_demo_settings_of(
+        &self,
+        account_id: String,
+        other: std::sync::Arc<Core>,
+    ) -> Result<(), CoreError> {
+        let folder = other
+            .shared
+            .fixture
+            .folder
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or_else(|| invalid("the other core has no demo settings folder"))?;
+        *self.shared.fixture.folder.lock().unwrap() = Some(folder);
+        self.shared.set_sync_account(Some(account_id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::callbacks::{TokenFailure, TokenProvider, TokenResource};
+    use crate::{AccountSetup, DevKey, ProviderKind};
+
+    struct NoTokens;
+
+    impl TokenProvider for NoTokens {
+        fn access_token(
+            &self,
+            _: String,
+            _: String,
+            _: TokenResource,
+        ) -> Result<String, TokenFailure> {
+            Err(TokenFailure::InteractionRequired)
+        }
+    }
+
+    fn core(dir: &std::path::Path, name: &str) -> (Core, String) {
+        let core = Core::with_clock(
+            &dir.join("data"),
+            name,
+            Box::new(DevKey::open(dir.join("dev.key")).unwrap()),
+            Box::new(NoTokens),
+            Arc::new(|| 1_800_000_000_000),
+        )
+        .unwrap();
+        let id = core
+            .add_account(AccountSetup {
+                address: "me@demo.test".into(),
+                name: "Me".into(),
+                provider: Some(ProviderKind::Local),
+                password: None,
+                server: None,
+                pinned_certificate: None,
+                use_graph: false,
+            })
+            .unwrap()
+            .account
+            .id;
+        (core, id)
+    }
+
+    #[test]
+    fn a_request_this_device_never_offered_costs_no_read() {
+        let (dir_a, dir_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (first, id) = core(dir_a.path(), "laptop");
+        first.seed_demo_mailbox(id, 1).unwrap();
+        let (second, id) = core(dir_b.path(), "phone");
+        let first = Arc::new(first);
+        second.join_demo_settings_of(id, first.clone()).unwrap();
+        second.request_join().unwrap();
+        let request = first.join_requests().unwrap().pop().unwrap();
+
+        let folder = first.shared.fixture.folder.lock().unwrap().clone().unwrap();
+        let before = folder.lists();
+        assert!(first.join_code(request.nonce.clone()).is_err());
+        assert_eq!(folder.lists(), before);
+
+        // Once offered, the code is read for, and is not there until the new device has answered.
+        first.offer_join(request.nonce.clone()).unwrap();
+        assert_eq!(first.join_code(request.nonce).unwrap(), None);
+        assert!(folder.lists() > before);
+    }
+
+    #[test]
+    fn a_settings_pass_reads_the_folder_once() {
+        let (dir_a, dir_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (first, id) = core(dir_a.path(), "laptop");
+        first.seed_demo_mailbox(id, 1).unwrap();
+        let (second, id) = core(dir_b.path(), "phone");
+        let first = Arc::new(first);
+        second.join_demo_settings_of(id, first.clone()).unwrap();
+        second.request_join().unwrap();
+        let request = first.join_requests().unwrap().pop().unwrap();
+        first.offer_join(request.nonce).unwrap();
+
+        let folder = first.shared.fixture.folder.lock().unwrap().clone().unwrap();
+        let mut pass = crate::run::SettingsPass::default();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        // The first pass also takes the lease, which reads the folder for itself.
+        runtime.block_on(pass.run(&first.shared));
+        let before = folder.lists();
+        runtime.block_on(pass.run(&first.shared));
+        assert_eq!(folder.lists(), before + 1);
     }
 }
