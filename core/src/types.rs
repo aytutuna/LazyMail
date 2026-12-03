@@ -666,7 +666,8 @@ pub struct LinkInfo {
     pub mismatch: bool,
 }
 
-/// An email made safe to show. Nothing in it loads from the network.
+/// An email made safe to show. Nothing in it loads from the network, except images on the web
+/// when the caller allowed them.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct MessageHtml {
     /// None when the email has no HTML part, or its body is not on this device. Each link in it
@@ -674,7 +675,8 @@ pub struct MessageHtml {
     pub html: Option<String>,
     /// The text part, or the text of the HTML when the email has none.
     pub text: String,
-    /// Images, in the HTML and in its CSS, that are left out until the person allows them.
+    /// Images, in the HTML and in its CSS, that are left out until the person allows them (counted
+    /// the same when they were allowed).
     pub remote_images: u32,
     pub links: Vec<LinkInfo>,
     /// The email sets text or background colours of its own, so it is shown on a light page.

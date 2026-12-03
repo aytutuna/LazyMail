@@ -253,12 +253,34 @@ impl Shared {
             .map(|h| html::clean(&h, Mode::Fragment, Arc::default()).html))
     }
 
+    /// Where the email's remote images would load from, `scheme://host/path` as the browser
+    /// writes it, so the shell can allow those hosts before it asks for the images.
+    pub(crate) fn message_image_addresses(
+        &self,
+        account_id: &str,
+        message_id: i64,
+    ) -> Result<Vec<String>> {
+        let acc = self.account(account_id)?;
+        let m = acc
+            .store
+            .lock()
+            .unwrap()
+            .message(message_id)?
+            .ok_or_else(|| not_found("message"))?;
+        Ok(m.body_html
+            .map(|h| html::clean_email(&h, Arc::default(), false).image_addresses)
+            .unwrap_or_default())
+    }
+
     /// The email's HTML made safe to show, with the images it carries put in place. Images
-    /// the account has not downloaded yet are fetched, when the server can be reached.
+    /// the account has not downloaded yet are fetched, when the server can be reached. The
+    /// images on the web stay out unless `allow_images` is set, and then they come back only
+    /// where an image goes: nothing else in the email changes.
     pub(crate) async fn message_html(
         &self,
         account_id: &str,
         message_id: i64,
+        allow_images: bool,
     ) -> Result<MessageHtml> {
         let acc = self.account(account_id)?;
         let m = acc
@@ -316,7 +338,7 @@ impl Shared {
             );
         }
 
-        let cleaned = html::clean(source, Mode::Email, Arc::new(cids));
+        let cleaned = html::clean_email(source, Arc::new(cids), allow_images);
         Ok(MessageHtml {
             html: Some(cleaned.with_link_slots()),
             text: text(Some(source)),

@@ -257,14 +257,30 @@ impl Core {
         self.shared.message(&account_id, message_id)
     }
 
-    /// The email's HTML made safe to show: nothing in it loads from the network, images that
-    /// come with the email are in place, and the images that would have loaded are counted.
+    /// The email's HTML made safe to show: images that come with the email are in place, and the
+    /// images on the web are counted and left out, unless `allow_images` is set, which keeps
+    /// them in image positions only. Nothing else in it loads from the network either way.
     pub fn message_html(
         &self,
         account_id: String,
         message_id: i64,
+        allow_images: bool,
     ) -> Result<MessageHtml, CoreError> {
-        self.run(self.shared.message_html(&account_id, message_id))
+        self.run(
+            self.shared
+                .message_html(&account_id, message_id, allow_images),
+        )
+    }
+
+    /// The addresses of the email's images on the web, in image positions only (img src and
+    /// srcset, the background attribute, CSS url() in image properties), http and https, each
+    /// once. Meant for allowing their hosts before the images are asked for.
+    pub fn message_image_addresses(
+        &self,
+        account_id: String,
+        message_id: i64,
+    ) -> Result<Vec<String>, CoreError> {
+        self.shared.message_image_addresses(&account_id, message_id)
     }
 
     /// The email's body for a reply or a forward: cleaned HTML that can only style itself, with

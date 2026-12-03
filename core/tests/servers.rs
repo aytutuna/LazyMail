@@ -1090,7 +1090,7 @@ fn views_conversations_and_cleaned_html_follow_what_the_server_holds() {
         .unwrap()[0]
         .id;
     assert!(!core.message(id.clone(), news).unwrap().attachments[0].stored);
-    let page = core.message_html(id.clone(), news).unwrap();
+    let page = core.message_html(id.clone(), news, false).unwrap();
     let html = page.html.unwrap();
     assert!(
         html.contains("src=\"data:image/png;base64,iVBORw0KGgo=\""),

@@ -74,6 +74,11 @@ fn an_account_lists_its_views_threads_and_html() {
     let o = lazymail(dir.path(), &["html", &id, "1"], "");
     assert!(!o.status.success());
     assert!(String::from_utf8_lossy(&o.stderr).contains("message"));
+    let o = lazymail(dir.path(), &["html", &id, "1", "--images"], "");
+    assert!(!o.status.success());
+    let o = lazymail(dir.path(), &["image-addresses", &id, "1"], "");
+    assert!(!o.status.success());
+    assert!(String::from_utf8_lossy(&o.stderr).contains("message"));
     let o = lazymail(dir.path(), &["quote-html", &id, "1"], "");
     assert!(!o.status.success());
     assert!(String::from_utf8_lossy(&o.stderr).contains("message"));
