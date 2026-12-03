@@ -85,6 +85,12 @@ enum Command {
         thread: i64,
         view: Option<String>,
     },
+    /// List every copy of the messages of one conversation that a view holds, as an action reaches them
+    ThreadCopies {
+        account: String,
+        thread: i64,
+        view: String,
+    },
     /// Show one message
     Show { account: String, message: i64 },
     /// Show the cleaned HTML of a message, the images left out and its links
@@ -487,6 +493,17 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
                 None => core.thread_messages(account, thread)?,
             };
             messages.iter().for_each(print_message);
+            Ok(())
+        }
+        Command::ThreadCopies {
+            account,
+            thread,
+            view,
+        } => {
+            let view = find_view(&core, &account, &view)?;
+            core.view_thread_copies(account, view, thread)?
+                .iter()
+                .for_each(print_message);
             Ok(())
         }
         Command::AllThreads {
