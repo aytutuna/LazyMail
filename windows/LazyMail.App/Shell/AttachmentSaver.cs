@@ -22,10 +22,10 @@ static class AttachmentSaver
             picker.FileTypeChoices.Add(label, [extension]);
             if (await picker.PickSaveFileAsync() is not { } file) return "";
 
-            byte[] data;
             try
             {
-                data = await host.Read(c => c.Attachment(accountId, messageId, attachment.Id));
+                var data = await host.Read(c => c.Attachment(accountId, messageId, attachment.Id));
+                await Task.Run(() => AttachmentFile.Save(file.Path, data));
             }
             catch (Exception)
             {
@@ -33,7 +33,6 @@ static class AttachmentSaver
                 await file.DeleteAsync();
                 throw;
             }
-            await Task.Run(() => AttachmentFile.Save(file.Path, data));
             return string.Format(Strings.Get("AttachmentSaved"), file.Name);
         }
         catch (Exception)
