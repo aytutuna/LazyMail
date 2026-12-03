@@ -51,6 +51,9 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         if (!view.ListsDevices) return;
 
         var devices = await Host.Read(c => c.Devices());
+#if FIXTURE
+        devices = FixtureLaunch.WithNoticeDevices(devices);
+#endif
         if (view.CanChangeDevices) into.Children.Add(await Requests());
         into.Children.Add(Heading("DevicesList"));
         foreach (var device in devices) into.Children.Add(DeviceCard(device, devices, view.CanChangeDevices));
@@ -145,6 +148,9 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         try
         {
             requests = await Host.Read(c => c.JoinRequests());
+#if FIXTURE
+            requests = FixtureLaunch.WithNoticeRequests(requests);
+#endif
         }
         catch (CoreException)
         {

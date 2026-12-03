@@ -147,6 +147,7 @@ foreach ($run in @('light', ''), @('dark', ''), @('light', 'plum'), @('dark', 'p
     }
     $env:LOCALAPPDATA = $local
     $env:ALAZY_THEME = $theme
+    $env:ALAZY_FIXTURE_NOTICES = '1'
     $process = Start-Process $Exe -PassThru
     try {
         $window = Wait-Until { if ($process.HasExited) { throw "$Exe stopped with exit code $($process.ExitCode)" }; Window-Named $process 'Alazy' } 'the main window'
@@ -166,4 +167,4 @@ foreach ($run in @('light', ''), @('dark', ''), @('light', 'plum'), @('dark', 'p
         Remove-Item $local -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
-Remove-Item Env:\ALAZY_THEME
+Remove-Item Env:\ALAZY_THEME, Env:\ALAZY_FIXTURE_NOTICES
