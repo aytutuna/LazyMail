@@ -1,4 +1,8 @@
+using System.Runtime.InteropServices;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
 
 namespace LazyMail;
 
@@ -12,6 +16,11 @@ sealed class ThreadWindow : Window
     {
         foreach (var window in open.ToList()) window.Close();
     }
+
+    [DllImport("user32.dll")]
+    static extern uint GetDpiForWindow(nint window);
+
+    readonly OneShotTimer statusClear = new();
 
     public ThreadWindow(CoreHost host, MailRow row, string role, Func<MailRow, string, IReadOnlyList<uniffi.lazymail_core.MessageSummary>, Task> seen)
     {
@@ -32,15 +41,32 @@ sealed class ThreadWindow : Window
                 // The list shows the messages as unread until the next sync; there is nothing to tell the person here.
             }
         };
-        Content = new Microsoft.UI.Xaml.Controls.Grid { Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AlazyPane"], Children = { view } };
+        var status = new TextBlock { Style = (Style)Application.Current.Resources["AlazyCaption"], Margin = new Thickness(18, 6, 12, 6), TextTrimming = TextTrimming.CharacterEllipsis };
+        AutomationProperties.SetAutomationId(status, "Status");
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        view.Status += text =>
+        {
+            status.Text = text;
+            statusClear.Start(TimeSpan.FromSeconds(10), () => status.Text = "");
+        };
+        var layout = new Grid
+        {
+            Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AlazyPane"],
+            RowDefinitions = { new RowDefinition(), new RowDefinition { Height = GridLength.Auto } },
+            Children = { view, status },
+        };
+        Grid.SetRow(status, 1);
+        Content = layout;
         // The web views are closed with the window, not left to the garbage collector.
         open.Add(this);
         Closed += (_, _) =>
         {
             open.Remove(this);
+            statusClear.Stop();
             view.Clear();
         };
-        AppWindow.Resize(new Windows.Graphics.SizeInt32(900, 700));
+        var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
+        AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(900 * scale), (int)(700 * scale)));
         Activate();
         _ = view.Open(row, role);
     }
