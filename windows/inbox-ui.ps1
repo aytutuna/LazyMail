@@ -176,7 +176,8 @@ try {
     Check (@($window.FindAll($Descendants, (Condition $AE::AutomationIdProperty 'MessageHeader'))).Count -eq 2) 'the Inbox conversation shows its reply from Sent'
     $found = $null
     foreach ($item in (List-Items $window)) {
-        Select-It $item
+        # A row the list has just replaced is gone from the tree; the next one is tried.
+        try { Select-It $item } catch { continue }
         $found = $window.FindFirst($Descendants, (New-Object Windows.Automation.AndCondition((Condition $AE::AutomationIdProperty 'AttachmentSave'), (Condition $AE::ControlTypeProperty $ControlType::Button))))
         $deadline = (Get-Date).AddSeconds(3)
         while (-not $found -and (Get-Date) -lt $deadline) {
@@ -204,7 +205,8 @@ try {
     # An email with a picture on the web shows the blocked count and fetches nothing.
     $blockedText = $null
     foreach ($item in (List-Items $window)) {
-        Select-It $item
+        # A row the list has just replaced is gone from the tree; the next one is tried.
+        try { Select-It $item } catch { continue }
         $deadline = (Get-Date).AddSeconds(3)
         while (-not $blockedText -and (Get-Date) -lt $deadline) {
             Start-Sleep -Milliseconds 300
