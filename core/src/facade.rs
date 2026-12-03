@@ -218,6 +218,11 @@ impl Core {
         crate::views::role_view(&acc, &role)
     }
 
+    /// The unread count of one view, without counting the others as `views` does.
+    pub fn view_unread(&self, account_id: String, view: MailView) -> Result<u32, CoreError> {
+        self.shared.view_unread(&account_id, &view)
+    }
+
     /// A view's messages, newest first. `limit` 0 means 50.
     pub fn messages(
         &self,

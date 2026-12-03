@@ -79,6 +79,8 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         offset: u32,
     },
+    /// Count the unread messages of one view
+    Unread { account: String, view: String },
     /// List the messages of one conversation, oldest first; with a view, only those it holds
     Thread {
         account: String,
@@ -480,6 +482,11 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
             limit,
             offset,
         } => threads(&core, &account, view, limit, offset),
+        Command::Unread { account, view } => {
+            let view = find_view(&core, &account, &view)?;
+            println!("{}", core.view_unread(account, view)?);
+            Ok(())
+        }
         Command::Thread {
             account,
             thread,

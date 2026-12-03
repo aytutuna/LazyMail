@@ -165,6 +165,14 @@ impl Shared {
         Ok(out)
     }
 
+    /// How many unread messages one view holds, counted for that view alone.
+    pub(crate) fn view_unread(&self, account_id: &str, view: &MailView) -> Result<u32> {
+        let acc = self.account(account_id)?;
+        let store = acc.store.lock().unwrap();
+        let scope = view.scope(&store, is_gmail(&acc))?;
+        Ok(store.scope_counts(&scope)?.unread)
+    }
+
     /// The view's messages, newest first.
     pub(crate) fn messages(
         &self,

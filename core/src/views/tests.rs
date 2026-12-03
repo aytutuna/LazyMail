@@ -634,3 +634,21 @@ fn a_persons_own_trash_folder_does_not_stand_in_for_the_real_one() {
     assert!(matches!(view, Some(MailView::Folder { id }) if id == real));
     assert_ne!(own, real);
 }
+
+#[test]
+fn one_view_counts_its_unread_mail_alone() {
+    let (_dir, core) = core_with(Provider::Other);
+    let trash = folder(&core, "Trash", "trash");
+    let inbox = folder(&core, "INBOX", "inbox");
+    let a = put(&core, trash, mail("a", 10, false));
+    put(&core, trash, mail("b", 20, false));
+    put(&core, trash, mail("c", 30, true));
+    put(&core, inbox, mail("d", 40, false));
+    let unread = |view| core.view_unread("a1".into(), view).unwrap();
+    assert_eq!(unread(MailView::Folder { id: trash }), 2);
+    assert_eq!(unread(MailView::Inbox), 1);
+    read(&core, a);
+    assert_eq!(unread(MailView::Folder { id: trash }), 1);
+    let listed = core.views("a1".into()).unwrap();
+    assert_eq!(row(&listed, "Trash").unread, 1);
+}
