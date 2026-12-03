@@ -2679,7 +2679,7 @@ fn tall_arabic_marks_count_together_with_the_maddah_and_the_superscript_alef() {
         ),
         (
             "\u{628}\u{653}\u{654}\u{6d6}\u{6d7}\u{6d8}",
-            "\u{628}\u{653}\u{654}\u{6d6}\u{6d8}",
+            "\u{628}\u{653}\u{654}\u{6d6}\u{6d7}",
         ),
     ] {
         let html = format!("<p><span style=\"font-size:32px\">{text}</span></p>");
@@ -2822,26 +2822,29 @@ fn tall_arabic_marks_are_bounded_by_height() {
 
 #[test]
 fn no_stack_of_tall_marks_reaches_past_the_real_one() {
-    // every pick of up to six tall marks on a letter with and without a fatha,
-    // measured by the weights in bound.rs: nothing kept is taller than the fatha with four waqf signs
+    // every pick of up to six tall marks on a letter with and without a fatha. The rises are what
+    // a rendered ط measured at 32 px, in tenths of a px; the marks nobody measured take 12.5 px.
+    // Nothing kept rises past the fatha with four waqf signs, which sums to 40 px.
     let marks = [
         '\u{6d6}', '\u{6d7}', '\u{6d8}', '\u{6d9}', '\u{6da}', '\u{6db}', '\u{615}', '\u{617}',
         '\u{8d4}', '\u{8d6}', '\u{8d7}', '\u{653}', '\u{654}', '\u{670}',
     ];
-    let height = |m: char| -> u32 {
-        if matches!(
-            m,
-            '\u{6d6}' | '\u{6d7}' | '\u{615}' | '\u{617}' | '\u{8d4}' | '\u{8d6}' | '\u{8d7}'
-        ) {
-            15
-        } else {
-            12
+    let rise = |m: char| -> u32 {
+        match m {
+            '\u{8d4}' | '\u{8d8}' => 133,
+            '\u{6d9}' => 115,
+            '\u{6da}' => 105,
+            '\u{670}' => 98,
+            '\u{6db}' => 55,
+            '\u{654}' => 54,
+            '\u{653}' => 33,
+            _ => 125,
         }
     };
     let mut seen = 0;
     fn walk(
         marks: &[char],
-        height: &dyn Fn(char) -> u32,
+        rise: &dyn Fn(char) -> u32,
         base: &str,
         from: usize,
         picked: &mut Vec<char>,
@@ -2852,8 +2855,8 @@ fn no_stack_of_tall_marks_reaches_past_the_real_one() {
             let html = format!("<p>{base}{text}</p>");
             let c = fragment(&html);
             let kept: Vec<char> = c.html.chars().filter(|m| marks.contains(m)).collect();
-            let tall: u32 = kept.iter().map(|&m| height(m)).sum();
-            assert!(tall <= 51, "{text:?} kept {kept:?}");
+            let tall: u32 = kept.iter().map(|&m| rise(m)).sum();
+            assert!(tall <= 400, "{text:?} kept {kept:?}");
             *seen += 1;
         }
         if picked.len() == 6 {
@@ -2862,15 +2865,42 @@ fn no_stack_of_tall_marks_reaches_past_the_real_one() {
         for (at, &m) in marks.iter().enumerate().skip(from) {
             if !picked.contains(&m) {
                 picked.push(m);
-                walk(marks, height, base, at + 1, picked, seen);
+                walk(marks, rise, base, at + 1, picked, seen);
                 picked.pop();
             }
         }
     }
     for base in ["\u{646}", "\u{646}\u{64e}", "\u{638}\u{64f}\u{64b}"] {
-        walk(&marks, &height, base, 0, &mut Vec::new(), &mut seen);
+        walk(&marks, &rise, base, 0, &mut Vec::new(), &mut seen);
     }
     assert!(seen > 1000);
+}
+
+#[test]
+fn tall_marks_are_weighed_by_the_height_they_are_drawn_at() {
+    let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+    // swapping the low U+06DB for taller signs of the same count, and a keycap as second mark above
+    for (text, kept) in [
+        (
+            "\u{646}\u{6d7}\u{6d9}\u{6da}\u{670}\u{64f}",
+            "\u{646}\u{6d7}\u{6d9}\u{6da}\u{64f}",
+        ),
+        (
+            "\u{638}\u{6d7}\u{6d9}\u{6da}\u{670}\u{64f}",
+            "\u{638}\u{6d7}\u{6d9}\u{6da}\u{64f}",
+        ),
+        (
+            "\u{646}\u{6d6}\u{8df}\u{8db}\u{64f}\u{20e3}",
+            "\u{646}\u{6d6}\u{8df}\u{8db}\u{64f}",
+        ),
+    ] {
+        let c = fragment(&span(text));
+        assert_eq!(c.html, span(kept), "{text:?}");
+        assert!(c.shortened, "{text:?}");
+    }
+    // the real stack with the low U+06DB
+    let html = span("\u{646}\u{64e}\u{6da}\u{6db}\u{6d6}\u{6d9}");
+    assert_eq!(fragment(&html).html, html);
 }
 
 #[test]
@@ -2893,6 +2923,45 @@ fn a_syriac_letter_keeps_two_marks_below() {
     // the Peshitta's dalath
     let html = span("\u{715}\u{739}\u{331}\u{323}\u{742}\u{73f}");
     assert_eq!(fragment(&html).html, html);
+}
+
+#[test]
+fn marks_below_a_syriac_letter_are_bounded_by_depth_whatever_their_script() {
+    let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+    // two Syriac marks and two Latin dots, the Syriac marks at their deepest
+    for text in [
+        "\u{71d}\u{734}\u{73e}\u{330}\u{331}\u{655}",
+        "\u{71d}\u{734}\u{73e}\u{32d}\u{64d}",
+        "\u{71d}\u{734}\u{73e}\u{330}\u{331}",
+        "\u{71d}\u{734}\u{330}\u{331}\u{655}",
+    ] {
+        let c = fragment(&span(text));
+        assert!(c.shortened, "{text:?}");
+        let deep = c
+            .html
+            .chars()
+            .filter(|&m| matches!(m, '\u{734}' | '\u{73e}' | '\u{32d}' | '\u{64d}' | '\u{655}'))
+            .count();
+        assert!(deep <= 1, "{text:?} kept {}", c.html);
+    }
+    // a vowel, a line and a dot below, as in the Peshitta
+    for text in [
+        "\u{71d}\u{734}\u{330}\u{331}",
+        "\u{715}\u{739}\u{331}\u{323}\u{742}\u{73f}",
+    ] {
+        let html = span(text);
+        assert_eq!(fragment(&html).html, html, "{text:?}");
+    }
+}
+
+#[test]
+fn the_deep_marks_below_an_arabic_letter_weigh_as_deep() {
+    let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+    let c = fragment(&span("\u{62d}\u{655}\u{6ed}\u{6e3}"));
+    assert_eq!(c.html, span("\u{62d}\u{655}\u{6ed}"));
+    assert!(c.shortened);
+    let c = fragment(&span("\u{64a}\u{655}\u{6ed}\u{6e3}"));
+    assert!(c.shortened);
 }
 
 #[test]
