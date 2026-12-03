@@ -77,6 +77,8 @@ fn the_demo_mailbox_has_folders_threads_attachments_and_html() {
     let stacked = all.iter().max_by_key(|m| m.date).unwrap();
     assert!(stacked.subject.ends_with(" stacked marks"));
     assert_eq!(stacked.subject.matches('\u{301}').count(), 30);
+    let threads = core.all_threads("inbox".into(), 0, 100).unwrap();
+    assert!(threads.len() > 5);
 
     let html = all
         .iter()
