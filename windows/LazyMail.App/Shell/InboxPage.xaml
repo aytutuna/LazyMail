@@ -82,13 +82,14 @@
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock
-                                            local:Clipping.ToBounds="True"
-                                            Text="{x:Bind Sender}"
-                                            FontSize="14"
-                                            FontWeight="{x:Bind local:InboxPage.Weight(Unread)}"
-                                            TextTrimming="CharacterEllipsis"
-                                            Foreground="{ThemeResource AlazyText}" />
+                                        <local:ClipGrid>
+                                            <TextBlock
+                                                Text="{x:Bind Sender}"
+                                                FontSize="14"
+                                                FontWeight="{x:Bind local:InboxPage.Weight(Unread)}"
+                                                TextTrimming="CharacterEllipsis"
+                                                Foreground="{ThemeResource AlazyText}" />
+                                        </local:ClipGrid>
                                         <TextBlock
                                             Grid.Column="1"
                                             Text="{x:Bind Count}"
@@ -105,14 +106,17 @@
                                             Text="{x:Bind local:InboxPage.TimeOf(Date)}"
                                             Style="{StaticResource AlazyCaption}" />
                                     </Grid>
-                                    <TextBlock
-                                        local:Clipping.ToBounds="True"
-                                        Text="{x:Bind Subject}"
-                                        FontSize="14"
-                                        FontWeight="{x:Bind local:InboxPage.Weight(Unread)}"
-                                        TextTrimming="CharacterEllipsis"
-                                        Foreground="{ThemeResource AlazyText}" />
-                                    <TextBlock local:Clipping.ToBounds="True" Text="{x:Bind Preview}" Style="{StaticResource AlazyCaption}" TextTrimming="CharacterEllipsis" />
+                                    <local:ClipGrid>
+                                        <TextBlock
+                                            Text="{x:Bind Subject}"
+                                            FontSize="14"
+                                            FontWeight="{x:Bind local:InboxPage.Weight(Unread)}"
+                                            TextTrimming="CharacterEllipsis"
+                                            Foreground="{ThemeResource AlazyText}" />
+                                    </local:ClipGrid>
+                                    <local:ClipGrid>
+                                        <TextBlock Text="{x:Bind Preview}" Style="{StaticResource AlazyCaption}" TextTrimming="CharacterEllipsis" />
+                                    </local:ClipGrid>
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>

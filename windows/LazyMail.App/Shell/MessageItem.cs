@@ -35,8 +35,6 @@ sealed class MessageItem : UserControl
         var secondary = (Brush)Application.Current.Resources["AlazyTextSecondary"];
         var sender = MailRow.Name(summary.FromName, summary.FromAddr);
         var name = new TextBlock { Text = sender, FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
-        Clipping.SetToBounds(name, true);
-        Clipping.SetToBounds(line, true);
         line.Text = summary.Snippet.Trim();
         line.Foreground = secondary;
         var when = new TextBlock
@@ -48,7 +46,7 @@ sealed class MessageItem : UserControl
         };
 
         var avatar = new ContentControl { Style = (Style)Application.Current.Resources["AlazyAvatar"], Content = MailRow.InitialsOf(sender), VerticalAlignment = VerticalAlignment.Top };
-        var text = new StackPanel { Children = { name, line } };
+        var text = new StackPanel { Children = { new ClipGrid { Children = { name } }, new ClipGrid { Children = { line } } } };
         var row = new Grid { ColumnSpacing = 12, Children = { avatar, text, when } };
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -134,9 +132,7 @@ sealed class MessageItem : UserControl
                 Foreground = secondary,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
-            Clipping.SetToBounds(fromLine, true);
-            Clipping.SetToBounds(toLine, true);
-            body.Children.Add(new StackPanel { Children = { fromLine, toLine } });
+            body.Children.Add(new StackPanel { Children = { new ClipGrid { Children = { fromLine } }, new ClipGrid { Children = { toLine } } } });
             if (html.Shortened)
             {
                 var shortened = new TextBlock
