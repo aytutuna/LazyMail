@@ -225,7 +225,8 @@ fn second_above(c: char) -> u32 {
 }
 
 /// How far a mark below a letter reaches, in tenths of a px at 32 px, each fitted to rendered
-/// stacks on ح and ي (the marks overlap, so the sums run a little above the drawn depth). Marks
+/// stacks on ح and ي in Arial and in system-ui (Segoe UI), whichever is deeper (the marks
+/// overlap, so the sums run a little above the drawn depth). Marks
 /// not listed take the common 80.
 fn low_weight(c: char) -> u32 {
     match c {
@@ -237,10 +238,11 @@ fn low_weight(c: char) -> u32 {
         '\u{8f2}' => 65,
         '\u{8f6}' => 85,
         '\u{65c}' => 90,
-        '\u{6ea}' | '\u{8e9}' | '\u{8fa}' => 100,
+        '\u{65f}' => 95,
+        '\u{6ea}' | '\u{8e9}' | '\u{8fa}' => 110,
         '\u{8f9}' => 105,
         '\u{656}' | '\u{6e3}' | '\u{6ed}' | '\u{8e3}' => 120,
-        '\u{8d9}' => 155,
+        '\u{8d9}' => 165,
         _ => 80,
     }
 }

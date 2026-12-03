@@ -3032,7 +3032,7 @@ fn arabic_marks_below_are_weighed_by_the_depth_they_are_drawn_at() {
     for text in [
         "\u{62d}\u{655}\u{6ea}\u{8d9}",
         "\u{62d}\u{655}\u{65c}\u{8d9}",
-        "\u{62d}\u{655}\u{8d9}\u{8f6}",
+        "\u{62d}\u{655}\u{8f6}\u{8d9}",
         "\u{62d}\u{64d}\u{655}\u{8d9}",
     ] {
         let c = fragment(&span(text));
@@ -3054,8 +3054,25 @@ fn arabic_marks_below_are_weighed_by_the_depth_they_are_drawn_at() {
 fn hamza_below_counts_with_the_marks_below() {
     let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
     let c = fragment(&span("\u{62d}\u{8d9}\u{656}\u{655}"));
-    assert_eq!(c.html, span("\u{62d}\u{8d9}\u{655}"));
+    assert_eq!(c.html, span("\u{62d}\u{8d9}"));
     assert!(c.shortened);
+    // crafted stacks that reached 30 px and more in system-ui
+    for text in [
+        "\u{62d}\u{655}\u{8e9}\u{8ef}",
+        "\u{62c}\u{655}\u{8e9}\u{8ef}",
+        "\u{62d}\u{655}\u{65f}\u{8f2}",
+        "\u{62d}\u{655}\u{6ea}\u{8ef}",
+        "\u{639}\u{655}\u{8d9}",
+        "\u{646}\u{655}\u{8e9}\u{8ef}",
+    ] {
+        let c = fragment(&span(text));
+        assert!(c.shortened, "{text:?}");
+        assert!(
+            !c.html
+                .ends_with(&format!("{}</span></p>", text.chars().last().unwrap())),
+            "{text:?}"
+        );
+    }
     let c = fragment(&span("\u{62d}\u{8d9}\u{656}\u{655}\u{651}\u{64e}"));
     assert!(c.shortened);
     assert!(!c.html.contains('\u{656}'));
