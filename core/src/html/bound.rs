@@ -58,6 +58,8 @@ const MAX_GENERIC_MARKS: u32 = 2;
 const MAX_OTHER_MARKS: u32 = 2;
 /// East Syriac puts a vowel, a zqapha or rwaha and a dot on one letter.
 const MAX_SYRIAC_MARKS: u32 = 3;
+/// The Peshitta has no more than two Syriac marks below one letter.
+const MAX_SYRIAC_BELOW: u32 = 2;
 /// The IndoPak Quran puts up to four waqf signs on one letter (a fatha and ۚۛۖۙ), or a few signs
 /// and annotation marks together. The tall marks (waqf, annotation, maddah, hamza above and the
 /// superscript alef) are four at most, three once an annotation mark is among them, and never
@@ -66,6 +68,15 @@ const MAX_WAQF: u32 = 4;
 const MAX_ANNOTATION: u32 = 2;
 const MAX_TALL: u32 = 4;
 const MAX_TALL_WITH_ANNOTATION: u32 = 3;
+/// How far the tall marks reach together, in px at 32 px: the Arabic letter with the most real
+/// ink above it (a fatha and four waqf signs, نَۚۛۖۙ) is 51 here. Annotation marks and the
+/// signs U+06D6 and U+06D7 rise about 15, the other tall marks 12, and a second mark above the
+/// letter (a shadda beside a harakah) costs 12 as well.
+const MAX_TALL_HEIGHT: u32 = 51;
+/// How far the marks under an Arabic or Latin letter reach, in half-marks: an ordinary mark below
+/// is 2, U+08D9 and U+0656 are 3. Three ordinary marks, as in ي with a kasra, a hamza below and
+/// U+06ED, are the most real text has.
+const MAX_LOW_WEIGHT: u32 = 6;
 /// Subjoined letters one letter keeps: Marchen three, Tibetan seven (the Kalachakra monogram).
 /// A Tibetan letter with more than `MAX_STACK_FREE` of them keeps at most one a-chung or u below
 /// besides, as that monogram does; with fewer, two marks below at most, which reach about 40 px at
@@ -74,6 +85,8 @@ const MAX_SUBJOINED: u32 = 3;
 const MAX_SUBJOINED_TIBETAN: u32 = 7;
 const MAX_STACK_FREE: u32 = 4;
 const MAX_TIBETAN_LOW: u32 = 2;
+/// A bare Tibetan letter reaches 19 px below with four marks there, at 32 px.
+const MAX_TIBETAN_LOW_BARE: u32 = 4;
 /// Below vowel signs (the Indic scripts) one letter keeps.
 const MAX_BELOW_VOWELS: u32 = 2;
 /// Letters stacked under a base by a virama or a subjoiner: two in real Southeast Asian text
@@ -180,7 +193,28 @@ fn stacker(c: char) -> Option<u32> {
 
 /// Marks whose combining class says above although they draw below the letter.
 fn draws_below(c: char) -> bool {
-    c == '\u{8d9}'
+    matches!(c, '\u{656}' | '\u{8d9}')
+}
+
+/// What a mark rises to above an Arabic letter, in px at 32 px (see `MAX_TALL_HEIGHT`).
+fn tall_height(c: char) -> u32 {
+    match c {
+        '\u{6d6}'
+        | '\u{6d7}'
+        | '\u{615}'..='\u{617}'
+        | '\u{8d4}'
+        | '\u{8d6}'..='\u{8d8}'
+        | '\u{8da}' => 15,
+        _ => 12,
+    }
+}
+
+fn low_weight(c: char) -> u32 {
+    if draws_below(c) {
+        3
+    } else {
+        2
+    }
 }
 
 /// The combining Latin letters: small letters of their own above the base.
@@ -210,12 +244,8 @@ fn tibetan_low(c: char) -> bool {
             | '\u{f19}'
             | '\u{f35}'
             | '\u{f37}'
-            | '\u{f39}'
             | '\u{f71}'
             | '\u{f74}'
-            | '\u{f75}'
-            | '\u{f77}'
-            | '\u{f79}'
             | '\u{f84}'
             | '\u{fc6}'
     )
@@ -367,6 +397,14 @@ struct Run {
     tibetan_odd: bool,
     /// The maddah, hamza above and superscript alef, which are as tall as the waqf signs.
     tall: u32,
+    /// What the tall marks and a second mark above reach together, see `MAX_TALL_HEIGHT`.
+    height: u32,
+    /// What the marks below reach together, see `MAX_LOW_WEIGHT`.
+    low_weight: u32,
+    /// Marks of a Syriac letter other than the Latin dot and lines, which are the only ones a
+    /// fifth mark may be.
+    syriac_plain: u32,
+    syriac_below: u32,
     harakah: bool,
     latin_dot: bool,
     syriac: bool,
@@ -403,8 +441,10 @@ impl Run {
         if matches!(d, '\u{64b}'..='\u{652}') {
             self.harakah = true;
         }
-        if matches!(d, '\u{323}'..='\u{331}') {
+        if matches!(d, '\u{323}' | '\u{330}' | '\u{331}') {
             self.latin_dot = true;
+        } else if self.syriac {
+            self.syriac_plain += 1;
         }
         if self.shin && matches!(d, '\u{5c1}' | '\u{5c2}') && !self.dot {
             self.dot = true;
@@ -420,36 +460,47 @@ impl Run {
             Class::Generic => {
                 if low {
                     self.below += 1;
-                    self.below <= MAX_GENERIC_MARKS
+                    self.low_weight += low_weight(d);
+                    self.below <= MAX_GENERIC_MARKS && self.low_weight <= MAX_LOW_WEIGHT
                 } else {
+                    if self.arabic && self.above > 0 {
+                        self.height += 12;
+                    }
                     // a small letter above takes the room of two marks
                     self.above += if combining_letter(d) {
                         MAX_GENERIC_MARKS
                     } else {
                         1
                     };
-                    self.above <= self.above_cap(d)
+                    self.above <= self.above_cap(d) && self.height <= MAX_TALL_HEIGHT
                 }
             }
             Class::Other => {
                 self.other += 1;
-                self.other
-                    <= if d.script() == Script::Syriac {
-                        MAX_SYRIAC_MARKS
-                    } else {
-                        MAX_OTHER_MARKS
-                    }
+                if d.script() == Script::Syriac && low {
+                    self.syriac_below += 1;
+                }
+                self.syriac_below <= MAX_SYRIAC_BELOW
+                    && self.other
+                        <= if d.script() == Script::Syriac {
+                            MAX_SYRIAC_MARKS
+                        } else {
+                            MAX_OTHER_MARKS
+                        }
             }
             Class::Waqf => {
                 self.waqf += 1;
+                self.height += tall_height(d);
                 self.waqf <= MAX_WAQF && self.tall_fits()
             }
             Class::Annotation => {
                 self.annotation += 1;
+                self.height += tall_height(d);
                 let mut within = self.annotation <= MAX_ANNOTATION && self.tall_fits();
                 if low {
                     self.below += 1;
-                    within &= self.below <= MAX_GENERIC_MARKS;
+                    self.low_weight += low_weight(d);
+                    within &= self.below <= MAX_GENERIC_MARKS && self.low_weight <= MAX_LOW_WEIGHT;
                 }
                 within
             }
@@ -467,7 +518,11 @@ impl Run {
                     self.tibetan_fits()
                 } else if matches!(d, '\u{653}' | '\u{654}' | '\u{670}') {
                     self.tall += 1;
+                    self.height += tall_height(d);
                     self.tall_fits()
+                } else if d == '\u{655}' {
+                    self.low_weight += low_weight(d);
+                    self.low_weight <= MAX_LOW_WEIGHT
                 } else if tibetan_vowel_above(d) {
                     self.tibetan_above += 1;
                     self.tibetan_above <= 1
@@ -483,16 +538,31 @@ impl Run {
             }
         };
         let long = (self.arabic && self.harakah) || (self.syriac && self.latin_dot);
-        within && self.total <= if long { MAX_LONG_MARKS } else { MAX_MARKS }
+        within
+            && self.total <= if long { MAX_LONG_MARKS } else { MAX_MARKS }
+            && (!self.syriac
+                || self.syriac_plain
+                    <= if self.total > MAX_MARKS {
+                        MAX_SYRIAC_MARKS
+                    } else {
+                        MAX_MARKS
+                    })
     }
 
     fn tall_fits(&self) -> bool {
         let tall = self.waqf + self.annotation + self.tall;
-        tall <= MAX_TALL && (self.annotation == 0 || tall <= MAX_TALL_WITH_ANNOTATION)
+        tall <= MAX_TALL
+            && (self.annotation == 0 || tall <= MAX_TALL_WITH_ANNOTATION)
+            && self.height <= MAX_TALL_HEIGHT
     }
 
     fn tibetan_fits(&self) -> bool {
-        self.tibetan_low <= MAX_TIBETAN_LOW
+        self.tibetan_low
+            <= if self.subjoined == 0 {
+                MAX_TIBETAN_LOW_BARE
+            } else {
+                MAX_TIBETAN_LOW
+            }
             && (self.subjoined <= MAX_STACK_FREE || (self.tibetan_low <= 1 && !self.tibetan_odd))
     }
 }
