@@ -26,6 +26,7 @@ pub struct MemoryFolder(Arc<Mutex<Inner>>, Arc<str>);
 #[derive(Default)]
 struct Inner {
     next: u64,
+    lists: usize,
     messages: Vec<(String, Vec<u8>)>,
 }
 
@@ -37,6 +38,11 @@ impl MemoryFolder {
     /// A folder with its own scope, as every account's folder has.
     pub fn with_scope(scope: &str) -> Self {
         MemoryFolder(Arc::default(), scope.into())
+    }
+
+    /// How many times the folder has been listed, which every pull does once or more.
+    pub fn lists(&self) -> usize {
+        self.0.lock().unwrap().lists
     }
 
     /// The raw stored bodies, for tests that check nothing readable is kept.
@@ -52,7 +58,8 @@ impl Folder for MemoryFolder {
     }
 
     async fn list(&self) -> Result<Vec<String>> {
-        let inner = self.0.lock().unwrap();
+        let mut inner = self.0.lock().unwrap();
+        inner.lists += 1;
         Ok(inner.messages.iter().map(|(id, _)| id.clone()).collect())
     }
 
