@@ -73,6 +73,15 @@ pub(crate) fn role_view(acc: &AccountRt, role: &str) -> Result<Option<MailView>>
     Ok(is_gmail(acc).then(|| MailView::Label { name: label.into() }))
 }
 
+/// A folder's name as the lists show it: Gmail's own folders without their prefix.
+fn shown_name(name: &str, gmail: bool) -> String {
+    name.strip_prefix("[Gmail]/")
+        .or_else(|| name.strip_prefix("[Google Mail]/"))
+        .filter(|_| gmail)
+        .unwrap_or(name)
+        .to_string()
+}
+
 /// Sent and Drafts first, then the person's own folders and labels, then the places mail is
 /// kept out of the way.
 fn rank(role: Option<&str>) -> u8 {
@@ -108,6 +117,31 @@ impl Shared {
             .collect())
     }
 
+    /// The folders in the order `views` lists them, with the names it shows and no counts.
+    pub(crate) fn folder_list(&self, account_id: &str) -> Result<Vec<FolderInfo>> {
+        let acc = self.account(account_id)?;
+        let gmail = is_gmail(&acc);
+        let mut folders = acc.store.lock().unwrap().folders()?;
+        folders.sort_by_cached_key(|f| {
+            let inbox = f.role.as_deref() == Some("inbox");
+            (
+                !inbox,
+                rank(f.role.as_deref()),
+                shown_name(&f.name, gmail).to_lowercase(),
+            )
+        });
+        Ok(folders
+            .into_iter()
+            .map(|f| FolderInfo {
+                id: f.id,
+                name: shown_name(&f.name, gmail),
+                role: f.role,
+                unread: 0,
+                total: 0,
+            })
+            .collect())
+    }
+
     /// The Inbox, then the folders and labels of the account with their counts.
     pub(crate) fn views(&self, account_id: &str) -> Result<Vec<ViewInfo>> {
         let acc = self.account(account_id)?;
@@ -122,13 +156,7 @@ impl Shared {
                 continue;
             }
             let c = counts.get(&f.id);
-            let name = f
-                .name
-                .strip_prefix("[Gmail]/")
-                .or_else(|| f.name.strip_prefix("[Google Mail]/"))
-                .filter(|_| gmail)
-                .unwrap_or(&f.name)
-                .to_string();
+            let name = shown_name(&f.name, gmail);
             rest.push(ViewInfo {
                 view: MailView::Folder { id: f.id },
                 name,

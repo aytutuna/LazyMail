@@ -652,3 +652,24 @@ fn one_view_counts_its_unread_mail_alone() {
     let listed = core.views("a1".into()).unwrap();
     assert_eq!(row(&listed, "Trash").unread, 1);
 }
+
+#[test]
+fn the_folder_list_is_ordered_like_the_views_and_counts_nothing() {
+    let (_dir, core) = core_with(Provider::Gmail);
+    let inbox = folder(&core, "INBOX", "inbox");
+    folder(&core, "[Gmail]/Trash", "trash");
+    folder(&core, "[Gmail]/Sent Mail", "sent");
+    folder(&core, "Clients", "");
+    put(&core, inbox, mail("a", 10, false));
+    let list = core.folder_list("a1".into()).unwrap();
+    let names: Vec<_> = list.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["INBOX", "Sent Mail", "Clients", "Trash"]);
+    assert!(list.iter().all(|f| f.unread == 0 && f.total == 0));
+    let views = core.views("a1".into()).unwrap();
+    let in_views: Vec<_> = views
+        .iter()
+        .filter(|v| matches!(v.view, MailView::Folder { .. }))
+        .map(|v| v.name.as_str())
+        .collect();
+    assert_eq!(&names[1..], in_views);
+}

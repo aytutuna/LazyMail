@@ -201,6 +201,12 @@ impl Core {
         self.shared.folders(&account_id)
     }
 
+    /// The account's folders in the order `views` lists them, with the names it shows, for a
+    /// menu that needs no counts: `unread` and `total` are 0.
+    pub fn folder_list(&self, account_id: String) -> Result<Vec<FolderInfo>, CoreError> {
+        self.shared.folder_list(&account_id)
+    }
+
     /// The Inbox, then the folders and labels of the account with their counts. Gmail has no
     /// folder for the Inbox or for a label, so lists are asked for through a view.
     pub fn views(&self, account_id: String) -> Result<Vec<ViewInfo>, CoreError> {
