@@ -48,14 +48,16 @@ sealed class InboxSource(CoreHost host)
     }
 
     // Where a message of this account can be moved from the view with this role: the other
-    // folders the person sees, leaving out Alazy's settings folder and Gmail's All Mail.
+    // folders the person sees, leaving out Alazy's settings folder and Gmail's All Mail, which is the
+    // way back out of Gmail's Trash and Spam and so stays in the list there.
     public Task<List<(string Name, long FolderId)>> MoveTargets(string accountId, string from) => host.Read(c =>
     {
         var targets = new List<(string, long)>();
+        var leavingBin = (from is "trash" or "junk") && c.Accounts().Any(a => a.Id == accountId && a.Provider == ProviderKind.Gmail);
         // TODO(4b): moving to a Gmail label comes with the label slice.
         foreach (var f in c.FolderList(accountId))
         {
-            if (f.Role == from || f.Role == "all" || string.Equals(f.Name, SettingsFolder, StringComparison.OrdinalIgnoreCase)) continue;
+            if (f.Role == from || (f.Role == "all" && !leavingBin) || string.Equals(f.Name, SettingsFolder, StringComparison.OrdinalIgnoreCase)) continue;
             targets.Add((f.Name, f.Id));
         }
         return targets;
