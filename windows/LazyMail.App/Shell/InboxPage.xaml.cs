@@ -211,7 +211,7 @@ public sealed partial class InboxPage : Page
             if (actsBegun == before) break;
         }
         MailRow? news = null;
-        var before = pager.Items.ToList();
+        var listed = pager.Items.ToList();
         quiet = true;
         try
         {
@@ -243,7 +243,7 @@ public sealed partial class InboxPage : Page
         AfterLoad();
         if (news is not null) await thread.Open(news, role);
         // A sync that changed nothing in the list leaves the count as it was.
-        if (news is not null || !before.SequenceEqual(pager.Items)) await UpdateCount();
+        if (news is not null || !listed.SequenceEqual(pager.Items)) await UpdateCount();
     }
 
     void OnContainer(ListViewBase sender, ContainerContentChangingEventArgs args)
