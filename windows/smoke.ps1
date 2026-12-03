@@ -96,6 +96,36 @@ function Test-SettingsSections([Windows.Automation.AutomationElement] $window, [
     }
 }
 
+# General is the first section. Picks the plum accent in its list and checks that the choice is
+# kept on this PC, in the device settings file of the run's own local folder.
+function Test-AccentPicker([Windows.Automation.AutomationElement] $window, [string] $localFolder, [int] $seconds) {
+    $deadline = (Get-Date).AddSeconds($seconds)
+    do {
+        Start-Sleep -Milliseconds 300
+        $title = Find-ById $window 'SectionTitle'
+    } while ((-not $title -or $title.Current.ItemStatus -ne 'loaded') -and (Get-Date) -lt $deadline)
+    if (-not $title -or $title.Current.ItemStatus -ne 'loaded') { throw 'the General section did not finish loading' }
+    $name = { param($text) New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $text) }
+    $combo = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.AndCondition((& $name 'Accent color'),
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ComboBox)))))
+    if (-not $combo) { throw 'the accent picker was not found in General' }
+    $combo.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+    $plum = $null
+    do {
+        Start-Sleep -Milliseconds 300
+        $plum = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, (New-Object Windows.Automation.AndCondition((& $name 'Plum'),
+            (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)))))
+    } while (-not $plum -and (Get-Date) -lt $deadline)
+    if (-not $plum) { throw 'the accent picker has no Plum entry' }
+    $plum.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+    $file = Join-Path $localFolder 'Alazy\device.json'
+    do {
+        Start-Sleep -Milliseconds 300
+        $kept = if (Test-Path $file) { (Get-Content $file -Raw | ConvertFrom-Json).accent } else { $null }
+    } while ($kept -ne 'plum' -and (Get-Date) -lt $deadline)
+    if ($kept -ne 'plum') { throw "the accent kept on this PC is '$kept', not 'plum'" }
+}
+
 function Close-Window([Windows.Automation.AutomationElement] $window) {
     $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
 }
@@ -162,6 +192,8 @@ try {
         $gear.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         $settings = Find-SettingsWindow $process $Seconds
         if (-not $settings) { throw 'the gear did not open the Settings window' }
+        Test-AccentPicker $settings $local $Seconds
+        Write-Host 'the accent picker keeps plum on this PC'
         Test-SettingsSections $settings $Seconds
         Write-Host 'Settings opens from the gear with every section'
         Close-Window $settings

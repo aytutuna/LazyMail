@@ -15,5 +15,23 @@ static class FixtureLaunch
         core.SeedDemoMailbox(id, 5);
         core.SetDemoSettingsState(Enum.Parse<SettingsState>(wanted));
     }
+
+    // With ALAZY_FIXTURE_NOTICES set, the Devices page also lists a device and a request that draw its warnings,
+    // since no demo state reaches them.
+    static bool Notices => !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ALAZY_FIXTURE_NOTICES"));
+
+    public static DeviceInfo[] WithNoticeDevices(DeviceInfo[] devices) => !Notices ? devices :
+    [
+        .. devices,
+        new DeviceInfo("fixture-lookalike", "Kitchen laptop", false, false, null, null, 0, true, true),
+        new DeviceInfo("fixture-norecord", "Old tablet", false, false, null, null, 0, false, false),
+    ];
+
+    public static JoinRequest[] WithNoticeRequests(JoinRequest[] requests) => !Notices ? requests :
+    [
+        .. requests,
+        new JoinRequest("fixture-n1", "fixture-d1", "Garage PC", true, false),
+        new JoinRequest("fixture-n2", "fixture-d2", "Lost phone", false, true),
+    ];
 }
 #endif

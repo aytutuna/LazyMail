@@ -12,6 +12,9 @@ sealed record Accent(string Key, Rgb Light, Rgb LightWash, Rgb Dark, Rgb DarkWas
 
     public static Accent[] Fixed { get; } = [Green, Plum, Blue];
 
+    // What the picker lists: the three fixed accents, and the Windows one when it has a readable shade.
+    public static Accent[] Offered(Accent? system) => system is null ? Fixed : [.. Fixed, system];
+
     // The saved choice, or green when it is missing, unknown, or the system accent has no readable shade.
     public static Accent Pick(string? key, Accent? system) =>
         key == SystemKey && system is not null ? system : Fixed.FirstOrDefault(a => a.Key == key) ?? Green;

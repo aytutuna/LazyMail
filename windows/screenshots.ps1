@@ -1,7 +1,7 @@
 # Saves a picture of each page of the main window of the fixture build in the light and the dark
 # theme, with the default accent and with plum, for a look at the theme in the CI run's artifacts.
 # The default accent runs also take Organize on the demo mailbox after a look, after the labels and
-# with proposals for new mail. Settings and its sections are added when they exist on main.
+# with proposals for new mail. Each section of the Settings window is taken too, General also with plum.
 # Run with Windows PowerShell 5.1.
 #   powershell windows/screenshots.ps1 -Exe <path to the fixture LazyMail.exe> -Out <folder>
 param(
@@ -11,9 +11,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
 Add-Type -Namespace Win32 -Name Dpi -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
 [void][Win32.Dpi]::SetProcessDPIAware()
+Add-Type -Namespace Win32 -Name Move -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool MoveWindow(System.IntPtr hWnd, int x, int y, int w, int h, bool repaint);'
 New-Item -ItemType Directory -Force $Out | Out-Null
 
 $AE = [Windows.Automation.AutomationElement]
@@ -103,6 +104,51 @@ function Shoot-Organize($window, $fixture, [string] $tag) {
     Shot $window "Organize-proposals-$tag"
 }
 
+# The Settings window opens where Windows puts it, which can be partly off a small screen; the picture is
+# taken from its client area, so bring all of it onto the screen first.
+function Fit-OnScreen($window) {
+    $r = $window.Current.BoundingRectangle
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $w = [Math]::Min([int]$r.Width, $screen.Width - 40)
+    $h = [Math]::Min([int]$r.Height, $screen.Height - 40)
+    [void][Win32.Move]::MoveWindow([IntPtr]$window.Current.NativeWindowHandle, $screen.X + 20, $screen.Y + 20, $w, $h, $true)
+    Start-Sleep -Milliseconds 500
+}
+
+# The Settings window opens from the gear; each section is picked from its list and shot once it has loaded.
+function Shoot-Settings($process, $window, [string] $tag, [string[]] $sections) {
+    Press-Id $window 'SettingsButton'
+    $settings = Wait-Until { Window-Named $process 'Settings' } 'the Settings window'
+    Fit-OnScreen $settings
+    $entry = Condition $AE::ControlTypeProperty ([Windows.Automation.ControlType]::ListItem)
+    foreach ($name in $sections) {
+        $item = Wait-Until { $settings.FindFirst($Descendants, (New-Object Windows.Automation.AndCondition((Condition $AE::NameProperty $name), $entry))) } "the $name section of Settings"
+        $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $title = Wait-Until { $t = By-Id $settings 'SectionTitle'; if ($t -and $t.Current.Name -eq $name -and $t.Current.ItemStatus -eq 'loaded') { $t } } "the $name section to load"
+        if ($name -eq 'Devices') { Wait-Until { By-Id $settings 'DevicesState' } 'the Devices state line' | Out-Null }
+        Shot $settings "Settings-$name-$tag"
+        # A section longer than the window is shot a page at a time.
+        $pageScroller = $settings.FindAll($Descendants, (Condition $AE::IsScrollPatternAvailableProperty $true)) |
+            Where-Object { $_.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern).Current.VerticallyScrollable } | Select-Object -First 1
+        if ($pageScroller) {
+            $scroll = $pageScroller.GetCurrentPattern([Windows.Automation.ScrollPattern]::Pattern)
+            $view = $scroll.Current.VerticalViewSize
+            $step = $view / (100 - $view) * 100
+            $at = 0
+            $page = 1
+            while ($at -lt 100 -and $page -lt 8) {
+                $page++
+                $at = [Math]::Min(100, $at + $step)
+                $scroll.SetScrollPercent(-1, $at)
+                Shot $settings "Settings-$name-$tag-$page"
+            }
+        }
+    }
+    $settings.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+}
+
+$allSections = 'General', 'Accounts', 'Devices', 'AI', 'Organize', 'Mail', 'Notifications', 'Privacy'
+
 foreach ($run in @('light', ''), @('dark', ''), @('light', 'plum'), @('dark', 'plum')) {
     $theme, $accent = $run
     $suffix = if ($accent) { "-$accent" } else { '' }
@@ -114,6 +160,7 @@ foreach ($run in @('light', ''), @('dark', ''), @('light', 'plum'), @('dark', 'p
     }
     $env:LOCALAPPDATA = $local
     $env:ALAZY_THEME = $theme
+    $env:ALAZY_FIXTURE_NOTICES = '1'
     $process = Start-Process $Exe -PassThru
     try {
         $window = Wait-Until { if ($process.HasExited) { throw "$Exe stopped with exit code $($process.ExitCode)" }; Window-Named $process 'Alazy' } 'the main window'
@@ -126,10 +173,11 @@ foreach ($run in @('light', ''), @('dark', ''), @('light', 'plum'), @('dark', 'p
             Shot $window "$page-$theme$suffix"
         }
         if (-not $accent) { Shoot-Organize $window $fixture $theme }
+        Shoot-Settings $process $window "$theme$suffix" $(if ($accent) { @('General') } else { $allSections })
     } finally {
         if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }
         cmdkey /delete:"Alazy:$local\Alazy" | Out-Null
         Remove-Item $local -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
-Remove-Item Env:\ALAZY_THEME
+Remove-Item Env:\ALAZY_THEME, Env:\ALAZY_FIXTURE_NOTICES

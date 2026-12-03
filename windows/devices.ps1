@@ -33,12 +33,17 @@ function Has-Button($window, [string] $name) {
     [bool] $window.FindFirst($scope::Descendants, (New-Object Windows.Automation.AndCondition($named, $button)))
 }
 
+# The fixture build adds a look-alike device, one with no record and two flagged requests to the list.
+$env:ALAZY_FIXTURE_NOTICES = '1'
+$warnings = 'Another device has the same name. Check which one is yours*', 'This device wrote to the settings folder but has no record there*',
+    'Another request has the same name*', 'You removed this device earlier. If it was lost or stolen, do not allow it.'
+
 $all = 'Set up again', 'Ask my other devices', 'Recover', 'Start a new key', 'Make a new recovery code'
 $cases = @(
     @{ State = 'NoKey'; Text = 'This device does not have the settings key yet*'; Shows = 'Set up again', 'Ask my other devices', 'Recover', 'Start a new key' },
     @{ State = 'NeedsRejoin'; Text = 'Another device changed the settings key*'; Shows = 'Ask my other devices', 'Recover', 'Start a new key' },
     @{ State = 'KeyConflict'; Text = 'Two devices started a new key*'; Shows = 'Recover', 'Start a new key'; Lists = $true },
-    @{ State = 'Ready'; Text = 'Settings are shared through your mailbox*'; Shows = 'Make a new recovery code'; Lists = $true }
+    @{ State = 'Ready'; Text = 'Settings are shared through your mailbox*'; Shows = 'Make a new recovery code'; Lists = $true; Warns = $true }
 )
 
 foreach ($case in $cases) {
@@ -82,6 +87,14 @@ foreach ($case in $cases) {
         # Only the states that list devices name this one.
         $listed = [bool] $settings.FindFirst($scope::Descendants, (New-Object Windows.Automation.PropertyCondition($auto::NameProperty, "$([Environment]::MachineName) (this device)")))
         if ($listed -ne [bool] $case.Lists) { throw "$($case.State): the device list should be $(if ($case.Lists) { 'shown' } else { 'hidden' })" }
+        if ($case.Warns) {
+            $text = [Windows.Automation.ControlType]::Text
+            $names = $settings.FindAll($scope::Descendants, (New-Object Windows.Automation.PropertyCondition($auto::ControlTypeProperty, $text))) |
+                ForEach-Object { $_.Current.Name }
+            foreach ($warning in $warnings) {
+                if (-not ($names | Where-Object { $_ -like $warning })) { throw "$($case.State): no warning like '$warning'" }
+            }
+        }
         Write-Host "$($case.State): the message and the buttons are right"
     } finally {
         if (-not $process.HasExited) {

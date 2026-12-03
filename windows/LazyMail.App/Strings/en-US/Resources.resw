@@ -40,6 +40,11 @@
   <data name="AppearanceSystem" xml:space="preserve"><value>Use the Windows setting</value></data>
   <data name="AppearanceLight" xml:space="preserve"><value>Light</value></data>
   <data name="AppearanceDark" xml:space="preserve"><value>Dark</value></data>
+  <data name="GeneralAccent" xml:space="preserve"><value>Accent color</value></data>
+  <data name="AccentGreen" xml:space="preserve"><value>Green</value></data>
+  <data name="AccentPlum" xml:space="preserve"><value>Plum</value></data>
+  <data name="AccentBlue" xml:space="preserve"><value>Blue</value></data>
+  <data name="AccentSystem" xml:space="preserve"><value>Use my Windows accent color</value></data>
   <data name="GeneralLanguage" xml:space="preserve"><value>Language</value></data>
   <data name="LanguageSystem" xml:space="preserve"><value>Use the Windows language</value></data>
   <data name="GeneralLanguageRestart" xml:space="preserve"><value>The language changes the next time Alazy starts.</value></data>
@@ -101,7 +106,7 @@
   <data name="DevicesCheckAgain" xml:space="preserve"><value>Check again</value></data>
   <data name="DevicesCheckAgainNamed" xml:space="preserve"><value>Check again for {0}</value></data>
   <data name="DevicesLookAlikeRequest" xml:space="preserve"><value>Another request has the same name. Check on the device itself that this one is yours.</value></data>
-  <data name="DevicesRemovedRequest" xml:space="preserve"><value>You removed a device with this name earlier. If it was lost or stolen, do not allow it.</value></data>
+  <data name="DevicesRemovedRequest" xml:space="preserve"><value>You removed this device earlier. If it was lost or stolen, do not allow it.</value></data>
   <data name="DevicesAllow" xml:space="preserve"><value>Allow</value></data>
   <data name="DevicesAllowNamed" xml:space="preserve"><value>Allow {0}</value></data>
   <data name="DevicesDeny" xml:space="preserve"><value>Deny</value></data>

@@ -152,6 +152,95 @@ public class SettingsModelTests
     }
 
     [Fact]
+    public void ADialogClosingInsideARunningActionWaitsForTheActionToEnd()
+    {
+        var idle = 0;
+        var gate = new IdleGate(() => idle++);
+
+        gate.ActionStarted();
+        gate.DialogOpened();
+        gate.DialogClosed();
+        Assert.Equal(0, idle);
+
+        gate.DialogOpened();
+        gate.ActionEnded();
+        Assert.Equal(0, idle);
+        gate.DialogClosed();
+        Assert.Equal(1, idle);
+
+        gate.ActionStarted();
+        gate.ActionEnded();
+        Assert.Equal(1, idle);
+    }
+
+    [Fact]
+    public void AnActionThatEndsAfterAClosedDialogReleasesTheWaitOnce()
+    {
+        var idle = 0;
+        var gate = new IdleGate(() => idle++);
+        gate.ActionStarted();
+        gate.DialogOpened();
+        gate.DialogClosed();
+        gate.ActionEnded();
+        Assert.Equal(1, idle);
+        Assert.False(gate.DialogOpen);
+    }
+
+    [Fact]
+    public async Task AnErrorShownByAnActionThatClosedADialogSurvivesTheIdleCall()
+    {
+        var shown = new List<string>();
+        var cleared = 0;
+        ActionGuard guard = null!;
+        var gate = new IdleGate(() => _ = guard.Run(() => Task.CompletedTask, keepError: true));
+        guard = new ActionGuard(gate, () => { cleared++; shown.Clear(); }, e => shown.Add(e.Message));
+
+        await guard.Run(() =>
+        {
+            gate.DialogOpened();
+            gate.DialogClosed();
+            throw new InvalidOperationException("wrong code");
+        });
+
+        Assert.Equal(["wrong code"], shown);
+        Assert.Equal(1, cleared);
+    }
+
+    [Fact]
+    public async Task ADefaultIsCheckedInsideTheQueuedWriteNotBeforeIt()
+    {
+        var queue = new AccountQueue();
+        var folder = new Dictionary<string, string>();
+        var started = new ManualResetEventSlim();
+        var release = new ManualResetEventSlim();
+        var person = queue.Run(CoreHost.SettingsQueue, () =>
+        {
+            started.Set();
+            release.Wait();
+            folder["a"] = "all";
+            return 0;
+        });
+        started.Wait();
+
+        var def = CoreHost.SetIfUnset(queue, folder.GetValueOrDefault, (k, v) => folder[k] = v, "a", "none");
+        release.Set();
+        await Task.WhenAll(person, def);
+        Assert.Equal("all", folder["a"]);
+    }
+
+    [Fact]
+    public void ADefaultIsDroppedWhenAValueArrivedBeforeItsWrite()
+    {
+        var folder = new Dictionary<string, string>();
+        NotifyDefaults.SetIfUnset(folder.GetValueOrDefault, (k, v) => folder[k] = v, "a", "none");
+        Assert.Equal("none", folder["a"]);
+
+        folder["b"] = "all";
+        NotifyDefaults.SetIfUnset(folder.GetValueOrDefault, (k, v) => folder[k] = v, "b", "none");
+        Assert.Equal("all", folder["b"]);
+    }
+
+    [Fact]
     public async Task AllowingWritesTheOfferAndTheCodeComesOnlyAfterTheNewDeviceAnswers()
     {
         var steps = new List<string>();

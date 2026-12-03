@@ -12,7 +12,7 @@ sealed class OrganizeSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
         {
             Ctx.OpenOrganize();
             return Task.CompletedTask;
-        }));
+        }, primary: true));
         return Task.CompletedTask;
     }
 }
