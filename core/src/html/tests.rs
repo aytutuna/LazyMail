@@ -1990,7 +1990,6 @@ fn text_mail_with_many_addresses_is_made_in_one_pass() {
 #[test]
 fn modern_assyrian_marks_below_a_syriac_letter_are_kept() {
     let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
-
     for text in [
         "\u{710}\u{735}\u{72c}\u{324}\u{735}\u{710}",
         "\u{717}\u{324}\u{718}",
