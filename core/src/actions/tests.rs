@@ -740,6 +740,15 @@ fn the_persons_actions_leave_alazys_settings_messages_alone() {
     assert!(e.contains("not a label"), "{e}");
 }
 
+#[test]
+fn a_message_cannot_be_moved_into_the_settings_folder() {
+    let r = rig();
+    let (plain, _, _) = message(&r.acc.store, &[]);
+    let folder = r.acc.store.lock().unwrap().upsert_folder(SETTINGS_FOLDER, None).unwrap();
+    let e = refused(r.core.move_message("g1".into(), plain, folder.id));
+    assert!(e.contains("settings"), "{e}");
+}
+
 struct GraphTokens;
 
 impl TokenProvider for GraphTokens {

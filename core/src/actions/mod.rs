@@ -184,6 +184,9 @@ impl Shared {
             let from = s.message(message_id)?.ok_or_else(|| not_found("message"))?;
             (from, to)
         };
+        if to.name.eq_ignore_ascii_case(SETTINGS_FOLDER) {
+            return Err(invalid("that folder is kept for Alazy's own settings"));
+        }
         if from.folder_id == folder_id {
             return Err(invalid("the message is in that folder already"));
         }
