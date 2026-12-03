@@ -38,6 +38,7 @@ sealed class MailView : UserControl
     bool browserGone;
     bool shown;
     readonly TaskCompletionSource appeared = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource gone = new(TaskCreationOptions.RunContinuationsAsynchronously);
     Task wiping = Task.CompletedTask;
     readonly List<(string Uri, RequestContext Context)> seen = [];
     readonly List<string> refused = [];
@@ -102,10 +103,40 @@ sealed class MailView : UserControl
         loaded?.TrySetResult(false);
         failure.TrySetResult();
         appeared.TrySetResult();
+        gone.TrySetResult();
         Release(view, true);
     }
 
     void Release(WebView2 old, bool keepProfile)
+    {
+        var name = keepProfile ? profile : null;
+        var begun = starting;
+        profile = null;
+        starting = null;
+        // A web view that is still being made is closed once that has ended, and only then is its
+        // profile name free for another view.
+        if (begun is { IsCompleted: false })
+        {
+            _ = CloseAfter(begun, old, name);
+            return;
+        }
+        Free(old, name);
+    }
+
+    static async Task CloseAfter(Task begun, WebView2 old, string? name)
+    {
+        try
+        {
+            await begun;
+        }
+        catch (Exception)
+        {
+            // It failed or was cut short; there is nothing more to set up either way.
+        }
+        Free(old, name);
+    }
+
+    static void Free(WebView2 old, string? name)
     {
         try
         {
@@ -115,9 +146,7 @@ sealed class MailView : UserControl
         {
             // Already gone with its browser process.
         }
-        if (keepProfile && profile is not null) lock (freeProfiles) freeProfiles.Push(profile);
-        profile = null;
-        starting = null;
+        if (name is not null) lock (freeProfiles) freeProfiles.Push(name);
     }
 
     // A browser process that has exited takes the environment and every view made from it along.
@@ -249,7 +278,10 @@ sealed class MailView : UserControl
         if (browserGone) Recover();
         try
         {
-            await (starting ??= Start());
+            // A web view that is closed while its controller is being made may never finish it.
+            var start = starting ??= Start();
+            if (await Task.WhenAny(start, gone.Task) != start) return;
+            await start;
         }
         catch (Exception)
         {
@@ -274,7 +306,10 @@ sealed class MailView : UserControl
             // answers (an ETag a tracker set comes back as If-None-Match). The profile is this view's
             // own, so the views of a thread, which load at the same time, never wipe one another
             // mid-load; only the renders of this view do, one after the other.
-            await (wiping = Wipe(wiping, web));
+            var wipe = wiping = Wipe(wiping, web);
+            // The wipe of a web view that is closed under it may never answer.
+            if (await Task.WhenAny(wipe, gone.Task) != wipe) return;
+            await wipe;
             if (check && BeforeOpen is { } open) await open();
             if (closed) return;
             if (version != renders)

@@ -69,6 +69,7 @@ public partial class App : Application
         await ViewsKeepTheirCookies();
         await LostProcesses();
         await ClosedWhileLoading();
+        await ClosedWhileStarting();
         await ViewsAreGivenBack();
         await WheelScrollsTheThread();
         await BrowserLostWhileHeld();
@@ -511,6 +512,29 @@ public partial class App : Application
         stage.Children.Remove(view);
         Expect(await Task.WhenAny(next, Task.Delay(10000)) == next, "Show returned when the view was closed while its page was held");
         hold.SetResult();
+    }
+
+    // Views closed while their web view is still being made leave no renderer behind, and their
+    // profile names come back once the web view is gone.
+    async Task ClosedWhileStarting()
+    {
+        var environment = await WebEnvironment.Get();
+        for (var i = 0; i < 40; i++)
+        {
+            var view = new MailView(check: true);
+            stage.Children.Add(view);
+            var show = view.Show(new MailContent($"<p>email {i}</p>", [], 0, false));
+            await Task.Delay(i % 8 * 25);
+            stage.Children.Remove(view);
+            // A view that was not in the tree yet is never unloaded, so the owner closes it.
+            view.Close();
+            Expect(await Task.WhenAny(show, Task.Delay(30000)) == show, $"Show returned when the view was closed while starting (round {i})");
+        }
+        await Task.Delay(3000);
+        var renderers = 0;
+        foreach (var info in await environment.GetProcessExtendedInfosAsync())
+            if (info.ProcessInfo.Kind == CoreWebView2ProcessKind.Renderer) renderers++;
+        Expect(renderers <= 5, $"views closed while starting leave no renderers behind (found {renderers})");
     }
 
     // Emails opened and closed one after the other give their web views back: the renderers and the
