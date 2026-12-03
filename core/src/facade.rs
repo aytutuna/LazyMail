@@ -207,6 +207,17 @@ impl Core {
         self.shared.views(&account_id)
     }
 
+    /// The view that holds a role ("inbox", "sent", "trash"...), found without counting, or
+    /// nothing when the account has none. Opening a mailbox of 100,000 messages needs no counts.
+    pub fn role_view(
+        &self,
+        account_id: String,
+        role: String,
+    ) -> Result<Option<MailView>, CoreError> {
+        let acc = self.shared.account(&account_id)?;
+        crate::views::role_view(&acc, &role)
+    }
+
     /// A view's messages, newest first. `limit` 0 means 50.
     pub fn messages(
         &self,

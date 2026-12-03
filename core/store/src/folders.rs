@@ -98,6 +98,13 @@ impl Store {
             .optional()?)
     }
 
+    /// Takes the special-use role off a folder that lost it to a better match.
+    pub fn clear_role(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("UPDATE folders SET role = NULL WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
     pub fn set_sync_state(&self, id: i64, s: &SyncState) -> Result<()> {
         self.conn.execute(
             "UPDATE folders SET uidvalidity = ?2, uidnext = ?3, highestmodseq = ?4, delta_link = ?5

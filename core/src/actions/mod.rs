@@ -20,6 +20,7 @@ use crate::error::{invalid, not_found, CoreError, Result};
 use crate::onserver::on_server;
 use crate::organize::UndoResult;
 use crate::shared::{AccountRt, Shared};
+use crate::views::role_folder;
 use crate::types::{MailView, ViewInfo};
 
 pub use types::*;
@@ -84,13 +85,6 @@ async fn demo_folder(acc: &AccountRt, name: &str) -> Result<i64> {
         .ensure_folder(name)
         .await
         .map_err(|e| invalid(e.to_string()))
-}
-
-fn role_folder(acc: &AccountRt, role: &str) -> Result<Option<Folder>> {
-    let folders = acc.store.lock().unwrap().folders()?;
-    Ok(folders
-        .into_iter()
-        .find(|f| f.role.as_deref() == Some(role)))
 }
 
 /// Marks a top-level folder called Archive as the archive, when the store has one without the role.

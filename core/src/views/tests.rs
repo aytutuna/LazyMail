@@ -622,3 +622,15 @@ fn the_unified_list_merges_accounts_by_date_with_one_offset_and_limit() {
     // An account without a view of the role adds nothing.
     assert!(core.all_threads("sent".into(), 0, 10).unwrap().is_empty());
 }
+
+#[test]
+fn a_persons_own_trash_folder_does_not_stand_in_for_the_real_one() {
+    let (_dir, core) = core_with(Provider::Other);
+    let own = folder(&core, "Clients/Trash", "trash");
+    let real = folder(&core, "Trash", "trash");
+    let acc = core.shared.account("a1").unwrap();
+    assert_eq!(role_folder(&acc, "trash").unwrap().unwrap().id, real);
+    let view = core.role_view("a1".into(), "trash".into()).unwrap();
+    assert!(matches!(view, Some(MailView::Folder { id }) if id == real));
+    assert_ne!(own, real);
+}

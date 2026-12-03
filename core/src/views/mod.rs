@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use lazymail_accounts::Provider;
-use lazymail_store::Counts;
+use lazymail_store::{Counts, Folder};
 
 use crate::error::{not_found, Result};
 use crate::html::{self, Cids, Mode};
@@ -40,20 +40,29 @@ fn label_name(label: &str) -> (String, Option<&'static str>) {
     }
 }
 
-/// The view that `views` lists with this role, found without counting anything: the Inbox, the
-/// first folder with the role, or on Gmail the \Sent and \Draft labels.
-fn role_view(acc: &AccountRt, role: &str) -> Result<Option<MailView>> {
-    if role == "inbox" {
-        return Ok(Some(MailView::Inbox));
-    }
-    let store = acc.store.lock().unwrap();
-    let mut folders: Vec<_> = store
+/// The folder that holds a role. Syncing leaves the role on one folder (the one the server
+/// flags); this still prefers the least nested name, so a person's own "Clients/Trash" never
+/// stands in for the real one.
+pub(crate) fn role_folder(acc: &AccountRt, role: &str) -> Result<Option<Folder>> {
+    let mut folders: Vec<_> = acc
+        .store
+        .lock()
+        .unwrap()
         .folders()?
         .into_iter()
         .filter(|f| f.role.as_deref() == Some(role))
         .collect();
-    folders.sort_by_cached_key(|f| f.name.to_lowercase());
-    if let Some(f) = folders.first() {
+    folders.sort_by_cached_key(|f| (f.name.matches(['/', '.']).count(), f.name.to_lowercase()));
+    Ok(folders.into_iter().next())
+}
+
+/// The view that `views` lists with this role, found without counting anything: the Inbox, the
+/// first folder with the role, or on Gmail the \Sent and \Draft labels.
+pub(crate) fn role_view(acc: &AccountRt, role: &str) -> Result<Option<MailView>> {
+    if role == "inbox" {
+        return Ok(Some(MailView::Inbox));
+    }
+    if let Some(f) = role_folder(acc, role)? {
         return Ok(Some(MailView::Folder { id: f.id }));
     }
     let label = match role {
