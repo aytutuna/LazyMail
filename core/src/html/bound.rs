@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use html5ever::driver::{parse_fragment, ParseOpts};
 use html5ever::interface::tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeSink};
 use html5ever::tendril::{StrTendril, TendrilSink};
+use html5ever::tokenizer::TokenizerOpts;
 use html5ever::{local_name, ns, Attribute, LocalName, QualName};
 use icu_normalizer::properties::CanonicalCombiningClassMapBorrowed;
 use icu_normalizer::DecomposingNormalizer;
@@ -47,15 +48,32 @@ const MAX_ERRORS: usize = 20_000;
 const CHUNK: usize = 64;
 /// Nonspacing marks one base letter keeps in a fragment, and the parts of them that the generic
 /// and the other-script classes may take (see `Class`). Spacing marks have their own count.
+/// A shin keeps its dot besides, and Arabic and Syriac letters a fifth mark (`MAX_LONG_MARKS`).
 const MAX_MARKS: u32 = 4;
+/// A fifth mark: on an Arabic letter that has a harakah or shadda (the Quran editions), on a
+/// Syriac letter that has a Latin dot or line below (two vowels and dots in the Peshitta).
+const MAX_LONG_MARKS: u32 = 5;
 /// Generic marks keep two above the letter and two below or attached to it.
 const MAX_GENERIC_MARKS: u32 = 2;
 const MAX_OTHER_MARKS: u32 = 2;
-/// The IndoPak Quran puts up to three waqf signs on one letter (2:2, رَيْبَۛۚۖ).
-const MAX_WAQF: u32 = 3;
-/// Subjoined letters one letter keeps: Marchen three, Tibetan four (the Sanskrit cluster rtsny).
+/// East Syriac puts a vowel, a zqapha or rwaha and a dot on one letter.
+const MAX_SYRIAC_MARKS: u32 = 3;
+/// The IndoPak Quran puts up to four waqf signs on one letter (a fatha and ۚۛۖۙ), or a few signs
+/// and annotation marks together. The tall marks (waqf, annotation, maddah, hamza above and the
+/// superscript alef) are four at most, three once an annotation mark is among them, and never
+/// more than two of them annotation marks.
+const MAX_WAQF: u32 = 4;
+const MAX_ANNOTATION: u32 = 2;
+const MAX_TALL: u32 = 4;
+const MAX_TALL_WITH_ANNOTATION: u32 = 3;
+/// Subjoined letters one letter keeps: Marchen three, Tibetan seven (the Kalachakra monogram).
+/// A Tibetan letter with more than `MAX_STACK_FREE` of them keeps at most one a-chung or u below
+/// besides, as that monogram does; with fewer, two marks below at most, which reach about 40 px at
+/// 32 px against the monogram's 45.
 const MAX_SUBJOINED: u32 = 3;
-const MAX_SUBJOINED_TIBETAN: u32 = 4;
+const MAX_SUBJOINED_TIBETAN: u32 = 7;
+const MAX_STACK_FREE: u32 = 4;
+const MAX_TIBETAN_LOW: u32 = 2;
 /// Below vowel signs (the Indic scripts) one letter keeps.
 const MAX_BELOW_VOWELS: u32 = 2;
 /// Letters stacked under a base by a virama or a subjoiner: two in real Southeast Asian text
@@ -165,6 +183,11 @@ fn draws_below(c: char) -> bool {
     c == '\u{8d9}'
 }
 
+/// The combining Latin letters: small letters of their own above the base.
+fn combining_letter(c: char) -> bool {
+    matches!(c, '\u{363}'..='\u{36f}' | '\u{1dd3}'..='\u{1df4}')
+}
+
 fn subjoined(c: char) -> bool {
     matches!(c, '\u{f90}'..='\u{fbc}' | '\u{11c92}'..='\u{11ca7}' | '\u{11caa}'..='\u{11cb0}')
 }
@@ -177,6 +200,25 @@ fn tibetan_vowel_above(c: char) -> bool {
 /// Tibetan anusvara-type signs, one beside the vowel above.
 fn tibetan_sign_above(c: char) -> bool {
     matches!(c, '\u{f7e}' | '\u{f82}' | '\u{f83}')
+}
+
+/// Tibetan marks that draw below the letter, the subjoined letters apart.
+fn tibetan_low(c: char) -> bool {
+    matches!(
+        c,
+        '\u{f18}'
+            | '\u{f19}'
+            | '\u{f35}'
+            | '\u{f37}'
+            | '\u{f39}'
+            | '\u{f71}'
+            | '\u{f74}'
+            | '\u{f75}'
+            | '\u{f77}'
+            | '\u{f79}'
+            | '\u{f84}'
+            | '\u{fc6}'
+    )
 }
 
 /// Vowel signs that hang under the letter in the Indic scripts (u, uu, vocalic r, rr, l, ll).
@@ -204,9 +246,9 @@ fn below_vowel(c: char) -> bool {
 
 /// Where a nonspacing mark counts. Generic marks stack on any letter or reach far into the next
 /// line; deep marks belong to scripts whose real text puts up to four on a letter; the Arabic
-/// waqf signs reach far above the line, three per letter at most (as in the IndoPak Quran), and
-/// other annotation marks one; the
-/// marks of every other script are limited to two.
+/// waqf and annotation marks reach far above the line, four of them per letter at most together
+/// with the other tall marks (as in the IndoPak Quran), three if one is an annotation mark, and
+/// two annotation marks; the marks of every other script are limited to two, Syriac's to three.
 enum Class {
     Generic,
     Deep,
@@ -307,6 +349,9 @@ struct Run {
     /// The nonspacing marks kept, to drop a repeat.
     seen: [Option<char>; 6],
     total: u32,
+    /// The dot of a shin or sin is part of the letter, so one of them stays out of the total.
+    dot: bool,
+    shin: bool,
     above: u32,
     below: u32,
     other: u32,
@@ -317,14 +362,26 @@ struct Run {
     below_vowels: u32,
     tibetan_above: u32,
     tibetan_sign: u32,
+    tibetan_low: u32,
+    /// A mark below other than an a-chung or u, which a tall Tibetan stack does not take.
+    tibetan_odd: bool,
+    /// The maddah, hamza above and superscript alef, which are as tall as the waqf signs.
+    tall: u32,
+    harakah: bool,
+    latin_dot: bool,
+    syriac: bool,
     stacked: u32,
     /// A stacker came last, so a letter that follows is stacked under the base.
     pending: bool,
     /// The base is alpha, iota or upsilon, the vowels that take length marks: a length mark, a
     /// breathing and an accent may all sit above it.
     greek: bool,
-    /// Which of those three kinds are above so far (1, 2 and 4), 8 for anything else.
-    greek_kinds: u8,
+    /// The base is Arabic: a shadda, a vowel and an overline (U+0305) may all sit above it, as in
+    /// some Quran editions.
+    arabic: bool,
+    /// Which of the three kinds a Greek or Arabic base takes above are there so far (1, 2 and 4),
+    /// 8 for anything else.
+    above_kinds: u8,
 }
 
 impl Run {
@@ -332,13 +389,26 @@ impl Run {
     /// holds the marks that came before the character `d` is a part of: a repeat of one of those
     /// is crafted, while two equal marks in one character's decomposition are real text.
     fn add(&mut self, d: char, earlier: &[Option<char>; 6]) -> bool {
-        if earlier.contains(&Some(d)) {
-            return false;
+        // Tibetan subjoined letters are letters, not diacritics: Sanskrit written in Tibetan
+        // script doubles them (རྨྨ). They have a count of their own.
+        let letter = subjoined(d) && d.script() == Script::Tibetan;
+        if !letter {
+            if earlier.contains(&Some(d)) {
+                return false;
+            }
+            if let Some(slot) = self.seen.iter_mut().find(|s| s.is_none()) {
+                *slot = Some(d);
+            }
         }
-        if let Some(slot) = self.seen.iter_mut().find(|s| s.is_none()) {
-            *slot = Some(d);
+        if matches!(d, '\u{64b}'..='\u{652}') {
+            self.harakah = true;
         }
-        if !(subjoined(d) && d.script() == Script::Tibetan) {
+        if matches!(d, '\u{323}'..='\u{331}') {
+            self.latin_dot = true;
+        }
+        if self.shin && matches!(d, '\u{5c1}' | '\u{5c2}') && !self.dot {
+            self.dot = true;
+        } else if !letter {
             self.total += 1;
         }
         let ccc = CanonicalCombiningClassMapBorrowed::new().get_u8(d);
@@ -352,21 +422,31 @@ impl Run {
                     self.below += 1;
                     self.below <= MAX_GENERIC_MARKS
                 } else {
-                    self.above += 1;
+                    // a small letter above takes the room of two marks
+                    self.above += if combining_letter(d) {
+                        MAX_GENERIC_MARKS
+                    } else {
+                        1
+                    };
                     self.above <= self.above_cap(d)
                 }
             }
             Class::Other => {
                 self.other += 1;
-                self.other <= MAX_OTHER_MARKS
+                self.other
+                    <= if d.script() == Script::Syriac {
+                        MAX_SYRIAC_MARKS
+                    } else {
+                        MAX_OTHER_MARKS
+                    }
             }
             Class::Waqf => {
                 self.waqf += 1;
-                self.waqf <= MAX_WAQF && (self.annotation == 0 || self.waqf <= 1)
+                self.waqf <= MAX_WAQF && self.tall_fits()
             }
             Class::Annotation => {
                 self.annotation += 1;
-                let mut within = self.annotation <= 1 && self.waqf <= 1;
+                let mut within = self.annotation <= MAX_ANNOTATION && self.tall_fits();
                 if low {
                     self.below += 1;
                     within &= self.below <= MAX_GENERIC_MARKS;
@@ -376,12 +456,18 @@ impl Run {
             Class::Deep => {
                 if subjoined(d) {
                     self.subjoined += 1;
-                    self.subjoined
-                        <= if d.script() == Script::Tibetan {
-                            MAX_SUBJOINED_TIBETAN
-                        } else {
-                            MAX_SUBJOINED
-                        }
+                    if d.script() == Script::Tibetan {
+                        self.subjoined <= MAX_SUBJOINED_TIBETAN && self.tibetan_fits()
+                    } else {
+                        self.subjoined <= MAX_SUBJOINED
+                    }
+                } else if tibetan_low(d) {
+                    self.tibetan_low += 1;
+                    self.tibetan_odd |= !matches!(d, '\u{f71}' | '\u{f74}');
+                    self.tibetan_fits()
+                } else if matches!(d, '\u{653}' | '\u{654}' | '\u{670}') {
+                    self.tall += 1;
+                    self.tall_fits()
                 } else if tibetan_vowel_above(d) {
                     self.tibetan_above += 1;
                     self.tibetan_above <= 1
@@ -396,7 +482,18 @@ impl Run {
                 }
             }
         };
-        within && self.total <= MAX_MARKS
+        let long = (self.arabic && self.harakah) || (self.syriac && self.latin_dot);
+        within && self.total <= if long { MAX_LONG_MARKS } else { MAX_MARKS }
+    }
+
+    fn tall_fits(&self) -> bool {
+        let tall = self.waqf + self.annotation + self.tall;
+        tall <= MAX_TALL && (self.annotation == 0 || tall <= MAX_TALL_WITH_ANNOTATION)
+    }
+
+    fn tibetan_fits(&self) -> bool {
+        self.tibetan_low <= MAX_TIBETAN_LOW
+            && (self.subjoined <= MAX_STACK_FREE || (self.tibetan_low <= 1 && !self.tibetan_odd))
     }
 }
 
@@ -412,23 +509,32 @@ impl Run {
     }
 
     /// Marks above that a letter keeps. Greek bases take a third when it completes a length mark,
-    /// a breathing and an accent, as in Ancient Greek grammar books.
+    /// a breathing and an accent, as in Ancient Greek grammar books; Arabic bases when it
+    /// completes a shadda, a vowel and an overline.
     fn above_cap(&mut self, d: char) -> u32 {
-        if !self.greek {
+        let kind = if self.greek {
+            match d {
+                '\u{304}' | '\u{306}' => 1,
+                '\u{308}' | '\u{313}' | '\u{314}' => 2,
+                '\u{300}' | '\u{301}' | '\u{342}' => 4,
+                _ => 8,
+            }
+        } else if self.arabic {
+            match d {
+                '\u{651}' => 1,
+                '\u{64b}'..='\u{650}' | '\u{652}' => 2,
+                '\u{305}' => 4,
+                _ => 8,
+            }
+        } else {
             return MAX_GENERIC_MARKS;
-        }
-        let kind = match d {
-            '\u{304}' | '\u{306}' => 1,
-            '\u{308}' | '\u{313}' | '\u{314}' => 2,
-            '\u{300}' | '\u{301}' | '\u{342}' => 4,
-            _ => 8,
         };
-        self.greek_kinds |= if self.greek_kinds & kind != 0 {
+        self.above_kinds |= if self.above_kinds & kind != 0 {
             8
         } else {
             kind
         };
-        if self.greek_kinds & 8 == 0 {
+        if self.above_kinds & 8 == 0 {
             MAX_GENERIC_MARKS + 1
         } else {
             MAX_GENERIC_MARKS
@@ -437,7 +543,7 @@ impl Run {
 }
 
 /// The text without the marks a base letter has too many of (a repeated nonspacing mark, one past
-/// its class's cap or the four in all, a spacing mark past four), counting a letter written out in
+/// its class's cap or the total, a spacing mark past four), counting a letter written out in
 /// parts by its decomposition and carrying `run` on into the next text. `cut` is set when a mark
 /// was dropped.
 fn cap_marks(run: &mut Run, text: &str, cut: &mut bool) -> String {
@@ -449,6 +555,10 @@ fn cap_marks(run: &mut Run, text: &str, cut: &mut bool) -> String {
             *run = Run::default();
             out.push(c);
         } else if invisible(c) {
+            // an explicit virama (a joiner or non-joiner after it) stacks nothing
+            if matches!(c, '\u{200c}' | '\u{200d}') {
+                run.pending = false;
+            }
             out.push(c);
         } else if c < '\u{c0}' {
             *run = Run::default();
@@ -472,6 +582,9 @@ fn cap_marks(run: &mut Run, text: &str, cut: &mut bool) -> String {
                         d,
                         '\u{391}' | '\u{399}' | '\u{3a5}' | '\u{3b1}' | '\u{3b9}' | '\u{3c5}'
                     );
+                    marks.arabic = d.script() == Script::Arabic;
+                    marks.syriac = d.script() == Script::Syriac;
+                    marks.shin = d == '\u{5e9}';
                     earlier = [None; 6];
                 }
             }
@@ -1054,7 +1167,14 @@ fn run(html: &str, budget: Option<&Budget>, opts: Opts) -> (String, bool) {
     };
     let mut parser = parse_fragment(
         sink,
-        ParseOpts::default(),
+        // Every piece would otherwise lose a U+FEFF it starts with.
+        ParseOpts {
+            tokenizer: TokenizerOpts {
+                discard_bom: false,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
         QualName::new(None, ns!(html), local_name!("div")),
         vec![],
         false,
