@@ -16,6 +16,9 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.For
 $AE = [Windows.Automation.AutomationElement]
 $Descendants = [Windows.Automation.TreeScope]::Descendants
 $ControlType = [Windows.Automation.ControlType]
+Add-Type -Namespace Win32 -Name Dpi -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
+[void][Win32.Dpi]::SetProcessDPIAware()
+Add-Type -Namespace Win32 -Name Move -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool MoveWindow(System.IntPtr hWnd, int x, int y, int w, int h, bool repaint);'
 
 function Condition($property, $value) { New-Object Windows.Automation.PropertyCondition($property, $value) }
 
@@ -49,7 +52,7 @@ function Find-Command($window, [string] $id) {
     if ($button -and -not $button.Current.IsOffscreen) { return $button }
     $more = By-Id $window 'MoreButton'
     if ($more) {
-        $more.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+        $more.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
         Start-Sleep -Milliseconds 300
     }
     By-Id $window $id
@@ -83,6 +86,8 @@ try {
         $both = New-Object Windows.Automation.AndCondition((Condition $AE::ProcessIdProperty $process.Id), (Condition $AE::NameProperty 'Alazy'))
         $AE::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, $both)
     } 'the main window' 60
+    # At this width Mark read, Flag and Undo no longer fit the reading pane's bar and sit in its "..." menu.
+    [void][Win32.Move]::MoveWindow([IntPtr]$window.Current.NativeWindowHandle, 20, 20, 1366, 700, $true)
     $rail = Wait-Until {
         $named = Condition $AE::NameProperty 'Inbox'
         $entry = Condition $AE::ControlTypeProperty $ControlType::RadioButton
