@@ -27,6 +27,16 @@ sealed class UndoStack
         last = list.Count > 0 ? new Batch(accountId, list) : null;
     }
 
+    // An entry whose revert failed left a new one for what is still to put back.
+    public void Replace(string accountId, long old, long next)
+    {
+        if (last is { } batch && batch.AccountId == accountId)
+        {
+            var at = batch.Entries.IndexOf(old);
+            if (at >= 0) batch.Entries[at] = next;
+        }
+    }
+
     // What the last action wrote is no longer worth undoing, as after the Trash was emptied.
     public void Forget() => last = null;
 

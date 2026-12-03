@@ -71,6 +71,18 @@ public class UndoStackTests
     }
 
     [Fact]
+    public async Task AnEntryReplacedByTheCoreIsTriedInItsPlace()
+    {
+        var stack = new UndoStack();
+        var reverts = new Reverts { FailOn = 5 };
+        stack.Record("a", [5]);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => stack.Undo(reverts.Revert));
+        stack.Replace("a", 5, 9);
+        Assert.Equal(UndoOutcome.Done, await stack.Undo(reverts.Revert));
+        Assert.Equal([("a", 9L)], reverts.Done);
+    }
+
+    [Fact]
     public async Task AnActionThatCannotBeUndoneForgetsTheOneBefore()
     {
         var stack = new UndoStack();

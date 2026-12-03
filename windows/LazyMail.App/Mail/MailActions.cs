@@ -177,12 +177,29 @@ sealed class MailActions(CoreHost host)
 
     async Task<bool> Revert(string accountId, long entryId)
     {
+        long? retry = null;
         for (var attempt = 0; ; attempt++)
         {
             try
             {
-                await host.Write(accountId, core => core.ActionUndo(accountId, entryId));
-                return true;
+                var result = await host.Write(accountId, core =>
+                {
+                    var rows = core.ActionUndoRows(accountId);
+                    var message = rows.FirstOrDefault(r => r.EntryId == entryId)?.MessageId;
+                    var known = rows.Select(r => r.EntryId).ToHashSet();
+                    try
+                    {
+                        return core.ActionUndo(accountId, entryId);
+                    }
+                    catch (Exception)
+                    {
+                        // A label that would not go back leaves the core a new entry for it.
+                        if (message is { } id)
+                            retry = core.ActionUndoRows(accountId).FirstOrDefault(r => r.MessageId == id && !known.Contains(r.EntryId))?.EntryId;
+                        throw;
+                    }
+                });
+                return result is UndoResult.Restored;
             }
             catch (CoreException.Busy) when (attempt < 4)
             {
@@ -192,6 +209,11 @@ sealed class MailActions(CoreHost host)
             {
                 // Put back already, purged with the Trash, or past its 30 days.
                 return false;
+            }
+            catch (Exception) when (retry is { } next)
+            {
+                undo.Replace(accountId, entryId, next);
+                throw;
             }
         }
     }
