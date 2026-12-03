@@ -34,7 +34,7 @@
         <Setter Property="Foreground" Value="{ThemeResource AlazyTextSecondary}" />
     </Style>
 
-    <Style x:Key="AlazyNoticeText" TargetType="TextBlock" BasedOn="{StaticResource AlazyBody}">
+    <Style x:Key="AlazyNoticeLine" TargetType="TextBlock" BasedOn="{StaticResource AlazyBody}">
         <Setter Property="Foreground" Value="{ThemeResource AlazyNoticeText}" />
     </Style>
 

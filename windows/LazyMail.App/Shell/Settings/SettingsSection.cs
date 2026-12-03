@@ -207,7 +207,7 @@ abstract class SettingsSection : UserControl
         // The glyph is there so the warning does not rest on its color alone.
         var glyph = new FontIcon { Glyph = "", Style = Styled("AlazyNoticeGlyph") };
         AutomationProperties.SetAccessibilityView(glyph, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-        var line = new TextBlock { Text = text, Style = Styled("AlazyNoticeText") };
+        var line = new TextBlock { Text = text, Style = Styled("AlazyNoticeLine") };
         Grid.SetColumn(line, 1);
         var grid = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() }, Children = { glyph, line } };
         return new Border { Style = Styled("AlazyNotice"), Child = grid };
