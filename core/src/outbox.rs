@@ -31,16 +31,13 @@ struct ImapSentBox {
 
 impl ImapSentBox {
     fn folder(&self) -> std::result::Result<String, String> {
-        let folders = self
+        let sent = self
             .store
             .lock()
             .unwrap()
-            .folders()
+            .role_folder("sent")
             .map_err(|e| e.to_string())?;
-        folders
-            .into_iter()
-            .find(|f| f.role.as_deref() == Some("sent"))
-            .map(|f| f.name)
+        sent.map(|f| f.name)
             .ok_or_else(|| "the Sent folder is not known yet".to_string())
     }
 }

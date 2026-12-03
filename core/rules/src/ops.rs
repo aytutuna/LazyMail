@@ -212,9 +212,7 @@ fn drafts_folder(store: &Store) -> Result<String> {
 
 fn role_folder(store: &Store, role: &str, shown: &str) -> Result<String> {
     store
-        .folders()?
-        .into_iter()
-        .find(|f| f.role.as_deref() == Some(role))
+        .role_folder(role)?
         .map(|f| f.name)
         .ok_or_else(|| Error::NoFolder(shown.into()))
 }

@@ -47,15 +47,7 @@ pub(crate) fn role_view(acc: &AccountRt, role: &str) -> Result<Option<MailView>>
         return Ok(Some(MailView::Inbox));
     }
     let store = acc.store.lock().unwrap();
-    let mut folders: Vec<_> = store
-        .folders()?
-        .into_iter()
-        .filter(|f| f.role.as_deref() == Some(role))
-        .collect();
-    // A folder the server flagged with the role comes before one only named like it.
-    let flagged = store.special_use_folders()?;
-    folders.sort_by_cached_key(|f| (!flagged.contains(&f.id), f.name.to_lowercase()));
-    if let Some(f) = folders.first() {
+    if let Some(f) = store.role_folder(role)? {
         return Ok(Some(MailView::Folder { id: f.id }));
     }
     let label = match role {

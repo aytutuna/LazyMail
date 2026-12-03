@@ -97,6 +97,19 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The folder to use for a role: one the server flagged before one only named like it, then
+    /// the first by lowercase name.
+    pub fn role_folder(&self, role: &str) -> Result<Option<Folder>> {
+        let flagged = self.special_use_folders()?;
+        let mut folders: Vec<_> = self
+            .folders()?
+            .into_iter()
+            .filter(|f| f.role.as_deref() == Some(role))
+            .collect();
+        folders.sort_by_cached_key(|f| (!flagged.contains(&f.id), f.name.to_lowercase()));
+        Ok(folders.into_iter().next())
+    }
+
     pub fn folders(&self) -> Result<Vec<Folder>> {
         let mut st = self
             .conn

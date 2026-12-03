@@ -7,7 +7,7 @@ mod types;
 
 use std::sync::Mutex;
 
-use lazymail_accounts::{MailAccess, Provider};
+use lazymail_accounts::MailAccess;
 use lazymail_imap::{Connection, SETTINGS_FOLDER};
 use lazymail_rules::{
     revert, GmailMoveUndo, GraphMoveUndo, GraphOps, ImapOps, MailOps, Reverted, INBOX_LABEL,
@@ -21,6 +21,7 @@ use crate::onserver::on_server;
 use crate::organize::UndoResult;
 use crate::shared::{AccountRt, Shared};
 use crate::types::{MailView, ViewInfo};
+use crate::views::is_gmail;
 
 pub use types::*;
 
@@ -64,10 +65,6 @@ impl Target {
     }
 }
 
-fn is_gmail(acc: &AccountRt) -> bool {
-    acc.account.lock().unwrap().provider == Provider::Gmail
-}
-
 fn no_server() -> CoreError {
     CoreError::Unsupported {
         detail: "this account has no mail server".into(),
@@ -75,10 +72,7 @@ fn no_server() -> CoreError {
 }
 
 fn role_folder(acc: &AccountRt, role: &str) -> Result<Option<Folder>> {
-    let folders = acc.store.lock().unwrap().folders()?;
-    Ok(folders
-        .into_iter()
-        .find(|f| f.role.as_deref() == Some(role)))
+    Ok(acc.store.lock().unwrap().role_folder(role)?)
 }
 
 /// Marks a top-level folder called Archive as the archive, when the store has one without the role.
