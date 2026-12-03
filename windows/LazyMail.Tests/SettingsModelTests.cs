@@ -76,6 +76,21 @@ public class SettingsModelTests
     public void ARandomKeyIsNotSynced() => Assert.False(SyncedKeys.IsSynced("window.x.mail.conversations"));
 
     [Fact]
+    public void TheInboxReadsWhatSettingsWrites()
+    {
+        // The values Settings > Mail puts, in the form SettingValue and Pick write them.
+        var written = new Dictionary<string, string>
+        {
+            [SyncedKeys.Conversations] = SettingValue.Text(false),
+            [SyncedKeys.MarkRead] = MarkRead.Never,
+        };
+        Assert.False(MailPrefs.Conversations(written));
+        Assert.Equal(MarkRead.Never, MailPrefs.MarkRead(written));
+        Assert.True(MailPrefs.Conversations(null));
+        Assert.Equal(MarkRead.Delay, MailPrefs.MarkRead(new Dictionary<string, string>()));
+    }
+
+    [Fact]
     public void MarkReadFallsBackToTheDelay()
     {
         Assert.Equal(MarkRead.Delay, MarkRead.Parse(null));

@@ -29,7 +29,6 @@ public sealed partial class InboxPage : Page
     readonly OneShotTimer refresh = new();
     readonly OneShotTimer statusClear = new();
     CoreHost host = null!;
-    LocalSettings settings = null!;
     InboxSource source = null!;
     MailActions actions = null!;
     Pager<MailRow> pager = null!;
@@ -69,12 +68,11 @@ public sealed partial class InboxPage : Page
     {
         var args = (PageArgs)e.Parameter;
         host = args.Host;
-        settings = args.Settings;
-        source = new InboxSource(host) { Single = !settings.Get(LocalKeys.ConversationList, true) };
+        source = new InboxSource(host) { Single = !MailPrefs.Conversations(await host.SyncedValues()) };
         actions = new MailActions(host);
         ConversationsToggle.IsChecked = !source.Single;
         var window = App.Running!.Main!;
-        thread = new ThreadView(host, settings, window);
+        thread = new ThreadView(host, window);
         thread.LinkRequested += OnLink;
         thread.Seen += OnSeen;
         thread.Status += s => Say(s);
@@ -151,6 +149,18 @@ public sealed partial class InboxPage : Page
     void OnCore(CoreEvent e)
     {
         if (e is CoreEvent.FolderSynced) refresh.Start(TimeSpan.FromMilliseconds(400), async () => await Refresh());
+        if (e is CoreEvent.SettingsChanged) _ = FollowSettings();
+    }
+
+    // Settings > Mail may have switched conversations on or off, here or on another device.
+    async Task FollowSettings()
+    {
+        var conversations = MailPrefs.Conversations(await host.SyncedValues());
+        if (!ready || conversations == !source.Single) return;
+        source.Single = !conversations;
+        ConversationsToggle.IsChecked = conversations;
+        ShowNone();
+        await Reload();
     }
 
     async Task Refresh()
@@ -281,7 +291,9 @@ public sealed partial class InboxPage : Page
     async void OnConversations(object sender, RoutedEventArgs e)
     {
         source.Single = ConversationsToggle.IsChecked != true;
-        settings.Set(LocalKeys.ConversationList, !source.Single);
+        var value = SettingValue.Text(!source.Single);
+        // Without a sync account the choice holds for this run only.
+        if (await host.SyncedValues() is not null) await host.Write(CoreHost.SettingsQueue, c => c.SetSetting(SyncedKeys.Conversations, value));
         ShowNone();
         await Reload();
     }
@@ -473,7 +485,7 @@ public sealed partial class InboxPage : Page
 
     void OnPopOut(object sender, RoutedEventArgs e)
     {
-        if (open is { } row) new ThreadWindow(host, settings, row, role, async (shown, shownRole, messages) =>
+        if (open is { } row) new ThreadWindow(host, row, role, async (shown, shownRole, messages) =>
         {
             await actions.SetSeen(shown, shownRole, messages);
             await Refresh();

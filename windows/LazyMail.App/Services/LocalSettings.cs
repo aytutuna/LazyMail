@@ -20,9 +20,6 @@ static class LocalKeys
     public const string Language = "language";
     public const string PendingNotify = "pendingNotify";
     public const string AccentChoice = "accent";
-    public const string ConversationList = "conversationList";
-    // When an opened email counts as read: "delay" (after a second), "now" or "never".
-    public const string MarkRead = "markRead";
     // Followed by hosted. and the account address: the person has seen who receives the mail
     // Organize sends through Alazy's hosted AI.
     public const string OrganizeNotice = "organize.notice.";

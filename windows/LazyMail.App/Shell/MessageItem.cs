@@ -13,7 +13,6 @@ sealed class MessageItem : UserControl
 {
     readonly CoreHost host;
     readonly string accountId;
-    readonly LocalSettings settings;
     readonly Window owner;
     readonly Button header = new() { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), BorderThickness = new Thickness(0), Padding = new Thickness(0, 10, 0, 10) };
     readonly TextBlock line = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -25,11 +24,10 @@ sealed class MessageItem : UserControl
     MailView? view;
     int load;
 
-    public MessageItem(CoreHost host, string accountId, MessageSummary summary, LocalSettings settings, Window owner)
+    public MessageItem(CoreHost host, string accountId, MessageSummary summary, Window owner)
     {
         this.host = host;
         this.accountId = accountId;
-        this.settings = settings;
         this.owner = owner;
         Summary = summary;
         Unread = !summary.Flags.Seen;
@@ -144,7 +142,7 @@ sealed class MessageItem : UserControl
             view.Margin = new Thickness(0, 8, 0, 0);
             body.Children.Add(view);
             await view.Show(ToContent(html));
-            if (Expanded && mine == load) StartReading();
+            if (Expanded && mine == load) await StartReading();
         }
         catch (Exception)
         {
@@ -204,15 +202,15 @@ sealed class MessageItem : UserControl
         files.Margin = new Thickness(0, files.Children.Count > 0 ? 8 : 0, 0, 0);
     }
 
-    // Marked read once it has been on the screen for a second, or at once, or never: a setting kept on this PC.
-    void StartReading()
+    // Marked read once it has been on the screen for a second, or at once, or never: the Mail setting.
+    async Task StartReading()
     {
         if (!Unread) return;
-        switch (settings.Get(LocalKeys.MarkRead, "delay"))
+        switch (MailPrefs.MarkRead(await host.SyncedValues()))
         {
-            case "never":
+            case LazyMail.MarkRead.Never:
                 return;
-            case "now":
+            case LazyMail.MarkRead.Now:
                 MarkRead();
                 return;
             default:

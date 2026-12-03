@@ -13,10 +13,10 @@ sealed class ThreadWindow : Window
         foreach (var window in open.ToList()) window.Close();
     }
 
-    public ThreadWindow(CoreHost host, LocalSettings settings, MailRow row, string role, Func<MailRow, string, IReadOnlyList<uniffi.lazymail_core.MessageSummary>, Task> seen)
+    public ThreadWindow(CoreHost host, MailRow row, string role, Func<MailRow, string, IReadOnlyList<uniffi.lazymail_core.MessageSummary>, Task> seen)
     {
         Title = row.Subject.Length > 0 ? row.Subject : Strings.Get("AppName");
-        var view = new ThreadView(host, settings, this);
+        var view = new ThreadView(host, this);
         view.LinkRequested += async link =>
         {
             if (link.Kind == LinkKind.Web) await LinkPrompt.AskAndOpen(view.XamlRoot, link.Uri!);

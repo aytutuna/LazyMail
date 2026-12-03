@@ -21,6 +21,16 @@ static class SyncedKeys
         || key.StartsWith(NotifyAccountPrefix, StringComparison.Ordinal);
 }
 
+// What the inbox takes from the synced Mail settings; a missing store gives the defaults.
+static class MailPrefs
+{
+    public static bool Conversations(IReadOnlyDictionary<string, string>? values) =>
+        SettingValue.Bool(values?.GetValueOrDefault(SyncedKeys.Conversations), true);
+
+    public static string MarkRead(IReadOnlyDictionary<string, string>? values) =>
+        LazyMail.MarkRead.Parse(values?.GetValueOrDefault(SyncedKeys.MarkRead));
+}
+
 static class MarkRead
 {
     public const string Delay = "delay";

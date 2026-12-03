@@ -9,7 +9,6 @@ namespace LazyMail;
 sealed class ThreadView : UserControl
 {
     readonly CoreHost host;
-    readonly LocalSettings settings;
     readonly Window owner;
     readonly TextBlock subject = new() { Style = (Style)Application.Current.Resources["AlazyTitle"], FontSize = 20, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock caption = new() { Style = (Style)Application.Current.Resources["AlazyCaption"], Margin = new Thickness(0, 0, 0, 12) };
@@ -18,10 +17,9 @@ sealed class ThreadView : UserControl
     readonly List<MessageItem> items = [];
     int opened;
 
-    public ThreadView(CoreHost host, LocalSettings settings, Window owner)
+    public ThreadView(CoreHost host, Window owner)
     {
         this.host = host;
-        this.settings = settings;
         this.owner = owner;
         column.Children.Add(subject);
         column.Children.Add(caption);
@@ -61,7 +59,7 @@ sealed class ThreadView : UserControl
         caption.Text = messages.Count == 1 ? Strings.Get("ThreadOne") : string.Format(Strings.Get("ThreadMany"), messages.Count);
         foreach (var m in messages)
         {
-            var item = new MessageItem(host, row.AccountId, m, settings, owner);
+            var item = new MessageItem(host, row.AccountId, m, owner);
             item.LinkRequested += d => LinkRequested?.Invoke(d);
             item.Seen += () => MarkRead(row, role);
             item.Status += s => Status?.Invoke(s);
