@@ -40,6 +40,11 @@
   <data name="AppearanceSystem" xml:space="preserve"><value>Use the Windows setting</value></data>
   <data name="AppearanceLight" xml:space="preserve"><value>Light</value></data>
   <data name="AppearanceDark" xml:space="preserve"><value>Dark</value></data>
+  <data name="GeneralAccent" xml:space="preserve"><value>Accent color</value></data>
+  <data name="AccentGreen" xml:space="preserve"><value>Green</value></data>
+  <data name="AccentPlum" xml:space="preserve"><value>Plum</value></data>
+  <data name="AccentBlue" xml:space="preserve"><value>Blue</value></data>
+  <data name="AccentSystem" xml:space="preserve"><value>Use my Windows accent color</value></data>
   <data name="GeneralLanguage" xml:space="preserve"><value>Language</value></data>
   <data name="LanguageSystem" xml:space="preserve"><value>Use the Windows language</value></data>
   <data name="GeneralLanguageRestart" xml:space="preserve"><value>The language changes the next time Alazy starts.</value></data>

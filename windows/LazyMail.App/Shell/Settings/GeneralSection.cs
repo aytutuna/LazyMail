@@ -20,6 +20,15 @@ sealed class GeneralSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
                 Appearance.Set(local, value);
                 return Task.CompletedTask;
             }));
+        var system = Appearance.SystemAccent();
+        var accents = Accent.Offered(system).Select(a => new Choice(a.Key, Strings.Get(AccentLabel(a.Key)))).ToList();
+        into.Children.Add(Pick("GeneralAccent", accents, Accent.Pick(local.Get<string?>(LocalKeys.AccentChoice, null), system).Key,
+            value =>
+            {
+                local.Set(LocalKeys.AccentChoice, value);
+                Appearance.Apply(Appearance.Current(local));
+                return Task.CompletedTask;
+            }));
         into.Children.Add(Pick("GeneralLanguage", languages, local.Get(LocalKeys.Language, ""),
             async value =>
             {
@@ -40,4 +49,12 @@ sealed class GeneralSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         // The crash reports switch comes back once there is a reporter for it to turn on.
         return Task.CompletedTask;
     }
+
+    static string AccentLabel(string key) => key switch
+    {
+        "plum" => "AccentPlum",
+        "blue" => "AccentBlue",
+        Accent.SystemKey => "AccentSystem",
+        _ => "AccentGreen",
+    };
 }

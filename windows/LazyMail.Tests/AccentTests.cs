@@ -85,6 +85,16 @@ public class AccentTests
         }
     }
 
+    [Fact]
+    public void PickerOffersTheSystemAccentOnlyWhenThereIsOne()
+    {
+        Assert.Equal(new[] { "green", "plum", "blue" }, Accent.Offered(null).Select(a => a.Key));
+        var system = Accent.FromSystem([Rgb.Parse("#0078D4"), Rgb.Parse("#005A9E")], [Rgb.Parse("#4CC2FF")]);
+        Assert.NotNull(system);
+        Assert.Equal(new[] { "green", "plum", "blue", Accent.SystemKey }, Accent.Offered(system).Select(a => a.Key));
+        Assert.Same(system, Accent.Pick(Accent.SystemKey, system));
+    }
+
     static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
     static readonly XNamespace Ui = "http://schemas.microsoft.com/winfx/2006/xaml/presentation";
 
