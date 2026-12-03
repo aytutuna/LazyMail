@@ -156,7 +156,7 @@ public sealed partial class InboxPage : Page
         var wanted = role;
         try
         {
-            var unread = await host.Read(c => c.Accounts().Sum(a => c.Views(a.Id).FirstOrDefault(v => v.Role == wanted)?.Unread ?? 0u));
+            var unread = await host.Read(c => c.Accounts().Sum(a => c.RoleView(a.Id, wanted) is { } view ? c.ViewUnread(a.Id, view) : 0u));
             if (wanted == role) UnreadCount.Text = unread > 0 ? string.Format(Strings.Get("ListUnread"), unread) : "";
         }
         catch (Exception)
@@ -211,6 +211,7 @@ public sealed partial class InboxPage : Page
             if (actsBegun == before) break;
         }
         MailRow? news = null;
+        var before = pager.Items.ToList();
         quiet = true;
         try
         {
@@ -241,7 +242,8 @@ public sealed partial class InboxPage : Page
         }
         AfterLoad();
         if (news is not null) await thread.Open(news, role);
-        await UpdateCount();
+        // A sync that changed nothing in the list leaves the count as it was.
+        if (news is not null || !before.SequenceEqual(pager.Items)) await UpdateCount();
     }
 
     void OnContainer(ListViewBase sender, ContainerContentChangingEventArgs args)
