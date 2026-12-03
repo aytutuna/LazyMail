@@ -3095,3 +3095,21 @@ fn tibetan_limits_marks_below_only_under_subjoined_letters() {
     assert_eq!(c.html, "<p>\u{f40}\u{f90}\u{f71}\u{f74}</p>");
     assert!(c.shortened);
 }
+
+#[test]
+fn a_hamza_below_an_alef_is_part_of_the_letter() {
+    let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+    // Quran 27:22 in the Hafs text: alef, hamza below, kasratan and the small high meem below
+    for text in [
+        "\u{633}\u{64e}\u{628}\u{64e}\u{625}\u{64d}\u{6ed}",
+        "\u{627}\u{64d}\u{655}\u{6ed}",
+    ] {
+        let html = span(text);
+        let c = fragment(&html);
+        assert_eq!(c.html, html, "{text:?}");
+        assert!(!c.shortened, "{text:?}");
+    }
+    // on a letter with a descender the same marks are too deep
+    let c = fragment(&span("\u{62d}\u{64d}\u{655}\u{6ed}"));
+    assert!(c.shortened);
+}

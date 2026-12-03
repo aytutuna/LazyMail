@@ -74,8 +74,8 @@ const MAX_TALL_WITH_ANNOTATION: u32 = 3;
 /// beside a harakah) adds its own rise.
 const MAX_TALL_HEIGHT: u32 = 400;
 /// How far the marks under an Arabic or Latin letter reach together, by `low_weight`: a kasratan
-/// and U+06ED (حٍۭ, 22.8 px) and a kasra, a hamza below and U+06ED (ي ِ ٕ ۭ) are the most real
-/// text has.
+/// and U+06ED (حٍۭ) and a kasra, a hamza below and U+06ED (ي ِ ٕ ۭ) are the deepest real stacks
+/// on a letter with a descender. An alef has none, so its hamza below weighs nothing.
 const MAX_LOW_WEIGHT: u32 = 210;
 /// How far the marks below a Syriac letter reach together, by `syriac_low` (fitted to rendered
 /// stacks on dalath): the Peshitta's dalath with a vowel, a line and a dot below, 18 px.
@@ -472,6 +472,8 @@ struct Run {
     /// The base is Arabic: a shadda, a vowel and an overline (U+0305) may all sit above it, as in
     /// some Quran editions.
     arabic: bool,
+    /// The base is an alef, which has no descender: a hamza below it (U+0625) weighs nothing.
+    alef: bool,
     /// Which of the three kinds a Greek or Arabic base takes above are there so far (1, 2 and 4),
     /// 8 for anything else.
     above_kinds: u8,
@@ -581,7 +583,9 @@ impl Run {
                     self.height += tall_height(d);
                     self.tall_fits()
                 } else if d == '\u{655}' {
-                    self.low_weight += low_weight(d);
+                    if !self.alef {
+                        self.low_weight += low_weight(d);
+                    }
                     self.low_weight <= MAX_LOW_WEIGHT
                 } else if tibetan_vowel_above(d) {
                     self.tibetan_above += 1;
@@ -714,6 +718,7 @@ fn cap_marks(run: &mut Run, text: &str, cut: &mut bool) -> String {
                         '\u{391}' | '\u{399}' | '\u{3a5}' | '\u{3b1}' | '\u{3b9}' | '\u{3c5}'
                     );
                     marks.arabic = d.script() == Script::Arabic;
+                    marks.alef = d == '\u{627}';
                     marks.syriac = d.script() == Script::Syriac;
                     marks.shin = d == '\u{5e9}';
                     earlier = [None; 6];
