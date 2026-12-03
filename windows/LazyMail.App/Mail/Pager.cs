@@ -46,15 +46,27 @@ sealed class Pager<T>(int pageSize, Func<int, int, Task<IReadOnlyList<T>>> fetch
         }
     }
 
+    // The top of the list as the core has it now, for Apply. Null when a page load was running.
+    public async Task<Top?> FetchTop()
+    {
+        if (loading) return null;
+        var mine = generation;
+        var count = Math.Clamp(Items.Count, pageSize, RefreshLimit);
+        return new Top(mine, count, await fetch(0, count));
+    }
+
     // Brings the top of the list up to date without moving the rows the person is looking at:
     // rows that are gone are removed, new ones inserted where they belong, changed ones replaced.
     // False when a page load was running, so nothing was done and the caller tries again after it.
     public async Task<bool> Refresh()
     {
-        if (loading) return false;
-        var mine = generation;
-        var count = Math.Clamp(Items.Count, pageSize, RefreshLimit);
-        var fresh = await fetch(0, count);
+        var top = await FetchTop();
+        return top is not null && Apply(top);
+    }
+
+    public bool Apply(Top top)
+    {
+        var (mine, count, fresh) = top;
         if (mine != generation || loading) return mine != generation;
         // New mail pushes rows past the fetched part, and rows kept beyond it would leave a gap.
         var cut = Items.Count > count;
@@ -76,6 +88,8 @@ sealed class Pager<T>(int pageSize, Func<int, int, Task<IReadOnlyList<T>>> fetch
         HasMore = cut || fresh.Count >= count;
         return true;
     }
+
+    public sealed record Top(int Generation, int Count, IReadOnlyList<T> Rows);
 
     int IndexOf(T item, int from)
     {
