@@ -36,7 +36,11 @@ sealed class CoreHost : IDisposable
             nonce => Write(SettingsQueue, c => c.OfferJoin(nonce)),
             nonce => Read(c => c.JoinCode(nonce)),
             async () => (await Read(c => c.JoinRequests())).Select(r => r.Nonce));
-        Notify = new(local, SyncedValues, (k, v) => Write(SettingsQueue, c => c.SetSetting(k, v)));
+        // The check runs in the queue, after any write the person made while the defaults were being worked out.
+        Notify = new(local, SyncedValues, (k, v) => Write(SettingsQueue, c =>
+        {
+            if (!c.Settings().Any(e => e.Key == k)) c.SetSetting(k, v);
+        }));
     }
 
     public static Task<CoreHost> Open(string dataDir, WrappingKey key, TokenProvider tokens, LocalSettings local, Action<Action> post) =>

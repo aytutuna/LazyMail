@@ -106,7 +106,7 @@
   <data name="DevicesCheckAgain" xml:space="preserve"><value>Check again</value></data>
   <data name="DevicesCheckAgainNamed" xml:space="preserve"><value>Check again for {0}</value></data>
   <data name="DevicesLookAlikeRequest" xml:space="preserve"><value>Another request has the same name. Check on the device itself that this one is yours.</value></data>
-  <data name="DevicesRemovedRequest" xml:space="preserve"><value>You removed a device with this name earlier. If it was lost or stolen, do not allow it.</value></data>
+  <data name="DevicesRemovedRequest" xml:space="preserve"><value>You removed this device earlier. If it was lost or stolen, do not allow it.</value></data>
   <data name="DevicesAllow" xml:space="preserve"><value>Allow</value></data>
   <data name="DevicesAllowNamed" xml:space="preserve"><value>Allow {0}</value></data>
   <data name="DevicesDeny" xml:space="preserve"><value>Deny</value></data>
