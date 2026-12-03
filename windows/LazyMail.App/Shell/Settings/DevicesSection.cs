@@ -189,7 +189,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
                     await Join.Allow(request.Nonce);
                     await Rebuild();
                     await ShowAnswered();
-                }, name: string.Format(Strings.Get("DevicesAllowNamed"), request.Name), primary: true),
+                }, name: string.Format(Strings.Get("DevicesAllowNamed"), request.Name), primary: !request.LookAlike && !request.WasRemoved),
                 deny));
         }
         return panel;
