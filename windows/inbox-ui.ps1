@@ -154,6 +154,12 @@ try {
     $inbox = Wait-Until { $window.FindFirst($Descendants, (New-Object Windows.Automation.AndCondition((Condition $AE::NameProperty 'Inbox'), (Condition $AE::ControlTypeProperty $ControlType::ListItem)))) } 'the Inbox entry' 15
     Select-It $inbox
     Wait-Until { (List-Items $window).Count -ge 5 } 'the Inbox again' 30 | Out-Null
+    # A conversation shows the person's own reply from Sent as well as what the Inbox holds.
+    $withReply = Wait-Until { Item-Like $window 'This is message 19 of the demo' } 'the conversation with a reply in Sent' 30
+    Select-It $withReply
+    Wait-Until { By-Id $window 'ThreadView' } 'the conversation view' 30 | Out-Null
+    Wait-Until { @($window.FindAll($Descendants, (Condition $AE::AutomationIdProperty 'MessageHeader'))).Count -ge 1 } 'the message lines' 30 | Out-Null
+    Check (@($window.FindAll($Descendants, (Condition $AE::AutomationIdProperty 'MessageHeader'))).Count -eq 2) 'the Inbox conversation shows its reply from Sent'
     $found = $null
     foreach ($item in (List-Items $window)) {
         Select-It $item

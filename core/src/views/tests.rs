@@ -276,6 +276,11 @@ fn folders_of_other_servers_and_their_conversations() {
         .thread_messages("a1".into(), threads[1].thread_id)
         .unwrap();
     assert_eq!(whole.len(), 3);
+    // What the Inbox list holds of it is two; the reading pane shows all three.
+    let held = core
+        .view_thread_messages("a1".into(), MailView::Inbox, threads[1].thread_id)
+        .unwrap();
+    assert_eq!(held.len(), 2);
 
     let page = core.threads("a1".into(), MailView::Inbox, 1, 1).unwrap();
     assert_eq!(page.len(), 1);
