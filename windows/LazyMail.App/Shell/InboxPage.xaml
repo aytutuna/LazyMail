@@ -145,7 +145,6 @@
                     x:Name="Actions"
                     x:Uid="Actions"
                     DefaultLabelPosition="Right"
-                    IsDynamicOverflowEnabled="False"
                     Background="Transparent"
                     IsOpen="False"
                     HorizontalAlignment="Left"

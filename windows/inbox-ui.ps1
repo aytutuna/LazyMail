@@ -43,8 +43,20 @@ function Item-Like($window, [string] $pattern) {
 
 function Select-It($element) { $element.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() }
 
+# A command that does not fit the bar moves into its "..." menu; the menu is opened when the control is not in the bar.
+function Find-Command($window, [string] $id) {
+    $button = By-Id $window $id
+    if ($button -and -not $button.Current.IsOffscreen) { return $button }
+    $more = By-Id $window 'MoreButton'
+    if ($more) {
+        $more.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
+        Start-Sleep -Milliseconds 300
+    }
+    By-Id $window $id
+}
+
 function Invoke-Id($window, [string] $id) {
-    $button = Wait-Until { By-Id $window $id } "the control $id" 30
+    $button = Wait-Until { Find-Command $window $id } "the control $id" 30
     Wait-Until { if ($button.Current.IsEnabled) { $true } } "$id to be enabled" 30 | Out-Null
     $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
