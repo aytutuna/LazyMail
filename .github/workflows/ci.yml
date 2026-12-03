@@ -5,6 +5,7 @@ on:
     branches: [main, 'ci/**']
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -234,6 +235,8 @@ jobs:
         shell: powershell
         run: ./windows/inbox-ui.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe')
       - name: Time the Inbox on 100,000 messages
+        # Seeding takes about 7 minutes, so branches skip it.
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
         # Reported, not a gate until M14: a slow runner must not fail the job.
         continue-on-error: true
         timeout-minutes: 30
