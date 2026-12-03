@@ -88,7 +88,7 @@ const MAX_TIBETAN_LOW: u32 = 2;
 /// A bare Tibetan letter reaches 19 px below with four marks there, at 32 px.
 const MAX_TIBETAN_LOW_BARE: u32 = 4;
 /// Below vowel signs (the Indic scripts) one letter keeps.
-const MAX_BELOW_VOWELS: u32 = 2;
+const MAX_BELOW_VOWELS: u32 = 1;
 /// Letters stacked under a base by a virama or a subjoiner: two in real Southeast Asian text
 /// (Khmer ស្ត្រី), four in the Telugu and Kannada spelling of Sanskrit (కార్త్స్న్య).
 const MAX_STACKED: u32 = 2;

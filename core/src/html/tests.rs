@@ -1994,7 +1994,7 @@ const STACKS: [(&str, &str, &str, usize); 19] = [
     (
         "devanagari",
         "\u{915}",
-        "\u{941}\u{945}\u{946}\u{942}\u{947}\u{948}",
+        "\u{941}\u{945}\u{946}\u{947}\u{948}\u{942}",
         4,
     ),
     (
@@ -2293,16 +2293,25 @@ fn subjoined_letters_are_capped_on_one_base() {
 }
 
 #[test]
-fn below_vowel_signs_of_the_indic_scripts_are_capped_at_two() {
+fn a_letter_of_the_indic_scripts_keeps_one_below_vowel_sign() {
     for (name, base, marks) in [
         ("devanagari", '\u{915}', "\u{957}\u{944}\u{963}\u{962}"),
         ("bengali", '\u{995}', "\u{9c1}\u{9c2}\u{9c3}\u{9e2}"),
         ("gujarati", '\u{a95}', "\u{ac1}\u{ac2}\u{ac3}\u{ae2}"),
     ] {
         let c = fragment(&format!("<p>{base}{marks}</p>"));
-        assert_eq!(c.html.chars().count(), "<p></p>".len() + 3, "{name}");
+        assert_eq!(c.html.chars().count(), "<p></p>".len() + 2, "{name}");
         assert!(c.shortened, "{name}");
     }
+    // a second vowel sign with a virama and a Vedic mark below, on a ढ
+    let c = fragment(
+        "<p><span style=\"font-size:32px\">\u{922}\u{944}\u{957}\u{94d}\u{1cd6}</span></p>",
+    );
+    assert!(!c.html.contains('\u{957}'));
+    assert!(c.shortened);
+    // a vowel sign and the anudatta of Vedic text
+    let html = "<p>\u{915}\u{941}\u{952}</p>";
+    assert_eq!(fragment(html).html, html);
 }
 
 #[test]
