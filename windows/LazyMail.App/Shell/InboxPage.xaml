@@ -80,6 +80,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                             <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock
                                             Text="{x:Bind Sender}"
@@ -92,8 +93,14 @@
                                             Text="{x:Bind Count}"
                                             Style="{StaticResource AlazyCaption}"
                                             Visibility="{x:Bind local:InboxPage.IsMany(Count)}" />
-                                        <TextBlock
+                                        <FontIcon
                                             Grid.Column="2"
+                                            Glyph="&#xE129;"
+                                            FontSize="12"
+                                            Foreground="{ThemeResource AlazyAccent}"
+                                            Visibility="{x:Bind local:InboxPage.IsFlagged(Flagged)}" />
+                                        <TextBlock
+                                            Grid.Column="3"
                                             Text="{x:Bind local:InboxPage.TimeOf(Date)}"
                                             Style="{StaticResource AlazyCaption}" />
                                     </Grid>

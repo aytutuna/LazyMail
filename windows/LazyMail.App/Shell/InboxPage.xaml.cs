@@ -56,6 +56,8 @@ public sealed partial class InboxPage : Page
 
     internal static Visibility IsUnread(int unread) => unread > 0 ? Visibility.Visible : Visibility.Collapsed;
 
+    internal static Visibility IsFlagged(bool flagged) => flagged ? Visibility.Visible : Visibility.Collapsed;
+
     internal static Visibility IsMany(int count) => count > 1 ? Visibility.Visible : Visibility.Collapsed;
 
     internal static Windows.UI.Text.FontWeight Weight(int unread) => unread > 0 ? FontWeights.SemiBold : FontWeights.Normal;
@@ -425,7 +427,7 @@ public sealed partial class InboxPage : Page
         if (open is not { } row) return;
         await Quietly(async () =>
         {
-            await actions.Flag(row, role);
+            Say(Strings.Get(await actions.Flag(row, role) ? "StatusFlagged" : "StatusUnflagged"));
             await Refresh();
         });
     }

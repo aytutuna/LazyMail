@@ -115,6 +115,17 @@ try {
     Wait-Until { Item-Like $window (Row-Pattern $subject) } 'the conversation to come back' 30 | Out-Null
     Check $true 'undo brings the archived conversation back'
 
+    # Flag says what it did, both ways.
+    $row = Item-Like $window (Row-Pattern $subject)
+    Select-It $row
+    Wait-Until { By-Id $window 'ThreadView' } 'the conversation view' 30 | Out-Null
+    Invoke-Id $window 'Flag'
+    Wait-Until { (By-Id $window 'Status').Current.Name -eq 'Flagged' } 'the flag to be reported' 30 | Out-Null
+    Check $true 'Flag reports Flagged'
+    Invoke-Id $window 'Flag'
+    Wait-Until { (By-Id $window 'Status').Current.Name -eq 'Flag removed' } 'the flag removal to be reported' 30 | Out-Null
+    Check $true 'Flag again reports Flag removed'
+
     # The same with the keyboard: e archives, z undoes.
     $row = Item-Like $window (Row-Pattern $subject)
     Select-It $row

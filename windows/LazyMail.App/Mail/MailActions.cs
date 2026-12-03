@@ -82,18 +82,19 @@ sealed class MailActions(CoreHost host)
         });
     }
 
-    public async Task Flag(MailRow row, string role)
+    // Returns whether the conversation is flagged afterwards.
+    public async Task<bool> Flag(MailRow row, string role)
     {
         var newest = Newest(await InView(row, role));
-        await host.Write(row.AccountId, core =>
+        return await host.Write(row.AccountId, core =>
         {
             var current = newest.Select(m => (m.Id, core.Message(row.AccountId, m.Id).Summary.Flags)).ToList();
-            if (current.Count == 0) return 0;
+            if (current.Count == 0) return false;
             // The copies end up alike, each way the first one is not.
             var flagged = !current[0].Flags.Flagged;
             foreach (var (id, flags) in current)
                 if (flags.Flagged != flagged) core.SetFlags(row.AccountId, id, flags with { Flagged = flagged });
-            return 0;
+            return flagged;
         });
     }
 
