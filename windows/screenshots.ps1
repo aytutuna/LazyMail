@@ -11,9 +11,10 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing, System.Windows.Forms
 Add-Type -Namespace Win32 -Name Dpi -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
 [void][Win32.Dpi]::SetProcessDPIAware()
+Add-Type -Namespace Win32 -Name Move -MemberDefinition '[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool MoveWindow(System.IntPtr hWnd, int x, int y, int w, int h, bool repaint);'
 New-Item -ItemType Directory -Force $Out | Out-Null
 
 $AE = [Windows.Automation.AutomationElement]
@@ -103,10 +104,22 @@ function Shoot-Organize($window, $fixture, [string] $tag) {
     Shot $window "Organize-proposals-$tag"
 }
 
+# The Settings window opens where Windows puts it, which can be partly off a small screen; the picture is
+# taken from its client area, so bring all of it onto the screen first.
+function Fit-OnScreen($window) {
+    $r = $window.Current.BoundingRectangle
+    $screen = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $w = [Math]::Min([int]$r.Width, $screen.Width - 40)
+    $h = [Math]::Min([int]$r.Height, $screen.Height - 40)
+    [void][Win32.Move]::MoveWindow([IntPtr]$window.Current.NativeWindowHandle, $screen.X + 20, $screen.Y + 20, $w, $h, $true)
+    Start-Sleep -Milliseconds 500
+}
+
 # The Settings window opens from the gear; each section is picked from its list and shot once it has loaded.
 function Shoot-Settings($process, $window, [string] $tag, [string[]] $sections) {
     Press-Id $window 'SettingsButton'
     $settings = Wait-Until { Window-Named $process 'Settings' } 'the Settings window'
+    Fit-OnScreen $settings
     $entry = Condition $AE::ControlTypeProperty ([Windows.Automation.ControlType]::ListItem)
     foreach ($name in $sections) {
         $item = Wait-Until { $settings.FindFirst($Descendants, (New-Object Windows.Automation.AndCondition((Condition $AE::NameProperty $name), $entry))) } "the $name section of Settings"
