@@ -35,6 +35,9 @@ jobs:
         run: cargo test
       - name: Test the command line tool with the demo mailbox
         run: cargo test -p lazymail-cli --features dev-fixture
+      - name: Test the command line tool as shipped, without the demo mailbox
+        # Alone, so no other crate in the run turns the fixture on for it.
+        run: cargo test -p lazymail-cli --test actions
       - name: Check that the library has no test fixture
         # The features decide this, not the profile, so a debug build shows what a release build has.
         run: |
