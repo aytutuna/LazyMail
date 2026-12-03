@@ -273,6 +273,7 @@
   <data name="ListYesterday" xml:space="preserve"><value>Yesterday</value></data>
   <data name="ListUnread" xml:space="preserve"><value>{0} unread</value></data>
   <data name="RowUnread" xml:space="preserve"><value>Unread, </value></data>
+  <data name="RowFlagged" xml:space="preserve"><value>, Flagged</value></data>
   <data name="RowCount" xml:space="preserve"><value> ({0})</value></data>
   <data name="SizeBytes" xml:space="preserve"><value>{0} B</value></data>
   <data name="SizeKilobytes" xml:space="preserve"><value>{0} KB</value></data>

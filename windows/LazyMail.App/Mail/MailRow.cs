@@ -21,7 +21,7 @@ sealed record MailRow(
 {
     // What a screen reader says for the row, and what a UI test finds it by.
     public override string ToString() =>
-        $"{(Unread > 0 ? Strings.Get("RowUnread") : "")}{Sender}{(Count > 1 ? string.Format(Strings.Get("RowCount"), Count) : "")}, {Subject}, {Preview}";
+        $"{(Unread > 0 ? Strings.Get("RowUnread") : "")}{Sender}{(Count > 1 ? string.Format(Strings.Get("RowCount"), Count) : "")}, {Subject}, {Preview}{(Flagged ? Strings.Get("RowFlagged") : "")}";
 
     // What makes a row the same row when the list is brought up to date.
     public (string, bool, long) Key => (AccountId, Single, Single ? MessageId : ThreadId);

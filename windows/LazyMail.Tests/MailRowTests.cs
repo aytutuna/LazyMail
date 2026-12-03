@@ -54,5 +54,6 @@ public class MailRowTests
         var row = new MailRow("a", 1, 1, false, "Priya", "P", "Plans", "see you", DateTimeOffset.UnixEpoch, 3, 2, false, false);
         Assert.Equal("Unread, Priya (3), Plans, see you", row.ToString());
         Assert.Equal("Priya, Plans, see you", (row with { Count = 1, Unread = 0 }).ToString());
+        Assert.Equal("Priya, Plans, see you, Flagged", (row with { Count = 1, Unread = 0, Flagged = true }).ToString());
     }
 }
