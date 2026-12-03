@@ -53,6 +53,12 @@
             <StaticResource x:Key="ListViewItemBackgroundSelectedPointerOver" ResourceKey="AlazySelected" />
             <StaticResource x:Key="ListViewItemBackgroundSelectedPressed" ResourceKey="AlazySelected" />
             <StaticResource x:Key="ListViewItemForegroundSelected" ResourceKey="AlazyText" />
+            <StaticResource x:Key="NavigationViewDefaultPaneBackground" ResourceKey="AlazyPane" />
+            <StaticResource x:Key="NavigationViewExpandedPaneBackground" ResourceKey="AlazyPane" />
+            <StaticResource x:Key="NavigationViewItemBackgroundSelected" ResourceKey="AlazySelected" />
+            <StaticResource x:Key="NavigationViewItemBackgroundSelectedPointerOver" ResourceKey="AlazySelected" />
+            <StaticResource x:Key="NavigationViewItemBackgroundPointerOver" ResourceKey="AlazyAccentWash" />
+            <StaticResource x:Key="NavigationViewSelectionIndicatorForeground" ResourceKey="AlazyAccent" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
             <SolidColorBrush x:Key="AlazyBackground" Color="#1F1D1B" />
@@ -105,6 +111,12 @@
             <StaticResource x:Key="ListViewItemBackgroundSelectedPointerOver" ResourceKey="AlazySelected" />
             <StaticResource x:Key="ListViewItemBackgroundSelectedPressed" ResourceKey="AlazySelected" />
             <StaticResource x:Key="ListViewItemForegroundSelected" ResourceKey="AlazyText" />
+            <StaticResource x:Key="NavigationViewDefaultPaneBackground" ResourceKey="AlazyPane" />
+            <StaticResource x:Key="NavigationViewExpandedPaneBackground" ResourceKey="AlazyPane" />
+            <StaticResource x:Key="NavigationViewItemBackgroundSelected" ResourceKey="AlazySelected" />
+            <StaticResource x:Key="NavigationViewItemBackgroundSelectedPointerOver" ResourceKey="AlazySelected" />
+            <StaticResource x:Key="NavigationViewItemBackgroundPointerOver" ResourceKey="AlazyAccentWash" />
+            <StaticResource x:Key="NavigationViewSelectionIndicatorForeground" ResourceKey="AlazyAccent" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
             <!-- Windows picks the colours under a contrast theme; WinUI's own controls bring their contrast resources, so only our keys are mapped. -->

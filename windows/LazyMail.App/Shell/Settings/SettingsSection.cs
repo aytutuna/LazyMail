@@ -19,6 +19,7 @@ readonly record struct Choice(string Value, string Label)
 abstract class SettingsSection : UserControl
 {
     readonly StackPanel body = new() { Spacing = 12 };
+    int dialogs;
     readonly InfoBar error = new() { Severity = InfoBarSeverity.Error, IsOpen = false };
     readonly TextBlock title;
     bool building;
@@ -28,11 +29,15 @@ abstract class SettingsSection : UserControl
     protected SettingsSection(SettingsContext ctx, string titleKey)
     {
         Ctx = ctx;
-        title = new TextBlock { Text = Strings.Get(titleKey), Style = (Style)Application.Current.Resources["TitleTextBlockStyle"] };
+        title = new TextBlock { Text = Strings.Get(titleKey), Style = Styled("AlazyTitle") };
         AutomationProperties.SetAutomationId(title, "SectionTitle");
         AutomationProperties.SetName(title, Strings.Get(titleKey));
         AutomationProperties.SetAutomationId(error, "SettingsError");
-        Content = new ScrollViewer { Content = new StackPanel { Spacing = 8, Padding = new Thickness(24), Children = { title, error, body } } };
+        Content = new Border
+        {
+            Style = Styled("AlazySurface"),
+            Child = new ScrollViewer { Content = new StackPanel { Spacing = 8, Padding = new Thickness(24), Children = { title, error, body } } },
+        };
         body.Margin = new Thickness(0, 8, 0, 0);
         Loaded += async (_, _) =>
         {
@@ -49,6 +54,9 @@ abstract class SettingsSection : UserControl
     public void Detach() => Ctx.Host.Event -= OnEvent;
 
     protected SettingsContext Ctx { get; }
+
+    // WinUI shows one dialog at a time, so a section that wants to open another waits for this one.
+    protected bool DialogOpen => dialogs > 0;
     protected CoreHost Host => Ctx.Host;
     protected XamlRoot Root => XamlRoot;
 
@@ -165,31 +173,50 @@ abstract class SettingsSection : UserControl
         _ => e.Message,
     };
 
+    static Style Styled(string key) => (Style)Application.Current.Resources[key];
+
     protected static TextBlock Heading(string key)
     {
         var text = new TextBlock
         {
             Text = Strings.Get(key),
-            Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
-            Margin = new Thickness(0, 12, 0, 0),
+            Style = Styled("AlazyHeading"),
+            Margin = new Thickness(0, 16, 0, 0),
         };
         AutomationProperties.SetHeadingLevel(text, AutomationHeadingLevel.Level2);
         return text;
     }
 
-    protected static TextBlock Note(string text) => new()
+    protected static TextBlock Note(string text) => new() { Text = text, Style = Styled("AlazyBodySecondary") };
+
+    // The detail line under a card's title.
+    protected static TextBlock Caption(string text) => new() { Text = text, Style = Styled("AlazyCaption"), TextWrapping = TextWrapping.Wrap };
+
+    // A group of things that belong together: an account, an engine, a model, a device.
+    protected static UIElement Card(string title, params UIElement[] rows)
     {
-        Text = text,
-        TextWrapping = TextWrapping.Wrap,
-        Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
-    };
+        var inside = new StackPanel { Spacing = 6 };
+        inside.Children.Add(new TextBlock { Text = title, Style = Styled("AlazyHeading"), TextWrapping = TextWrapping.Wrap });
+        foreach (var row in rows) inside.Children.Add(row);
+        return new Border { Style = Styled("AlazyCard"), Padding = (Thickness)Application.Current.Resources["AlazyCardPadding"], Child = inside };
+    }
+
+    // The text of a problem the person should read before going on, on the notice colors.
+    protected static UIElement Notice(string text)
+    {
+        // The glyph is there so the warning does not rest on its color alone.
+        var glyph = new FontIcon { Glyph = "", Style = Styled("AlazyNoticeGlyph") };
+        AutomationProperties.SetAccessibilityView(glyph, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        var line = new TextBlock { Text = text, Style = Styled("AlazyNoticeText") };
+        Grid.SetColumn(line, 1);
+        var grid = new Grid { ColumnSpacing = 8, ColumnDefinitions = { new ColumnDefinition { Width = GridLength.Auto }, new ColumnDefinition() }, Children = { glyph, line } };
+        return new Border { Style = Styled("AlazyNotice"), Child = grid };
+    }
 
     // The system's text colors for problems; they keep 4.5:1 on the light and dark backgrounds.
     protected static Brush CriticalBrush => (Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
 
-    protected static Brush CautionBrush => (Brush)Application.Current.Resources["SystemFillColorCautionBrush"];
-
-    protected static TextBlock Line(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
+    protected static TextBlock Line(string text) => new() { Text = text, Style = Styled("AlazyBody"), IsTextSelectionEnabled = true };
 
     protected ToggleSwitch Toggle(string key, bool on, Func<bool, Task> changed, bool enabled = true)
     {
@@ -215,9 +242,10 @@ abstract class SettingsSection : UserControl
         return box;
     }
 
-    protected Button Act(string key, Func<Task> click, bool enabled = true, string? name = null)
+    // The one button of a group that the person most likely wants is primary; the others are quiet.
+    protected Button Act(string key, Func<Task> click, bool enabled = true, string? name = null, bool primary = false)
     {
-        var button = new Button { Content = name ?? Strings.Get(key), IsEnabled = enabled };
+        var button = new Button { Content = name ?? Strings.Get(key), IsEnabled = enabled, Style = Styled(primary ? "AlazyPrimaryButton" : "AlazyQuietButton") };
         AutomationProperties.SetName(button, name ?? Strings.Get(key));
         button.Click += async (_, _) => await Guard(click);
         return button;
@@ -279,7 +307,7 @@ abstract class SettingsSection : UserControl
 
     protected async Task<bool> Ask(string titleKey, string text, string yesKey)
     {
-        var content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
+        var content = Line(text);
         return await Dialog(Strings.Get(titleKey), content, yesKey, "Cancel");
     }
 
@@ -301,7 +329,20 @@ abstract class SettingsSection : UserControl
             dialog.IsPrimaryButtonEnabled = false;
             code.TextChanged += (_, _) => dialog.IsPrimaryButtonEnabled = code.Text.Trim().Length == 4 && code.Text.Trim().All(char.IsAsciiDigit);
         }
-        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+        return await Show(dialog) == ContentDialogResult.Primary;
+    }
+
+    protected async Task<ContentDialogResult> Show(ContentDialog dialog)
+    {
+        dialogs++;
+        try
+        {
+            return await dialog.ShowAsync();
+        }
+        finally
+        {
+            dialogs--;
+        }
     }
 
     // What starting the settings sync came to: the recovery code once, to be kept.

@@ -43,7 +43,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
             {
                 await Report(await Save(c => c.SetupSettings()));
                 await Rebuild();
-            }));
+            }, primary: true));
         }
         if (view.CanJoin) into.Children.Add(await JoinThisDevice());
         if (view.CanRecover) into.Children.Add(Recover());
@@ -73,7 +73,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
             {
                 await Save(c => c.RequestJoin());
                 await Rebuild();
-            }),
+            }, primary: true),
             Act("DevicesCheckAnswers", async () =>
             {
                 await Save(c => c.PullSettings());
@@ -175,15 +175,15 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
                 continue;
             }
             panel.Children.Add(Line(string.Format(Strings.Get("DevicesRequest"), request.Name)));
-            if (request.LookAlike) panel.Children.Add(Warning(Strings.Get("DevicesLookAlikeRequest")));
-            if (request.WasRemoved) panel.Children.Add(Warning(Strings.Get("DevicesRemovedRequest")));
+            if (request.LookAlike) panel.Children.Add(Notice(Strings.Get("DevicesLookAlikeRequest")));
+            if (request.WasRemoved) panel.Children.Add(Notice(Strings.Get("DevicesRemovedRequest")));
             panel.Children.Add(Row(
                 Act("DevicesAllow", async () =>
                 {
                     await Join.Allow(request.Nonce);
                     await Rebuild();
                     await ShowAnswered();
-                }, name: string.Format(Strings.Get("DevicesAllowNamed"), request.Name)),
+                }, name: string.Format(Strings.Get("DevicesAllowNamed"), request.Name), primary: true),
                 deny));
         }
         return panel;
@@ -193,7 +193,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
     // the offer first, so this runs again whenever the settings change.
     async Task ShowAnswered()
     {
-        if (showingCodes || !Join.AnyWaiting) return;
+        if (showingCodes || DialogOpen || !Join.AnyWaiting) return;
         showingCodes = true;
         try
         {
@@ -238,26 +238,16 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
 
     UIElement DeviceCard(DeviceInfo device, DeviceInfo[] all, bool canChange)
     {
-        var card = new StackPanel { Spacing = 4, Padding = new Thickness(0, 4, 0, 8) };
         var title = device.Name;
         if (device.IsThisDevice) title += " (" + Strings.Get("DevicesThisDevice") + ")";
         if (device.IsMainComputer) title += " - " + Strings.Get("DevicesMainComputer");
-        card.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
-        if (device.Address is not null) card.Children.Add(Note(device.Address));
-        if (device.LookAlike) card.Children.Add(Warning(Strings.Get("DevicesLookAlike")));
-        if (!device.HasRecord) card.Children.Add(Warning(Strings.Get("DevicesNoRecord")));
+        var rows = new List<UIElement>();
+        if (device.Address is not null) rows.Add(Caption(device.Address));
+        if (device.LookAlike) rows.Add(Notice(Strings.Get("DevicesLookAlike")));
+        if (!device.HasRecord) rows.Add(Notice(Strings.Get("DevicesNoRecord")));
         if (canChange && !device.IsThisDevice)
-            card.Children.Add(Act("DevicesRemove", () => RemoveDevice(device, all), name: string.Format(Strings.Get("DevicesRemoveNamed"), device.Name)));
-        return card;
-    }
-
-    // The glyph is there so the warning does not rest on its color alone.
-    static StackPanel Warning(string text)
-    {
-        var glyph = new FontIcon { Glyph = "", FontSize = 14, Foreground = CautionBrush, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 3, 0, 0) };
-        AutomationProperties.SetAccessibilityView(glyph, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-        var line = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = CautionBrush };
-        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { glyph, line } };
+            rows.Add(Act("DevicesRemove", () => RemoveDevice(device, all), name: string.Format(Strings.Get("DevicesRemoveNamed"), device.Name)));
+        return Card(title, [.. rows]);
     }
 
     // Everyone the person agrees should stay: devices with a record, apart from the one going.
