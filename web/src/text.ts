@@ -4,11 +4,17 @@ const LINKABLE = /https?:\/\/[^\s<>"']+|(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{1,
 
 // Trailing punctuation is not part of an address; a ")" is, when it closes a "(" inside it.
 function trimAddress(text: string): string {
+  let open = 0;
+  let close = 0;
+  for (const ch of text) {
+    if (ch === "(") open++;
+    else if (ch === ")") close++;
+  }
   let end = text.length;
   while (end > 0 && /[.,;:!?)\]]/.test(text[end - 1])) {
     if (text[end - 1] === ")") {
-      const kept = text.slice(0, end);
-      if (kept.split(")").length <= kept.split("(").length) break;
+      if (close <= open) break;
+      close--;
     }
     end--;
   }

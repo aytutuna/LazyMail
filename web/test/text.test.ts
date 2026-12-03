@@ -97,6 +97,20 @@ test("an address ending in a balanced parenthesis keeps it", () => {
   assert.ok(plainToHtml("(see https://a.test/x)").includes('href="https://a.test/x"'));
 });
 
+test("an address with an unmatched opening parenthesis keeps the closing one", () => {
+  const html = plainToHtml("read https://en.wikipedia.org/wiki/Foo_(bar) today, or (https://en.wikipedia.org/wiki/Foo_(bar)).");
+  assert.equal(html.split('href="https://en.wikipedia.org/wiki/Foo_(bar)"').length, 3);
+  assert.ok(html.includes("Foo_(bar)</a> today"));
+  assert.ok(html.includes("Foo_(bar)</a>)."));
+});
+
+test("a long run of closing parentheses after an address is trimmed in linear time", () => {
+  const start = Date.now();
+  const html = plainToHtml("https://a.test/" + ")".repeat(100_000));
+  assert.ok(html.includes('href="https://a.test/"'));
+  assert.ok(Date.now() - start < 1000);
+});
+
 test("flowed text breaks long lines after a space and stuffs risky starts", () => {
   const long = "word ".repeat(30).trim();
   const lines = toFlowed(long).split("\n");
