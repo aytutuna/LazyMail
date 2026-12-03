@@ -1970,7 +1970,7 @@ const STACKS: [(&str, &str, &str, usize); 19] = [
     (
         "arabic waqf",
         "\u{628}",
-        "\u{6d6}\u{6d7}\u{6d8}\u{6d9}\u{6da}",
+        "\u{6da}\u{6db}\u{6d6}\u{6d9}\u{6d8}",
         4,
     ),
     (
@@ -2403,7 +2403,7 @@ fn waqf_and_annotation_marks_are_capped_together() {
         // five waqf signs, three annotation marks, two and three waqf signs
         (
             "\u{628}\u{6d6}\u{6d7}\u{6d8}\u{6d9}\u{6da}",
-            "\u{628}\u{6d6}\u{6d7}\u{6d8}\u{6d9}",
+            "\u{628}\u{6d6}\u{6d7}\u{6d8}",
         ),
         ("\u{628}\u{610}\u{611}\u{612}", "\u{628}\u{610}\u{611}"),
         (
@@ -2662,7 +2662,7 @@ fn tall_arabic_marks_count_together_with_the_maddah_and_the_superscript_alef() {
         ),
         (
             "\u{628}\u{670}\u{6d6}\u{6d7}\u{6d8}\u{6d9}",
-            "\u{628}\u{670}\u{6d6}\u{6d7}\u{6d8}",
+            "\u{628}\u{670}\u{6d6}\u{6d7}",
         ),
         (
             "\u{628}\u{670}\u{6da}\u{6db}\u{6d6}\u{6d9}",
@@ -2670,7 +2670,7 @@ fn tall_arabic_marks_count_together_with_the_maddah_and_the_superscript_alef() {
         ),
         (
             "\u{628}\u{653}\u{654}\u{6d6}\u{6d7}\u{6d8}",
-            "\u{628}\u{653}\u{654}\u{6d6}\u{6d7}",
+            "\u{628}\u{653}\u{654}\u{6d6}\u{6d8}",
         ),
     ] {
         let html = format!("<p><span style=\"font-size:32px\">{text}</span></p>");
@@ -2772,4 +2772,162 @@ fn only_a_shin_keeps_a_dot_outside_the_total() {
 
 fn is_mark_char(c: char) -> bool {
     c >= '\u{300}'
+}
+
+#[test]
+fn tall_arabic_marks_are_bounded_by_height() {
+    let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+    for (text, kept) in [
+        (
+            "\u{638}\u{64f}\u{6d6}\u{6d7}\u{6d9}\u{6da}",
+            "\u{638}\u{64f}\u{6d6}\u{6d7}\u{6d9}",
+        ),
+        (
+            "\u{646}\u{64e}\u{6d6}\u{6d7}\u{6d9}\u{6da}",
+            "\u{646}\u{64e}\u{6d6}\u{6d7}\u{6d9}",
+        ),
+        (
+            "\u{638}\u{64f}\u{64b}\u{8d8}\u{6d7}\u{8d6}",
+            "\u{638}\u{64f}\u{64b}\u{8d8}\u{6d7}",
+        ),
+        (
+            "\u{627}\u{6d6}\u{6d7}\u{6d9}\u{6da}",
+            "\u{627}\u{6d6}\u{6d7}\u{6d9}",
+        ),
+    ] {
+        let c = fragment(&span(text));
+        assert_eq!(c.html, span(kept), "{text:?}");
+        assert!(c.shortened, "{text:?}");
+    }
+    for text in [
+        "\u{646}\u{64e}\u{6da}\u{6db}\u{6d6}\u{6d9}",
+        "\u{646}\u{64e}\u{6da}\u{6db}\u{6d9}\u{6d8}",
+        "\u{627}\u{8d7}\u{6da}\u{6d6}",
+    ] {
+        let html = span(text);
+        let c = fragment(&html);
+        assert_eq!(c.html, html, "{text:?}");
+        assert!(!c.shortened, "{text:?}");
+    }
+}
+
+#[test]
+fn no_stack_of_tall_marks_reaches_past_the_real_one() {
+    // every pick of up to six tall marks on a letter with and without a fatha,
+    // measured by the weights in bound.rs: nothing kept is taller than the fatha with four waqf signs
+    let marks = [
+        '\u{6d6}', '\u{6d7}', '\u{6d8}', '\u{6d9}', '\u{6da}', '\u{6db}', '\u{615}', '\u{617}',
+        '\u{8d4}', '\u{8d6}', '\u{8d7}', '\u{653}', '\u{654}', '\u{670}',
+    ];
+    let height = |m: char| -> u32 {
+        if matches!(
+            m,
+            '\u{6d6}' | '\u{6d7}' | '\u{615}' | '\u{617}' | '\u{8d4}' | '\u{8d6}' | '\u{8d7}'
+        ) {
+            15
+        } else {
+            12
+        }
+    };
+    let mut seen = 0;
+    fn walk(
+        marks: &[char],
+        height: &dyn Fn(char) -> u32,
+        base: &str,
+        from: usize,
+        picked: &mut Vec<char>,
+        seen: &mut u32,
+    ) {
+        if !picked.is_empty() {
+            let text: String = picked.iter().collect();
+            let html = format!("<p>{base}{text}</p>");
+            let c = fragment(&html);
+            let kept: Vec<char> = c.html.chars().filter(|m| marks.contains(m)).collect();
+            let tall: u32 = kept.iter().map(|&m| height(m)).sum();
+            assert!(tall <= 51, "{text:?} kept {kept:?}");
+            *seen += 1;
+        }
+        if picked.len() == 6 {
+            return;
+        }
+        for (at, &m) in marks.iter().enumerate().skip(from) {
+            if !picked.contains(&m) {
+                picked.push(m);
+                walk(marks, height, base, at + 1, picked, seen);
+                picked.pop();
+            }
+        }
+    }
+    for base in ["\u{646}", "\u{646}\u{64e}", "\u{638}\u{64f}\u{64b}"] {
+        walk(&marks, &height, base, 0, &mut Vec::new(), &mut seen);
+    }
+    assert!(seen > 1000);
+}
+
+#[test]
+fn a_syriac_letter_keeps_two_marks_below() {
+    let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+    // three Syriac marks, then kasratan and a Latin dot below
+    let c = fragment(&span("\u{71d}\u{73e}\u{734}\u{737}\u{64d}\u{32d}"));
+    assert!(c.shortened);
+    let below = c
+        .html
+        .chars()
+        .filter(|&m| matches!(m, '\u{64d}' | '\u{32d}' | '\u{73e}' | '\u{737}'))
+        .count();
+    assert!(below <= 3, "{}", c.html);
+    // a fifth mark must be the Latin dot or a line
+    let c = fragment(&span("\u{715}\u{739}\u{742}\u{73f}\u{323}\u{64d}"));
+    assert_eq!(c.html, span("\u{715}\u{739}\u{742}\u{73f}\u{323}"));
+    let c = fragment(&span("\u{715}\u{739}\u{742}\u{73f}\u{323}\u{32d}"));
+    assert_eq!(c.html, span("\u{715}\u{739}\u{742}\u{73f}\u{323}"));
+    // the Peshitta's dalath
+    let html = span("\u{715}\u{739}\u{331}\u{323}\u{742}\u{73f}");
+    assert_eq!(fragment(&html).html, html);
+}
+
+#[test]
+fn hamza_below_counts_with_the_marks_below() {
+    let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+    let c = fragment(&span("\u{62d}\u{8d9}\u{656}\u{655}"));
+    assert_eq!(c.html, span("\u{62d}\u{8d9}\u{656}"));
+    assert!(c.shortened);
+    let c = fragment(&span("\u{62d}\u{8d9}\u{656}\u{655}\u{651}\u{64e}"));
+    assert!(c.shortened);
+    assert!(!c.html.contains('\u{655}'));
+    // real text: kasra, hamza below and the small high meem below, a kasratan with a meem, and
+    // two of the tall ones below
+    for text in [
+        "\u{64a}\u{650}\u{655}\u{6ed}",
+        "\u{62d}\u{64d}\u{6ed}",
+        "\u{62d}\u{8d9}\u{656}",
+    ] {
+        let html = span(text);
+        let c = fragment(&html);
+        assert_eq!(c.html, html, "{text:?}");
+        assert!(!c.shortened, "{text:?}");
+    }
+}
+
+#[test]
+fn tibetan_limits_marks_below_only_under_subjoined_letters() {
+    // a bare letter keeps four marks below, and the tsa-phru is not one of them
+    for text in [
+        "\u{f59}\u{f39}\u{f75}",
+        "\u{f67}\u{f71}\u{f74}\u{f7e}\u{f37}",
+        "\u{f67}\u{f71}\u{f74}\u{f35}\u{f7e}",
+        "\u{f40}\u{f71}\u{f74}\u{f19}\u{f35}",
+    ] {
+        let html = format!("<p>{text}</p>");
+        let c = fragment(&html);
+        assert_eq!(c.html, html, "{text:?}");
+        assert!(!c.shortened, "{text:?}");
+    }
+    // five do not
+    let c = fragment("<p>\u{f40}\u{f71}\u{f74}\u{f18}\u{f19}\u{f35}</p>");
+    assert!(c.shortened);
+    // under subjoined letters two marks below at most
+    let c = fragment("<p>\u{f40}\u{f90}\u{f71}\u{f74}\u{f35}</p>");
+    assert_eq!(c.html, "<p>\u{f40}\u{f90}\u{f71}\u{f74}</p>");
+    assert!(c.shortened);
 }
