@@ -77,9 +77,9 @@ const MAX_TALL_HEIGHT: u32 = 400;
 /// is 2, the deep ones (`draws_deep`) 3. A kasra, a hamza below and U+06ED, as in ي ِ ٕ ۭ, are
 /// the most real text has.
 const MAX_LOW_WEIGHT: u32 = 7;
-/// How far the marks below a Syriac letter reach, in tenths of a px at 32 px: the Peshitta's
-/// dalath with a line, a dot and a vowel below reaches 157, real Syriac never more than 175.
-const MAX_SYRIAC_LOW: u32 = 175;
+/// How far the marks below a Syriac letter reach together, by `syriac_low` (fitted to rendered
+/// stacks on dalath): the Peshitta's dalath with a vowel, a line and a dot below, 18 px.
+const MAX_SYRIAC_LOW: u32 = 137;
 /// Subjoined letters one letter keeps: Marchen three, Tibetan seven (the Kalachakra monogram).
 /// A Tibetan letter with more than `MAX_STACK_FREE` of them keeps at most one a-chung or u below
 /// besides, as that monogram does; with fewer, two marks below at most, which reach about 40 px at
@@ -252,10 +252,18 @@ fn low_weight(c: char) -> u32 {
 /// the script.
 fn syriac_low(c: char) -> Option<u32> {
     match c {
-        '\u{323}' | '\u{330}' | '\u{331}' => Some(30),
-        '\u{742}' => Some(20),
-        '\u{739}' => Some(70),
-        '\u{734}' | '\u{73e}' => Some(90),
+        '\u{742}' => Some(25),
+        '\u{331}' | '\u{325}' => Some(30),
+        '\u{323}' => Some(33),
+        '\u{330}' => Some(43),
+        '\u{324}' | '\u{650}' | '\u{738}' | '\u{73b}' | '\u{73c}' | '\u{1dfa}' => Some(45),
+        '\u{739}' => Some(48),
+        '\u{32d}' | '\u{32e}' | '\u{64d}' | '\u{731}' | '\u{746}' => Some(60),
+        '\u{655}' => Some(61),
+        '\u{734}' => Some(64),
+        '\u{737}' | '\u{744}' => Some(68),
+        '\u{748}' => Some(69),
+        '\u{73e}' => Some(76),
         _ if c.script() == Script::Syriac => Some(70),
         _ => None,
     }

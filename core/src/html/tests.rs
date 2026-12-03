@@ -2933,14 +2933,14 @@ fn marks_below_a_syriac_letter_are_bounded_by_depth_whatever_their_script() {
         "\u{71d}\u{734}\u{73e}\u{330}\u{331}\u{655}",
         "\u{71d}\u{734}\u{73e}\u{32d}\u{64d}",
         "\u{71d}\u{734}\u{73e}\u{330}\u{331}",
-        "\u{71d}\u{734}\u{330}\u{331}\u{655}",
+        "\u{71d}\u{734}\u{73e}\u{330}\u{655}",
     ] {
         let c = fragment(&span(text));
         assert!(c.shortened, "{text:?}");
         let deep = c
             .html
             .chars()
-            .filter(|&m| matches!(m, '\u{734}' | '\u{73e}' | '\u{32d}' | '\u{64d}' | '\u{655}'))
+            .filter(|&m| matches!(m, '\u{734}' | '\u{73e}'))
             .count();
         assert!(deep <= 1, "{text:?} kept {}", c.html);
     }
@@ -2949,6 +2949,44 @@ fn marks_below_a_syriac_letter_are_bounded_by_depth_whatever_their_script() {
         "\u{71d}\u{734}\u{330}\u{331}",
         "\u{715}\u{739}\u{331}\u{323}\u{742}\u{73f}",
     ] {
+        let html = span(text);
+        assert_eq!(fragment(&html).html, html, "{text:?}");
+    }
+}
+
+#[test]
+fn modern_assyrian_marks_below_a_syriac_letter_are_kept() {
+    let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+    for text in [
+        "\u{710}\u{735}\u{72c}\u{324}\u{735}\u{710}",
+        "\u{717}\u{324}\u{718}",
+        "\u{726}\u{32e}",
+        "\u{71f}\u{324}",
+        "\u{71f}\u{1dfa}",
+        "\u{71f}\u{650}",
+        "\u{71f}\u{325}",
+        "\u{71f}\u{32d}",
+        "\u{71f}\u{64d}",
+        "\u{71f}\u{655}",
+        "\u{718}\u{324}",
+        "\u{72c}\u{324}",
+    ] {
+        let html = span(text);
+        let c = fragment(&html);
+        assert_eq!(c.html, html, "{text:?}");
+        assert!(!c.shortened, "{text:?}");
+    }
+}
+
+#[test]
+fn marks_below_a_syriac_letter_stop_at_the_depth_of_real_text() {
+    let span = |text: &str| format!("<p><span style=\"font-size:32px\">{text}</span></p>");
+    // two vowels and a Latin line, each as deep as a real one but together deeper than any
+    let c = fragment(&span("\u{71d}\u{737}\u{744}\u{330}"));
+    assert_eq!(c.html, span("\u{71d}\u{737}\u{744}"));
+    assert!(c.shortened);
+    // the real stacks on the yudh
+    for text in ["\u{71d}\u{73c}\u{73e}", "\u{715}\u{734}\u{330}\u{331}"] {
         let html = span(text);
         assert_eq!(fragment(&html).html, html, "{text:?}");
     }
