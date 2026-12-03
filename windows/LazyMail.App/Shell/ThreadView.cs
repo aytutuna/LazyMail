@@ -21,6 +21,7 @@ sealed class ThreadView : UserControl
     {
         this.host = host;
         this.owner = owner;
+        Clipping.SetToBounds(subject, true);
         column.Children.Add(subject);
         column.Children.Add(caption);
         scroller.Content = column;

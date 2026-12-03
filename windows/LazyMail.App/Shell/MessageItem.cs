@@ -35,6 +35,8 @@ sealed class MessageItem : UserControl
         var secondary = (Brush)Application.Current.Resources["AlazyTextSecondary"];
         var sender = MailRow.Name(summary.FromName, summary.FromAddr);
         var name = new TextBlock { Text = sender, FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
+        Clipping.SetToBounds(name, true);
+        Clipping.SetToBounds(line, true);
         line.Text = summary.Snippet.Trim();
         line.Foreground = secondary;
         var when = new TextBlock
@@ -55,7 +57,7 @@ sealed class MessageItem : UserControl
         Grid.SetColumn(when, 2);
         header.Content = row;
         header.Click += async (_, _) => await Toggle();
-        AutomationProperties.SetName(header, string.Format(Strings.Get("MessageHeaderName"), sender, line.Text));
+        AutomationProperties.SetName(header, string.Format(Strings.Get("MessageHeaderName"), $"{sender} <{summary.FromAddr}>", line.Text));
         AutomationProperties.SetAutomationId(header, "MessageHeader");
         failure.Text = Strings.Get("MessageLoadFailed");
 
@@ -117,14 +119,24 @@ sealed class MessageItem : UserControl
             ShowFiles(message, html.InlineAttachments);
             view = new MailView();
             view.LinkRequested += d => LinkRequested?.Invoke(d);
-            var to = new TextBlock
+            var secondary = (Brush)Application.Current.Resources["AlazyTextSecondary"];
+            var fromLine = new TextBlock
+            {
+                Text = string.Format(Strings.Get("MessageFrom"), MailRow.Name(Summary.FromName, Summary.FromAddr), Summary.FromAddr),
+                FontSize = 12,
+                Foreground = secondary,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            var toLine = new TextBlock
             {
                 Text = string.Format(Strings.Get("MessageTo"), message.To),
                 FontSize = 12,
-                Foreground = (Brush)Application.Current.Resources["AlazyTextSecondary"],
+                Foreground = secondary,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             };
-            body.Children.Add(to);
+            Clipping.SetToBounds(fromLine, true);
+            Clipping.SetToBounds(toLine, true);
+            body.Children.Add(new StackPanel { Children = { fromLine, toLine } });
             if (html.Shortened)
             {
                 var shortened = new TextBlock

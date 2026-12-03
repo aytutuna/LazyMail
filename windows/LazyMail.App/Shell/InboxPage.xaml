@@ -83,6 +83,7 @@
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock
+                                            local:Clipping.ToBounds="True"
                                             Text="{x:Bind Sender}"
                                             FontSize="14"
                                             FontWeight="{x:Bind local:InboxPage.Weight(Unread)}"
@@ -105,12 +106,13 @@
                                             Style="{StaticResource AlazyCaption}" />
                                     </Grid>
                                     <TextBlock
+                                        local:Clipping.ToBounds="True"
                                         Text="{x:Bind Subject}"
                                         FontSize="14"
                                         FontWeight="{x:Bind local:InboxPage.Weight(Unread)}"
                                         TextTrimming="CharacterEllipsis"
                                         Foreground="{ThemeResource AlazyText}" />
-                                    <TextBlock Text="{x:Bind Preview}" Style="{StaticResource AlazyCaption}" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock local:Clipping.ToBounds="True" Text="{x:Bind Preview}" Style="{StaticResource AlazyCaption}" TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                             </Grid>
                         </DataTemplate>
