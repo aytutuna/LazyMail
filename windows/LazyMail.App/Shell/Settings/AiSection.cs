@@ -19,6 +19,7 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
     {
         if (e is CoreEvent.AiDownload d && progress.TryGetValue(d.Model, out var line))
         {
+            line.Visibility = Visibility.Visible;
             line.Text = d.Total is { } total && total > 0
                 ? string.Format(Strings.Get("AiDownloading"), Size(d.Done), Size(total))
                 : string.Format(Strings.Get("AiDownloadingUnknown"), Size(d.Done));
@@ -83,15 +84,11 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
 
     UIElement EngineCard(AiEngineInfo engine)
     {
-        var card = new StackPanel { Spacing = 4, Padding = new Thickness(0, 4, 0, 8) };
-        card.Children.Add(new TextBlock { Text = engine.Label, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         var where = engine.Address is null ? Strings.Get("AiClass" + engine.Class) : $"{Strings.Get("AiClass" + engine.Class)}, {engine.Address}";
-        card.Children.Add(Note($"{where} - {engine.Model} - {Status(engine.Status)}"));
         var buttons = Row(Act("AiTest", () => TestEngine(engine), name: string.Format(Strings.Get("AiTestNamed"), engine.Label)));
         if (engine.Provider is not null)
             buttons.Children.Add(Act("AiRemove", () => RemoveEngine(engine), name: string.Format(Strings.Get("AiRemoveNamed"), engine.Label)));
-        card.Children.Add(buttons);
-        return card;
+        return Card(engine.Label, Caption($"{where} - {engine.Model} - {Status(engine.Status)}"), buttons);
     }
 
     static string Status(AiEngineStatus status) => status switch
@@ -152,7 +149,7 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
             Content = new ScrollViewer { Content = panel, MaxHeight = 420 },
             CloseButtonText = Strings.Get("Cancel"),
         };
-        await dialog.ShowAsync();
+        await Show(dialog);
         if (picked is null) return;
         var spec = new AiEngineSpec(AiProvider.OpenAiCompatible, picked.Name, picked.Models.FirstOrDefault() ?? "", picked.Base, null, false);
         await SaveAi(c => c.AiAddEngine(spec));
@@ -212,7 +209,7 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
         panel.Children.Add(Note(memory));
         foreach (var model in models) panel.Children.Add(ModelCard(model));
 
-        var link = new TextBox { Header = Strings.Get("AiModelLink"), MinWidth = 380 };
+        var link = new TextBox { Header = Strings.Get("AiModelLink"), MinWidth = 380, HorizontalAlignment = HorizontalAlignment.Left };
         AutomationProperties.SetName(link, Strings.Get("AiModelLink"));
         panel.Children.Add(Note(Strings.Get("AiModelLinkNote")));
         panel.Children.Add(link);
@@ -227,20 +224,16 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
 
     UIElement ModelCard(AiModelInfo model)
     {
-        var card = new StackPanel { Spacing = 4, Padding = new Thickness(0, 4, 0, 8) };
         var title = model.Title;
         if (model.Recommended) title += " - " + Strings.Get("AiModelRecommended");
-        card.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         var detail = $"{Size(model.Bytes)} - {model.Licence}";
         if (model.Tier is { } tier) detail += " - " + Strings.Get("AiTier" + tier);
         if (model.Loaded) detail += " - " + Strings.Get("AiModelLoaded");
         else if (model.Installed) detail += " - " + Strings.Get("AiModelInstalled");
         if (!model.InCatalogue) detail += " - " + Strings.Get("AiModelOwnLicence");
-        card.Children.Add(Note(detail));
-
-        var line = Note("");
+        var line = Caption("");
+        line.Visibility = Visibility.Collapsed;
         progress[model.Id] = line;
-        card.Children.Add(line);
 
         var buttons = Row();
         if (!model.Installed && model.InCatalogue)
@@ -253,8 +246,7 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
             buttons.Children.Add(Act("AiModelLoad", () => Load(model), name: string.Format(Strings.Get("AiModelLoadNamed"), model.Title)));
         if (model.Installed)
             buttons.Children.Add(Act("AiModelDelete", () => Delete(model), name: string.Format(Strings.Get("AiModelDeleteNamed"), model.Title)));
-        card.Children.Add(buttons);
-        return card;
+        return Card(title, Caption(detail), line, buttons);
     }
 
     async Task Download(AiModelInfo model)

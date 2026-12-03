@@ -17,7 +17,7 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
         into.Children.Add(Heading("AccountsMail"));
         if (accounts.Length == 0) into.Children.Add(Note(Strings.Get("AccountsNone")));
         foreach (var account in accounts) into.Children.Add(AccountCard(account));
-        into.Children.Add(Act("AccountsAdd", AddAccount));
+        into.Children.Add(Act("AccountsAdd", AddAccount, primary: true));
 
         into.Children.Add(Heading("AccountsAlazy"));
         into.Children.Add(await AlazyAccount());
@@ -25,31 +25,27 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
 
     UIElement AccountCard(AccountInfo account)
     {
-        var card = new StackPanel { Spacing = 4, Padding = new Thickness(0, 4, 0, 8) };
-        card.Children.Add(new TextBlock { Text = account.Address, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        var rows = new List<UIElement>();
         var detail = ProviderName(account.Provider);
         if (account.IsSyncAccount) detail += " - " + Strings.Get("AccountsSyncAccount");
-        card.Children.Add(Note(detail));
+        rows.Add(Caption(detail));
         if (account.Status is AccountStatus.NeedsSignIn needs)
         {
-            card.Children.Add(new TextBlock
-            {
-                Text = string.Format(Strings.Get("AccountsNeedsSignIn"), needs.Reason),
-                TextWrapping = TextWrapping.Wrap,
-                Foreground = CriticalBrush,
-            });
+            var problem = Line(string.Format(Strings.Get("AccountsNeedsSignIn"), needs.Reason));
+            problem.Foreground = CriticalBrush;
+            rows.Add(problem);
         }
 
         var buttons = Row();
         if (account.Status is AccountStatus.NeedsSignIn)
-            buttons.Children.Add(Act("AccountsSignInAgain", () => SignInAgain(account), name: Name("AccountsSignInAgain", account)));
+            buttons.Children.Add(Act("AccountsSignInAgain", () => SignInAgain(account), name: Name("AccountsSignInAgain", account), primary: true));
         if (UsesPassword(account))
             buttons.Children.Add(Act("AccountsChangePassword", () => ChangePassword(account), name: Name("AccountsChangePassword", account)));
         if (!account.IsSyncAccount && account.Mail != MailAccessKind.Local)
             buttons.Children.Add(Act("AccountsMakeSync", () => MakeSync(account), name: Name("AccountsMakeSync", account)));
         buttons.Children.Add(Act("AccountsRemove", () => Remove(account), name: Name("AccountsRemove", account)));
-        card.Children.Add(buttons);
-        return card;
+        rows.Add(buttons);
+        return Card(account.Address, [.. rows]);
     }
 
     // Each button names its account, so a screen reader can tell them apart.
@@ -186,7 +182,7 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
                 deferral.Complete();
             }
         };
-        await dialog.ShowAsync();
+        await Show(dialog);
         // The recovery code goes up only now, once this dialog has gone: WinUI refuses a second one.
         if (added is not null)
         {
