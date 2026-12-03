@@ -10,7 +10,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use ammonia::{Builder, Url};
 
@@ -34,6 +34,10 @@ pub(crate) struct Cleaned {
     /// With the links' real addresses.
     pub html: String,
     pub remote_images: u32,
+    /// Where the images that were counted would load from, as the browser writes them: img src and
+    /// srcset, the background attribute and CSS url() in image properties, http and https only.
+    /// Listed whether or not they were let through.
+    pub image_addresses: Vec<String>,
     pub links: Vec<LinkInfo>,
     /// The email sets text or background colours of its own, in markup or in CSS.
     pub own_colours: bool,
@@ -88,7 +92,18 @@ fn font_size(value: &str) -> Option<Cow<'_, str>> {
 }
 
 pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
-    let budget = bound::Budget::new();
+    run(html, mode, cids, false, bound::Budget::new())
+}
+
+/// An email's HTML, with its remote images kept in the markup when `images` is set. Only the image
+/// positions change: no script, frame, link target, form, import or font comes back.
+pub(crate) fn clean_email(html: &str, cids: Arc<Cids>, images: bool) -> Cleaned {
+    run(html, Mode::Email, cids, images, bound::Budget::new())
+}
+
+fn run(html: &str, mode: Mode, cids: Arc<Cids>, images: bool, budget: bound::Budget) -> Cleaned {
+    let images = images && mode == Mode::Email;
+    let found = Arc::new(Mutex::new(Vec::new()));
     let (html, mut shortened) = bound::bound(html, &budget, mode == Mode::Fragment);
     let html = html.as_str();
     let remote = Arc::new(AtomicU32::new(0));
@@ -151,20 +166,23 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
     }
     let counter = remote.clone();
     let own = colours.clone();
+    let seen = found.clone();
     let src_remote = AtomicBool::new(false);
     let has_srcset = AtomicBool::new(false);
     body.set_tag_attribute_value("img", "data-end", "");
     body.attribute_filter(move |tag, attr, value| match (tag, attr) {
         ("img", "src") => {
             // Counted once per element, at its end marker below.
-            let found = AtomicU32::new(0);
-            let kept = image(value, &cids, &found);
-            src_remote.store(found.load(Ordering::Relaxed) > 0, Ordering::Relaxed);
+            let counted = AtomicU32::new(0);
+            let kept = image(value, &cids, &counted, &seen, images);
+            src_remote.store(counted.load(Ordering::Relaxed) > 0, Ordering::Relaxed);
             kept
         }
         ("img", "srcset") => {
             has_srcset.store(srcset_remote(value), Ordering::Relaxed);
-            None
+            let (kept, addresses) = srcset_images(value);
+            seen.lock().unwrap().extend(addresses);
+            kept.filter(|_| images).map(Cow::Owned)
         }
         // Set on every img, so the filter sees it after the element's own attributes.
         ("img", "data-end") => {
@@ -179,7 +197,9 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
             if is_remote(value) {
                 counter.fetch_add(1, Ordering::Relaxed);
             }
-            None
+            let url = web_url(value)?;
+            seen.lock().unwrap().push(url.to_string());
+            images.then(|| Cow::Owned(url.into()))
         }
         ("a", "href") => link(value),
         ("font", "size") if mode == Mode::Fragment => font_size(value),
@@ -190,8 +210,9 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
             Some(Cow::Borrowed(value))
         }
         (_, "style") => {
-            let style = css::declarations(value, mode);
+            let style = css::declarations(value, mode, images);
             counter.fetch_add(style.remote, Ordering::Relaxed);
+            seen.lock().unwrap().extend(style.images);
             if style.colour {
                 own.store(true, Ordering::Relaxed);
             }
@@ -202,8 +223,9 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
     let mut html_out = String::new();
     if mode == Mode::Email && html.to_ascii_lowercase().contains("<style") {
         for sheet in style_blocks(html) {
-            let sheet = css::sheet(&sheet);
+            let sheet = css::sheet(&sheet, images);
             remote.fetch_add(sheet.remote, Ordering::Relaxed);
+            found.lock().unwrap().extend(sheet.images);
             if sheet.colour {
                 colours.store(true, Ordering::Relaxed);
             }
@@ -221,7 +243,11 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
         body_html
     });
     let (links, anchors) = links(&html_out);
+    let mut image_addresses = std::mem::take(&mut *found.lock().unwrap());
+    let mut once = HashSet::new();
+    image_addresses.retain(|a| once.insert(a.clone()));
     Cleaned {
+        image_addresses,
         links,
         anchors,
         html: html_out,
@@ -313,7 +339,13 @@ fn plain_media(m: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || " ():,-.".contains(c))
 }
 
-fn image<'a>(src: &'a str, cids: &Cids, remote: &AtomicU32) -> Option<Cow<'a, str>> {
+fn image<'a>(
+    src: &'a str,
+    cids: &Cids,
+    remote: &AtomicU32,
+    found: &Mutex<Vec<String>>,
+    keep: bool,
+) -> Option<Cow<'a, str>> {
     let src = src.trim();
     let lower = src.to_ascii_lowercase();
     if let Some(id) = lower.strip_prefix("cid:") {
@@ -324,19 +356,23 @@ fn image<'a>(src: &'a str, cids: &Cids, remote: &AtomicU32) -> Option<Cow<'a, st
     }
     if is_remote(&lower) {
         remote.fetch_add(1, Ordering::Relaxed);
+        if let Some(url) = web_url(src) {
+            found.lock().unwrap().push(url.to_string());
+            return keep.then(|| Cow::Owned(url.into()));
+        }
     }
     None
 }
 
-/// Whether a srcset names an image that is not inside the email. Candidates are read as a browser
-/// does: an address runs to the next space, and one that ends in a comma has no descriptors, so
-/// the commas inside a data: address do not split it.
-fn srcset_remote(srcset: &str) -> bool {
+/// The candidates of a srcset as a browser reads them: an address runs to the next space, and one
+/// that ends in a comma has no descriptors, so the commas inside a data: address do not split it.
+fn srcset_candidates(srcset: &str) -> Vec<(&str, &str)> {
+    let mut out = Vec::new();
     let mut rest = srcset;
     loop {
         rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == ',');
         if rest.is_empty() {
-            return false;
+            return out;
         }
         let end = rest
             .find(|c: char| c.is_ascii_whitespace())
@@ -344,14 +380,64 @@ fn srcset_remote(srcset: &str) -> bool {
         let (url, after) = rest.split_at(end);
         rest = after;
         let address = url.trim_end_matches(',');
+        let mut descriptor = "";
         if address.len() == url.len() {
-            rest = rest.find(',').map_or("", |i| &rest[i + 1..]);
+            let stop = rest.find(',').unwrap_or(rest.len());
+            descriptor = rest[..stop].trim();
+            rest = &rest[(stop + 1).min(rest.len())..];
         }
-        let lower = address.to_ascii_lowercase();
-        if !(lower.starts_with("data:") || lower.starts_with("cid:")) {
-            return true;
-        }
+        out.push((address, descriptor));
     }
+}
+
+/// Whether a srcset names an image that is not inside the email.
+fn srcset_remote(srcset: &str) -> bool {
+    srcset_candidates(srcset).iter().any(|(address, _)| {
+        let lower = address.to_ascii_lowercase();
+        !(lower.starts_with("data:") || lower.starts_with("cid:"))
+    })
+}
+
+/// A srcset cut down to its web candidates, each written as the browser will request it, and
+/// their addresses. A candidate the browser would drop, or whose descriptor is not a plain width
+/// or density, is dropped.
+fn srcset_images(srcset: &str) -> (Option<String>, Vec<String>) {
+    let mut kept = Vec::new();
+    let mut addresses = Vec::new();
+    for (address, descriptor) in srcset_candidates(srcset) {
+        let number = descriptor.strip_suffix(['x', 'w']).unwrap_or(descriptor);
+        let plain = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+        if !descriptor.is_empty() && !plain {
+            continue;
+        }
+        let Some(url) = web_url(address) else {
+            continue;
+        };
+        let url = String::from(url);
+        // A trailing comma would end the candidate early.
+        if url.ends_with(',') {
+            continue;
+        }
+        kept.push(format!("{url} {descriptor}").trim_end().to_string());
+        addresses.push(url);
+    }
+    ((!kept.is_empty()).then(|| kept.join(", ")), addresses)
+}
+
+/// An address on the web: http or https, written out in full with a host, in the form the browser
+/// will request it. `https:page` and `//host/page` are relative to the page and are not one.
+pub(super) fn web_url(src: &str) -> Option<Url> {
+    let s: String = src
+        .trim_matches(|c| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    let lower = s.to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+        return None;
+    }
+    let url = Url::parse(&s).ok()?;
+    (url.has_host() && url.username().is_empty() && url.password().is_none()).then_some(url)
 }
 
 /// An address on the network, as opposed to one inside the email or the document. Browsers read

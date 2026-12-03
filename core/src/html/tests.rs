@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::{clean, to_text, Cleaned, Mode};
+use super::{bound::Budget, clean, clean_email, run, to_text, Cleaned, Mode};
 
 fn email(html: &str) -> Cleaned {
     clean(html, Mode::Email, Arc::default())
@@ -1652,7 +1652,15 @@ fn a_long_table_without_end_tags_is_not_shortened() {
     let rows: String = (0..30_000)
         .map(|k| format!("<tr><td>r{k}<td>c<td>d"))
         .collect();
-    let c = email(&format!("<table>{rows}</table><p>END-MARKER"));
+    // The limits on work still apply; a loaded machine must not cut it short by the clock.
+    let html = format!("<table>{rows}</table><p>END-MARKER");
+    let c = run(
+        &html,
+        Mode::Email,
+        Arc::default(),
+        false,
+        Budget::unlimited(),
+    );
     assert!(!c.shortened);
     assert!(c.html.contains("END-MARKER"));
 }
@@ -2062,4 +2070,152 @@ fn marks_in_attribute_values_are_capped_the_same_way() {
     let c = fragment(&format!("<p title=\"a{}\">x</p>", grave_run(100)));
     assert_eq!(marks_in(&c.html), 30, "{}", c.html);
     assert!(c.shortened);
+}
+
+fn allowed(html: &str) -> Cleaned {
+    clean_email(html, Arc::default(), true)
+}
+
+#[test]
+fn allowed_images_stay_in_image_positions() {
+    let html = "<img src=\"HTTP://a.example/p.png?x=1&amp;y=2\" alt=\"i\">\
+                <img srcset=\"https://b.example/s.png 2x, //c.example/r.png 1x, data:image/gif;base64,R0lGOD 3x, \
+                https://d.example/w.png 640w, https://e.example/bad.png wide, ftp://f.example/x.png\">\
+                <table><tr><td background=\"https://g.example/bg.png\">cell</td></tr></table>\
+                <p style=\"background-image:url('https://h.example/a.png');color:#222\">t</p>\
+                <p style=\"background:#fff url(https://i.example/b.png) no-repeat\">t</p>\
+                <p style=\"list-style-image:url(https://j.example/l.png)\">t</p>\
+                <style>.k{background:url(\"https://k.example/s.png\")}@media print{.k{border-image:url(https://l.example/b.png) 30}}</style>";
+    let c = allowed(html);
+    assert_eq!(
+        c.image_addresses,
+        [
+            // Style blocks are written ahead of the body.
+            "https://k.example/s.png",
+            "https://l.example/b.png",
+            "http://a.example/p.png?x=1&y=2",
+            "https://b.example/s.png",
+            "https://d.example/w.png",
+            "https://g.example/bg.png",
+            "https://h.example/a.png",
+            "https://i.example/b.png",
+            "https://j.example/l.png",
+        ]
+    );
+    for kept in [
+        "src=\"http://a.example/p.png?x=1&amp;y=2\"",
+        "srcset=\"https://b.example/s.png 2x, https://d.example/w.png 640w\"",
+        "background=\"https://g.example/bg.png\"",
+        "url(&quot;https://h.example/a.png&quot;)",
+        "url(https://i.example/b.png)",
+        "url(https://j.example/l.png)",
+        "url(\"https://k.example/s.png\")",
+        "url(https://l.example/b.png)",
+    ] {
+        assert!(c.html.contains(kept), "{kept} in {}", c.html);
+    }
+    for gone in ["c.example", "e.example", "f.example", "base64"] {
+        assert!(!c.html.contains(gone), "{gone} in {}", c.html);
+    }
+
+    // The same email without the flag lists the same addresses and keeps none of them.
+    let off = email(html);
+    assert_eq!(off.image_addresses, c.image_addresses);
+    assert_eq!(off.remote_images, c.remote_images);
+    assert!(!off.html.contains("example"), "{}", off.html);
+}
+
+#[test]
+fn only_http_and_https_addresses_are_allowed_as_images() {
+    for src in [
+        "//a.example/p.png",
+        "\\\\a.example/p.png",
+        "ftp://a.example/p.png",
+        "file:///c:/p.png",
+        "javascript:alert(1)",
+        "data:text/html,<script>alert(1)</script>",
+        "https:a.example/p.png",
+        "http:///",
+        "https://user:pw@a.example/p.png",
+        "/p.png",
+        "p.png",
+    ] {
+        let c = allowed(&format!("<img src=\"{src}\"><td background=\"{src}\">"));
+        assert!(!c.html.contains("src"), "{src}: {}", c.html);
+        assert!(!c.html.contains("background"), "{src}: {}", c.html);
+        assert!(c.image_addresses.is_empty(), "{src}");
+    }
+    let c = allowed(
+        "<img src=\"data:image/png;base64,AAAA\"><img srcset=\"data:image/png;base64,AAAA 1x\">",
+    );
+    assert!(
+        c.html.contains("src=\"data:image/png;base64,AAAA\""),
+        "{}",
+        c.html
+    );
+    assert!(!c.html.contains("srcset"), "{}", c.html);
+    assert!(c.image_addresses.is_empty());
+}
+
+#[test]
+fn allowing_images_brings_nothing_else_back() {
+    let blocked = "<script src=\"https://a.example/s.js\"></script>\
+        <iframe src=\"https://a.example/f\"></iframe><embed src=\"https://a.example/e\">\
+        <object data=\"https://a.example/o\"></object><link rel=\"stylesheet\" href=\"https://a.example/c.css\">\
+        <base href=\"https://a.example/\"><meta http-equiv=\"refresh\" content=\"0;url=https://a.example/\">\
+        <form action=\"https://a.example/post\"><input type=\"image\" src=\"https://a.example/i.png\"></form>\
+        <video src=\"https://a.example/v\" poster=\"https://a.example/p.png\"><source src=\"https://a.example/v2\"></video>\
+        <audio src=\"https://a.example/a\"></audio>\
+        <picture><source srcset=\"https://a.example/s.png\"><img longdesc=\"https://a.example/d\" lowsrc=\"https://a.example/l.png\"></picture>\
+        <svg><image href=\"https://a.example/x.png\"></image><use href=\"https://a.example/u.svg#a\"></use></svg>\
+        <style>@import url(https://a.example/i.css);@font-face{font-family:f;src:url(https://a.example/f.woff)}\
+        p{cursor:url(https://a.example/c.cur),auto}q{content:url(https://a.example/c.png)}\
+        r{mask-image:url(https://a.example/m.png)}s{filter:url(https://a.example/f.svg#x)}\
+        t{background:image-set(url(https://a.example/1.png) 1x)}u{--x:url(https://a.example/v.png)}\
+        v{behavior:url(https://a.example/b.htc)}w{background-image:cross-fade(url(https://a.example/c.png),url(https://a.example/d.png))}</style>\
+        <p style=\"cursor:url(https://a.example/c.cur),auto;mask:url(https://a.example/m.png);\
+        background:image(https://a.example/x.png);background:-webkit-image-set(url(https://a.example/y.png) 1x)\">t</p>\
+        <a href=\"https://a.example/p\" target=\"_blank\">link</a>";
+    let on = allowed(blocked);
+    let off = email(blocked);
+    assert_eq!(on.html, off.html);
+    assert_eq!(on.links.len(), off.links.len());
+    assert!(on.image_addresses.is_empty(), "{:?}", on.image_addresses);
+    for gone in [
+        "script",
+        "iframe",
+        "embed",
+        "object",
+        "stylesheet",
+        "base",
+        "refresh",
+        "action",
+        "poster",
+        "@import",
+        "font-face",
+        "cursor",
+        "mask",
+        "filter",
+        "behavior",
+        "image-set",
+        "cross-fade",
+        "target",
+    ] {
+        assert!(!on.html.contains(gone), "{gone} in {}", on.html);
+    }
+}
+
+#[test]
+fn the_flag_does_not_reach_pasted_or_quoted_html() {
+    let html = "<img src=\"https://a.example/p.png\" srcset=\"https://a.example/q.png 2x\">\
+                <p style=\"background:url(https://a.example/b.png)\">t</p>";
+    let c = run(html, Mode::Fragment, Arc::default(), true, Budget::new());
+    assert!(!c.html.contains("example"), "{}", c.html);
+}
+
+#[test]
+fn an_address_is_listed_once() {
+    let c = allowed("<img src=\"https://a.example/p.png\"><img src=\"https://a.example/p.png\"><img srcset=\"https://a.example/p.png 1x\">");
+    assert_eq!(c.image_addresses, ["https://a.example/p.png"]);
+    assert_eq!(c.remote_images, 3);
 }

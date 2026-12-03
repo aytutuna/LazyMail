@@ -727,15 +727,21 @@ fn write(dom: &Dom, opts: Opts, input: usize) -> (String, bool) {
 }
 
 /// The time one call may spend, shared by everything it does.
-pub(super) struct Budget(Instant);
+pub(super) struct Budget(Option<Instant>);
 
 impl Budget {
     pub(super) fn new() -> Budget {
-        Budget(Instant::now())
+        Budget(Some(Instant::now()))
+    }
+
+    /// For tests of the other limits, which a loaded machine would otherwise cut short.
+    #[cfg(test)]
+    pub(super) fn unlimited() -> Budget {
+        Budget(None)
     }
 
     fn spent(&self) -> bool {
-        self.0.elapsed() >= MAX_TIME
+        self.0.is_some_and(|start| start.elapsed() >= MAX_TIME)
     }
 }
 

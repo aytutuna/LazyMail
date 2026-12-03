@@ -9,19 +9,24 @@ use cssparser::{
     TokenSerializationType,
 };
 
-use super::{is_remote, Mode};
+use super::{is_remote, web_url, Mode};
 
 pub(super) struct Css {
     pub text: String,
-    /// Remote images named by the declarations that were dropped.
+    /// Remote images named by the declarations that were dropped or let through.
     pub remote: u32,
+    /// The web addresses of those images in image properties, as the browser writes them.
+    pub images: Vec<String>,
     /// A kept declaration sets a text or background colour.
     pub colour: bool,
 }
 
 struct Cx {
     mode: Mode,
+    /// Declarations that load web images in image properties stay.
+    images: bool,
     remote: u32,
+    found: Vec<String>,
     colour: bool,
 }
 
@@ -181,18 +186,36 @@ fn only_string<'a>(inner: &'a [Node]) -> Option<&'a str> {
     }
 }
 
+/// Properties whose `url()` is a picture to draw, which an email may be allowed to load.
+fn image_property(name: &str) -> bool {
+    matches!(
+        name,
+        "background"
+            | "background-image"
+            | "list-style"
+            | "list-style-image"
+            | "border-image"
+            | "border-image-source"
+    )
+}
+
+fn is_web_image(s: &str) -> bool {
+    web_url(s).is_some()
+}
+
 /// What an email may not keep: anything that names an address other than a picture inside the
-/// markup, and the old scripting hooks.
-fn email_bad(name: &str, nodes: &[Node]) -> bool {
+/// markup, and the old scripting hooks. With `web` set, a web address is a picture too.
+fn email_bad(name: &str, nodes: &[Node], web: bool) -> bool {
+    let picture = |u: &str| is_data_image(u) || web && is_web_image(u);
     matches!(unprefixed(name), "behavior" | "binding")
         || any(nodes, &|n| match n {
-            Tok(Token::UnquotedUrl(u)) => !is_data_image(u),
+            Tok(Token::UnquotedUrl(u)) => !picture(u),
             Block(open, inner) => {
                 let Some(f) = function_name(open) else {
                     return matches!(open, Token::CurlyBracketBlock);
                 };
                 if f == "url" {
-                    !only_string(inner).is_some_and(is_data_image)
+                    !only_string(inner).is_some_and(picture)
                 } else {
                     f == "expression" || IMAGE_FUNCTIONS.contains(&unprefixed(&f))
                 }
@@ -224,6 +247,22 @@ fn count_remote(nodes: &[Node]) -> u32 {
             },
         })
         .sum()
+}
+
+/// The web addresses that the urls in the nodes name.
+fn web_images(nodes: &[Node]) -> Vec<String> {
+    let mut out = Vec::new();
+    for n in nodes {
+        match n {
+            Tok(Token::UnquotedUrl(u)) => out.extend(web_url(u).map(String::from)),
+            Tok(_) => {}
+            Block(open, inner) if function_name(open).as_deref() == Some("url") => {
+                out.extend(only_string(inner).and_then(web_url).map(String::from));
+            }
+            Block(_, inner) => out.extend(web_images(inner)),
+        }
+    }
+    out
 }
 
 /// The value without a trailing `!important`, and whether it had one.
@@ -423,6 +462,7 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
         let (nodes, important) = split_important(collect(input, &mut bad));
         let name = lower(&name);
         let fragment = self.cx.mode == Mode::Fragment;
+        let picture = !fragment && image_property(&name);
         let ok = !bad
             && nodes
                 .iter()
@@ -430,10 +470,19 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
             && if fragment {
                 fragment_ok(&name, &nodes)
             } else {
-                !email_bad(&name, &nodes)
+                !email_bad(&name, &nodes, picture)
             };
-        if !ok {
+        let web = if ok && picture {
+            web_images(&nodes)
+        } else {
+            Vec::new()
+        };
+        if !ok || !web.is_empty() {
             self.cx.remote += count_remote(&nodes);
+        }
+        let keep = ok && (web.is_empty() || self.cx.images);
+        self.cx.found.extend(web);
+        if !keep {
             return Ok(None);
         }
         if matches!(
@@ -485,7 +534,7 @@ struct Rules<'c> {
 fn prelude(input: &mut Parser) -> Result<String, ParseError<()>> {
     let mut bad = false;
     let nodes = collect(input, &mut bad);
-    if bad || email_bad("", &nodes) {
+    if bad || email_bad("", &nodes, false) {
         return Err(invalid());
     }
     Ok(render(&nodes))
@@ -558,6 +607,7 @@ fn finish(cx: Cx, css: String) -> Css {
     Css {
         text: css.replace("\\<", "\\3c ").replace('<', "\\3c "),
         remote: cx.remote,
+        images: cx.found,
         colour: cx.colour,
     }
 }
@@ -565,11 +615,13 @@ fn finish(cx: Cx, css: String) -> Css {
 /// A style sheet from a `style` element of an email: the rules that stay, with no external
 /// reference, and the number of images that were dropped. Fonts, imports and every at-rule other
 /// than `@media` go entirely.
-pub(super) fn sheet(css: &str) -> Css {
+pub(super) fn sheet(css: &str, images: bool) -> Css {
     let css = newlines(css);
     let mut cx = Cx {
         mode: Mode::Email,
+        images,
         remote: 0,
+        found: Vec::new(),
         colour: false,
     };
     let mut parser = Parser::new(&css);
@@ -584,11 +636,13 @@ pub(super) fn sheet(css: &str) -> Css {
 }
 
 /// The value of a `style` attribute. In `Mode::Fragment` only the allowed properties stay.
-pub(super) fn declarations(css: &str, mode: Mode) -> Css {
+pub(super) fn declarations(css: &str, mode: Mode, images: bool) -> Css {
     let css = newlines(css);
     let mut cx = Cx {
         mode,
+        images,
         remote: 0,
+        found: Vec::new(),
         colour: false,
     };
     let mut parser = Parser::new(&css);
