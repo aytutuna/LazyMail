@@ -16,23 +16,16 @@ static class AttachmentSaver
         {
             if (AttachmentFile.Warns(name) && !await Confirm(root, name)) return "";
 
+            // Fetched before the picker, so a failure leaves alone the file the person would have replaced.
+            var data = await host.Read(c => c.Attachment(accountId, messageId, attachment.Id));
+
             var picker = new FileSavePicker { SuggestedFileName = AttachmentFile.SuggestedName(name) };
             WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(owner));
             var (label, extension) = AttachmentFile.SaveType(name, Strings.Get("AttachmentAnyFile"));
             picker.FileTypeChoices.Add(label, [extension]);
             if (await picker.PickSaveFileAsync() is not { } file) return "";
 
-            try
-            {
-                var data = await host.Read(c => c.Attachment(accountId, messageId, attachment.Id));
-                await Task.Run(() => AttachmentFile.Save(file.Path, data));
-            }
-            catch (Exception)
-            {
-                // The picker has already made the empty file the person chose.
-                await file.DeleteAsync();
-                throw;
-            }
+            await Task.Run(() => AttachmentFile.Save(file.Path, data));
             return string.Format(Strings.Get("AttachmentSaved"), file.Name);
         }
         catch (Exception)
