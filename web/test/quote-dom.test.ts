@@ -59,7 +59,7 @@ test("stray closing tags in quoted mail stay inside the box", { skip: !chrome },
        const y = [...body.querySelectorAll("div")].find((d) => d.textContent === "y")!;
        document.body.textContent = JSON.stringify({ inside: box.contains(y), top: body.children.length });`,
   );
-  assert.deepEqual(JSON.parse(out), { inside: true, top: 3 });
+  assert.deepEqual(JSON.parse(out), { inside: true, top: 4 });
 });
 
 test("a forward ends with an empty line after the box and sending drops the box", { skip: !chrome }, async () => {
@@ -176,4 +176,58 @@ test("a hostile quote draws nothing above its box", { skip: !chrome }, async () 
   assert.ok(inked > 0, "the control shows what the box has to stop");
   const boxed = await drawn(hostile(true));
   for (let y = 0; y < 395; y++) assert.ok(boxed.white(y), `row ${y} has ink outside the box`);
+});
+
+test("a wide quote scrolls to its end inside the box", { skip: !chrome }, async () => {
+  const wide =
+    `<pre style="white-space:pre">${"x".repeat(1500)}</pre>` +
+    `<table width="2000"><tr><td>cell</td></tr></table>` +
+    `<img width="3000" height="10" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=">`;
+  const out = await inChrome(
+    quote(wide) +
+      `const body = document.createElement("div");
+       body.style.width = "400px";
+       document.body.append(body);
+       appendQuote(body, buildQuote("reply", src));
+       const box = body.querySelector("div[data-quote-box]") as HTMLElement;
+       const before = box.scrollWidth > box.clientWidth;
+       box.scrollLeft = 1e6;
+       document.body.textContent = JSON.stringify({ before, end: box.scrollLeft + box.clientWidth >= box.scrollWidth - 1, moved: box.scrollLeft > 0 });`,
+  );
+  assert.deepEqual(JSON.parse(out), { before: true, end: true, moved: true });
+});
+
+// The attribution is 100 px of white text from 400 px down; nothing may be drawn on it or above it.
+const hostileHead = (box: boolean) => `
+  import { appendQuote, buildQuote } from ${JSON.stringify(join(process.cwd(), "src/quote.ts"))};
+  const html = ${JSON.stringify(
+    `<p style="margin:0;font:48px/48px sans-serif">W${"́".repeat(30)}</p>` +
+      `<div style="position:fixed;top:0;left:0;width:100%;height:60px;background:#000"></div>` +
+      `<div style="margin-top:-300px;height:60px;background:#000"></div>` +
+      `<div style="position:sticky;top:0;height:20px;background:#000;transform:translateY(-350px)"></div>`,
+  )};
+  const spacer = document.createElement("div");
+  spacer.style.height = "400px";
+  document.body.append(spacer);
+  const body = document.createElement("div");
+  document.body.append(body);
+  const src = { from: "a", to: [], cc: [], date: "d", subject: "s", html };
+  const parts = buildQuote("reply", src);
+  if (${box}) {
+    appendQuote(body, parts);
+    const [line, head] = [body.children[0] as HTMLElement, body.children[1] as HTMLElement];
+    line.style.display = "none";
+    head.style.cssText = "margin:0;height:100px;color:#fff";
+  } else {
+    body.innerHTML = '<p style="margin:0;height:100px;color:#fff">x</p>' + parts.body;
+  }
+`;
+
+test("a hostile quote leaves the attribution unpainted", { skip: !chrome }, async () => {
+  const without = await drawn(hostileHead(false));
+  let inked = 0;
+  for (let y = 0; y < 500; y++) if (!without.white(y)) inked++;
+  assert.ok(inked > 0, "the control shows what the box has to stop");
+  const boxed = await drawn(hostileHead(true));
+  for (let y = 0; y < 500; y++) assert.ok(boxed.white(y), `row ${y} has ink over the attribution`);
 });

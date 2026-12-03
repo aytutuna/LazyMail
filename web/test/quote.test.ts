@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildQuote, buildQuotePlain, QUOTE_BOX_STYLE, stripActive, type QuoteSource } from "../src/quote.ts";
+import { buildQuote as parts, buildQuotePlain, QUOTE_BOX_STYLE, stripActive, type QuoteSource } from "../src/quote.ts";
+
+const buildQuote = (...args: Parameters<typeof parts>) => {
+  const q = parts(...args);
+  return q.head + q.body;
+};
 
 const src: QuoteSource = {
   from: "Ana <ana@example.com>",
@@ -20,8 +25,15 @@ test("a reply quotes below an empty line with an attribution", () => {
 });
 
 test("the box clips everything drawn inside it", () => {
-  assert.ok(QUOTE_BOX_STYLE.includes("overflow:clip"));
+  assert.ok(QUOTE_BOX_STYLE.includes("overflow:auto"));
   assert.ok(QUOTE_BOX_STYLE.includes("contain:paint"));
+});
+
+test("the attribution and forward header are not part of the boxed body", () => {
+  const reply = parts("reply", src);
+  assert.ok(reply.head.includes("wrote:") && !reply.body.includes("wrote:"));
+  const fwd = parts("forward", src);
+  assert.ok(fwd.head.includes("From:") && !fwd.body.includes("From:"));
 });
 
 test("a reply to all quotes the same way", () => {
