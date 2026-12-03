@@ -159,7 +159,7 @@
                             <FontIcon Glyph="&#xE8DE;" />
                         </AppBarButton.Icon>
                         <AppBarButton.Flyout>
-                            <MenuFlyout x:Name="MoveMenu" />
+                            <MenuFlyout x:Name="MoveMenu" Opening="OnMoveOpening" />
                         </AppBarButton.Flyout>
                     </AppBarButton>
                     <AppBarButton x:Name="ReadButton" Click="OnToggleRead" ap:AutomationProperties.AutomationId="ToggleRead">

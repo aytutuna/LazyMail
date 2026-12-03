@@ -63,10 +63,12 @@ static class Fixture
         }
         var first = await Time("first page of conversations", c => c.AllThreads("inbox", 0, 50));
         await Time("page at 1000", c => c.AllThreads("inbox", 1000, 50));
-        await Time("first page of messages", c => c.Messages(account, c.Views(account).First(v => v.Role == "inbox").View, 0, 50));
+        await Time("first page of messages", c => c.Messages(account, c.RoleView(account, "inbox")!, 0, 50));
         await Time("search", c => c.Search(account, new SearchRequest(Text: "update", From: null, To: null, Subject: null, FolderId: null, Label: null, After: null, Before: null, HasAttachment: false, Unread: false, Flagged: false, Limit: 50, Offset: 0)));
         var newest = first[0].Thread;
         var messages = await Time("conversation messages", c => c.ThreadMessages(account, newest.ThreadId));
+        // What the page runs when a row is chosen: the view of the role, then the conversation.
+        await Time("open a conversation as the page does", c => c.RoleView(account, "inbox") is null ? [] : c.ThreadMessages(account, newest.ThreadId));
         await Time("one message", c => c.Message(account, messages[^1].Id));
         await Time("cleaned HTML of one message", c => c.MessageHtml(account, messages[^1].Id));
         await Time("views", c => c.Views(account));

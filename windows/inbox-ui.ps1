@@ -129,6 +129,13 @@ try {
     Wait-Until { if (((Item-Like $window (Row-Pattern $subject)).Current.Name -match ', Flagged$') -eq $was) { $true } } 'the flag to turn back' 30 | Out-Null
     Check $true 'Flag again turns it back'
 
+    # The Move menu is filled when it opens, for the conversation that is open then.
+    Invoke-Id $window 'Move'
+    $target = Wait-Until { $window.FindFirst($Descendants, (New-Object Windows.Automation.AndCondition((Condition $AE::NameProperty 'Archive'), (Condition $AE::ControlTypeProperty $ControlType::MenuItem)))) } 'the Move menu to list a folder' 15
+    Check ($null -ne $target) 'the Move menu lists the other folders'
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Wait-Until { -not $window.FindFirst($Descendants, (Condition $AE::ControlTypeProperty $ControlType::MenuItem)) } 'the Move menu to close' 15 | Out-Null
+
     # The same with the keyboard: e archives, z undoes.
     $row = Item-Like $window (Row-Pattern $subject)
     Select-It $row

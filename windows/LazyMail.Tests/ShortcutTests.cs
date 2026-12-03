@@ -25,15 +25,22 @@ public class ShortcutTests
 
     [Theory]
     [InlineData(VirtualKey.I, MailCommand.GoInbox)]
-    [InlineData(VirtualKey.S, MailCommand.GoSent)]
+    [InlineData(VirtualKey.T, MailCommand.GoSent)]
     [InlineData(VirtualKey.D, MailCommand.GoDrafts)]
     [InlineData(VirtualKey.A, MailCommand.GoArchive)]
-    [InlineData(VirtualKey.T, MailCommand.GoTrash)]
     public void GThenALetterGoesToAMailbox(VirtualKey second, MailCommand expected)
     {
         var s = new Shortcuts();
         Assert.Null(s.Press(VirtualKey.G, shift: false));
         Assert.Equal(expected, s.Press(second, shift: false));
+    }
+
+    [Fact]
+    public void GThenSStaysFreeAsInGmailItIsStarred()
+    {
+        var s = new Shortcuts();
+        s.Press(VirtualKey.G, shift: false);
+        Assert.Null(s.Press(VirtualKey.S, shift: false));
     }
 
     [Fact]

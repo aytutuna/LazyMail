@@ -16,7 +16,7 @@ static class RowMessages
             if (!everyCopy && role is not ("trash" or "junk"))
                 return c.ThreadMessages(row.AccountId, row.ThreadId).ToList();
             // A role the account has no view for holds none of its messages.
-            var view = c.Views(row.AccountId).FirstOrDefault(v => v.Role == role)?.View;
+            var view = c.RoleView(row.AccountId, role);
             if (view is null) return [];
             return (everyCopy ? c.ViewThreadCopies(row.AccountId, view, row.ThreadId) : c.ViewThreadMessages(row.AccountId, view, row.ThreadId)).ToList();
         });

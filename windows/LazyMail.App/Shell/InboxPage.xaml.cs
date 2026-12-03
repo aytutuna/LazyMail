@@ -285,7 +285,6 @@ public sealed partial class InboxPage : Page
         NoMessage.Visibility = Visibility.Collapsed;
         thread.Visibility = Visibility.Visible;
         UpdateButtons();
-        _ = FillMoveMenu(row);
         await thread.Open(row, role);
     }
 
@@ -359,18 +358,26 @@ public sealed partial class InboxPage : Page
         ReadButton.Label = Strings.Get(open?.Unread > 0 ? "ReadButtonRead" : "ReadButtonUnread");
     }
 
-    async Task FillMoveMenu(MailRow row)
+    // The folders are read when the menu opens, for the row that is open then.
+    async void OnMoveOpening(object? sender, object e)
     {
+        MoveMenu.Items.Clear();
+        if (open is not { } row) return;
+        var from = role;
         try
         {
-            var targets = await source.MoveTargets(row.AccountId, role);
+            var targets = await source.MoveTargets(row.AccountId, from);
             if (open != row) return;
-            MoveMenu.Items.Clear();
             foreach (var (name, folderId) in targets)
             {
                 var item = new MenuFlyoutItem { Text = name };
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, name);
-                item.Click += async (_, _) => await Act(row, Strings.Get("StatusMoved"), r => actions.Move(r, role, folderId));
+                item.Click += async (_, _) =>
+                {
+                    // A menu left open while another conversation was chosen must not move the old one.
+                    if (open is not { } current || current.Key != row.Key || current.AccountId != row.AccountId) return;
+                    await Act(row, Strings.Get("StatusMoved"), r => actions.Move(r, from, folderId));
+                };
                 MoveMenu.Items.Add(item);
             }
         }
@@ -454,15 +461,17 @@ public sealed partial class InboxPage : Page
 
     async Task Forever(MailRow row)
     {
-        if (await Confirm(Strings.Get("ForeverTitle"), Strings.Get("ForeverBody"), Strings.Get("ForeverDelete")))
+        if (await Confirm(Strings.Get("ForeverTitle"), Strings.Get(row.Single ? "ForeverBody" : "ForeverBodyThread"), Strings.Get("ForeverDelete")))
             await Act(row, Strings.Get("StatusDeleted"), r => actions.DeleteForever(r, role));
     }
 
     async void OnEmptyTrash(object sender, RoutedEventArgs e)
     {
-        if (!await Confirm(Strings.Get("EmptyTrashTitle"), Strings.Get("EmptyTrashBody"), Strings.Get("EmptyTrashDo"))) return;
         try
         {
+            var folders = await actions.TrashFolders();
+            var body = Strings.Get("EmptyTrashBody") + string.Concat(folders.Select(f => "\n" + string.Format(Strings.Get("EmptyTrashLine"), f.Address, f.Folder, f.Count)));
+            if (!await Confirm(Strings.Get("EmptyTrashTitle"), body, Strings.Get("EmptyTrashDo"))) return;
             var failed = await actions.EmptyTrash();
             Say(failed.Count == 0
                 ? Strings.Get("StatusTrashEmptied")
@@ -616,7 +625,6 @@ public sealed partial class InboxPage : Page
             case MailCommand.GoSent: SetRole("sent"); break;
             case MailCommand.GoDrafts: SetRole("drafts"); break;
             case MailCommand.GoArchive: SetRole("archive"); break;
-            case MailCommand.GoTrash: SetRole("trash"); break;
         }
     }
 

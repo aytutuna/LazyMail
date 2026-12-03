@@ -18,10 +18,10 @@ public enum MailCommand
     GoSent,
     GoDrafts,
     GoArchive,
-    GoTrash,
 }
 
-// The Gmail-style single keys of the message list. Reply, compose and search keys come with the
+// The Gmail-style single keys of the message list (g then t is Sent, as in Gmail; g then s is
+// Starred there and stays free here). Reply, compose and search keys come with the
 // screens they open.
 sealed class Shortcuts
 {
@@ -46,10 +46,9 @@ sealed class Shortcuts
             return key switch
             {
                 VirtualKey.I => MailCommand.GoInbox,
-                VirtualKey.S => MailCommand.GoSent,
+                VirtualKey.T => MailCommand.GoSent,
                 VirtualKey.D => MailCommand.GoDrafts,
                 VirtualKey.A => MailCommand.GoArchive,
-                VirtualKey.T => MailCommand.GoTrash,
                 _ => null,
             };
         }

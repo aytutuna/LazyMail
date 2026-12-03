@@ -123,6 +123,16 @@ sealed class MailActions(CoreHost host)
         });
     }
 
+    // The Trash folder of each account that has one, with what it holds, for the person to read before emptying.
+    public Task<List<(string Address, string Folder, uint Count)>> TrashFolders() => host.Read(c =>
+    {
+        var found = new List<(string, string, uint)>();
+        foreach (var account in c.Accounts())
+            if (c.Views(account.Id).FirstOrDefault(v => v.Role == "trash") is { } trash)
+                found.Add((account.Address, trash.Name, trash.Total));
+        return found;
+    });
+
     // Empties the Trash of every account after the person has confirmed, each account on its own,
     // and returns the addresses of the accounts that could not be emptied.
     public async Task<List<string>> EmptyTrash()
@@ -134,8 +144,8 @@ sealed class MailActions(CoreHost host)
             {
                 await host.Write(account.Id, core =>
                 {
-                    // The folder the Trash list shows, which Views picks by name without regard to case.
-                    if (core.Views(account.Id).FirstOrDefault(v => v.Role == "trash")?.View is uniffi.lazymail_core.MailView.Folder trash)
+                    // The folder the Trash list shows.
+                    if (core.RoleView(account.Id, "trash") is uniffi.lazymail_core.MailView.Folder trash)
                         core.EmptyFolder(account.Id, trash.Id, true);
                     return 0;
                 });

@@ -36,10 +36,10 @@ sealed class InboxSource(CoreHost host)
             var found = new List<(string Account, MessageSummary Message)>();
             foreach (var account in c.Accounts())
             {
-                var view = c.Views(account.Id).FirstOrDefault(v => v.Role == role);
+                var view = c.RoleView(account.Id, role);
                 if (view is null) continue;
                 position.TryGetValue(account.Id, out var from);
-                foreach (var m in c.Messages(account.Id, view.View, (uint)from, (uint)limit))
+                foreach (var m in c.Messages(account.Id, view, (uint)from, (uint)limit))
                     found.Add((account.Id, m));
             }
             return found;
@@ -55,7 +55,7 @@ sealed class InboxSource(CoreHost host)
         var targets = new List<(string, long)>();
         foreach (var v in c.Views(accountId))
         {
-            if (v.Role == from || v.Role == "all" || v.Name == SettingsFolder) continue;
+            if (v.Role == from || v.Role == "all" || string.Equals(v.Name, SettingsFolder, StringComparison.OrdinalIgnoreCase)) continue;
             // TODO(4b): moving to a Gmail label comes with the label slice.
             long? id = v.View switch
             {

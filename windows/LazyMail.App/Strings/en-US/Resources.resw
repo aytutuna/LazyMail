@@ -299,9 +299,11 @@
   <data name="StatusBusy" xml:space="preserve"><value>Alazy is busy with this account. Press Undo again in a moment.</value></data>
   <data name="ForeverTitle" xml:space="preserve"><value>Delete for good?</value></data>
   <data name="ForeverBody" xml:space="preserve"><value>This cannot be undone. The message is removed from the mail server too.</value></data>
+  <data name="ForeverBodyThread" xml:space="preserve"><value>This cannot be undone. Every message of the conversation in this folder is removed from the mail server too.</value></data>
   <data name="ForeverDelete" xml:space="preserve"><value>Delete forever</value></data>
   <data name="EmptyTrashTitle" xml:space="preserve"><value>Empty Trash?</value></data>
-  <data name="EmptyTrashBody" xml:space="preserve"><value>Every message in the Trash of every account is deleted for good. This cannot be undone.</value></data>
+  <data name="EmptyTrashBody" xml:space="preserve"><value>These folders are emptied and their messages deleted for good. This cannot be undone.</value></data>
+  <data name="EmptyTrashLine" xml:space="preserve"><value>{0}: {1}, {2} messages</value></data>
   <data name="EmptyTrashDo" xml:space="preserve"><value>Empty Trash</value></data>
   <data name="MessageHeaderName" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="MessageLoadFailed" xml:space="preserve"><value>This message could not be loaded.</value></data>
