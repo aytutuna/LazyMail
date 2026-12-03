@@ -51,19 +51,12 @@ sealed class InboxSource(CoreHost host)
     // folders the person sees, leaving out Alazy's settings folder and Gmail's All Mail.
     public Task<List<(string Name, long FolderId)>> MoveTargets(string accountId, string from) => host.Read(c =>
     {
-        var folders = c.Folders(accountId);
         var targets = new List<(string, long)>();
-        foreach (var v in c.Views(accountId))
+        // TODO(4b): moving to a Gmail label comes with the label slice.
+        foreach (var f in c.FolderList(accountId))
         {
-            if (v.Role == from || v.Role == "all" || string.Equals(v.Name, SettingsFolder, StringComparison.OrdinalIgnoreCase)) continue;
-            // TODO(4b): moving to a Gmail label comes with the label slice.
-            long? id = v.View switch
-            {
-                uniffi.lazymail_core.MailView.Inbox => folders.FirstOrDefault(f => f.Role == "inbox")?.Id,
-                uniffi.lazymail_core.MailView.Folder f => f.Id,
-                _ => null,
-            };
-            if (id is { } folder) targets.Add((v.Name, folder));
+            if (f.Role == from || f.Role == "all" || string.Equals(f.Name, SettingsFolder, StringComparison.OrdinalIgnoreCase)) continue;
+            targets.Add((f.Name, f.Id));
         }
         return targets;
     });
