@@ -43,6 +43,7 @@ public sealed partial class InboxPage : Page
     // Actions that are still running, and whether the core changed under them meanwhile. A list
     // read while a row is on its way out would bring the row back.
     int acting;
+    int actions;
     bool stale;
 
     public InboxPage()
@@ -186,28 +187,30 @@ public sealed partial class InboxPage : Page
     async Task Refresh()
     {
         if (!ready) return;
-        if (acting > 0)
-        {
-            stale = true;
-            return;
-        }
         Pager<MailRow>.Top? top;
-        try
+        while (true)
         {
-            top = await pager.FetchTop();
+            if (acting > 0)
+            {
+                stale = true;
+                return;
+            }
+            var started = actions;
+            try
+            {
+                top = await pager.FetchTop();
+            }
+            catch (Exception)
+            {
+                // The next change brings another try.
+                return;
+            }
+            // Rows can be clicked while the core answers; only the list change itself is quiet.
+            if (!ready) return;
+            // An action that began, even one that has finished since, may have taken a row the read still holds.
+            if (actions == started) break;
         }
-        catch (Exception)
-        {
-            // The next change brings another try.
-            return;
-        }
-        // Rows can be clicked while the core answers; only the list change itself is quiet.
-        if (!ready) return;
-        if (acting > 0)
-        {
-            stale = true;
-            return;
-        }
+        MailRow? news = null;
         quiet = true;
         try
         {
@@ -220,6 +223,8 @@ public sealed partial class InboxPage : Page
             {
                 if (pager.Items.FirstOrDefault(r => r.Key == key) is { } row)
                 {
+                    // New mail in the open conversation shows in the pane too.
+                    news = row.MessageId != open.MessageId || row.Count != open.Count ? row : null;
                     List.SelectedItem = row;
                     open = row;
                     UpdateButtons();
@@ -235,6 +240,7 @@ public sealed partial class InboxPage : Page
             quiet = false;
         }
         AfterLoad();
+        if (news is not null) await thread.Open(news, role);
         await UpdateCount();
     }
 
@@ -378,6 +384,7 @@ public sealed partial class InboxPage : Page
     // work fails the list is brought back from the core.
     async Task Act(MailRow row, string said, Func<MailRow, Task> work)
     {
+        actions++;
         quiet = true;
         MailRow? next;
         try
