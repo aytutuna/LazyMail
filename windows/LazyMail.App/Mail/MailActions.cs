@@ -145,6 +145,8 @@ sealed class MailActions(CoreHost host)
                 failed.Add(account.Address);
             }
         }
+        // Entries of an earlier trashing point at mail that is gone now.
+        undo.Forget();
         return failed;
     }
 
@@ -163,14 +165,14 @@ sealed class MailActions(CoreHost host)
         return await undo.Undo(Revert);
     }
 
-    async Task Revert(string accountId, long entryId)
+    async Task<bool> Revert(string accountId, long entryId)
     {
         for (var attempt = 0; ; attempt++)
         {
             try
             {
                 await host.Write(accountId, core => core.ActionUndo(accountId, entryId));
-                return;
+                return true;
             }
             catch (CoreException.Busy) when (attempt < 4)
             {
@@ -178,8 +180,8 @@ sealed class MailActions(CoreHost host)
             }
             catch (CoreException.NotFound)
             {
-                // Put back already, or past its 30 days.
-                return;
+                // Put back already, purged with the Trash, or past its 30 days.
+                return false;
             }
         }
     }

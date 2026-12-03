@@ -8,12 +8,15 @@ public class UndoStackTests
         public List<(string Account, long Entry)> Done { get; } = [];
         public TaskCompletionSource? Hold { get; set; }
         public long? FailOn { get; set; }
+        public HashSet<long> Gone { get; } = [];
 
-        public async Task Revert(string account, long entry)
+        public async Task<bool> Revert(string account, long entry)
         {
             if (Hold is { } hold) await hold.Task;
             if (FailOn == entry) throw new InvalidOperationException("failed");
+            if (Gone.Contains(entry)) return false;
             Done.Add((account, entry));
+            return true;
         }
     }
 
@@ -91,5 +94,26 @@ public class UndoStackTests
         reverts.Hold = null;
         Assert.Equal(UndoOutcome.Done, await stack.Undo(reverts.Revert));
         Assert.Equal([("a", 1L), ("a", 2L)], reverts.Done);
+    }
+
+    [Fact]
+    public async Task EntriesTheCoreNoLongerHasAreNotReportedAsUndone()
+    {
+        var stack = new UndoStack();
+        var reverts = new Reverts { Gone = { 1, 2 } };
+        stack.Record("a", [1, 2]);
+        Assert.Equal(UndoOutcome.Nothing, await stack.Undo(reverts.Revert));
+        Assert.Empty(reverts.Done);
+        Assert.Equal(UndoOutcome.Nothing, await stack.Undo(reverts.Revert));
+    }
+
+    [Fact]
+    public async Task AForgottenActionIsNotUndone()
+    {
+        var stack = new UndoStack();
+        var reverts = new Reverts();
+        stack.Record("a", [1]);
+        stack.Forget();
+        Assert.Equal(UndoOutcome.Nothing, await stack.Undo(reverts.Revert));
     }
 }

@@ -27,20 +27,26 @@ sealed class UndoStack
         last = list.Count > 0 ? new Batch(accountId, list) : null;
     }
 
-    // Puts the newest entry back first. An entry that fails stays, with the ones before it, for another try.
-    public async Task<UndoOutcome> Undo(Func<string, long, Task> revert)
+    // What the last action wrote is no longer worth undoing, as after the Trash was emptied.
+    public void Forget() => last = null;
+
+    // Puts the newest entry back first. An entry that fails stays, with the ones before it, for
+    // another try. An entry the core no longer has (revert says false) is dropped; when none
+    // could be put back, nothing was undone.
+    public async Task<UndoOutcome> Undo(Func<string, long, Task<bool>> revert)
     {
         if (Interlocked.Exchange(ref running, 1) == 1) return UndoOutcome.Running;
         try
         {
             if (last is not { } batch) return UndoOutcome.Nothing;
+            var restored = false;
             while (batch.Entries.Count > 0)
             {
-                await revert(batch.AccountId, batch.Entries[^1]);
+                restored |= await revert(batch.AccountId, batch.Entries[^1]);
                 batch.Entries.RemoveAt(batch.Entries.Count - 1);
             }
             if (ReferenceEquals(last, batch)) last = null;
-            return UndoOutcome.Done;
+            return restored ? UndoOutcome.Done : UndoOutcome.Nothing;
         }
         finally
         {
