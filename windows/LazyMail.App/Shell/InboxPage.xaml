@@ -45,7 +45,7 @@
                     IsItemClickEnabled="False"
                     ap:AutomationProperties.AutomationId="MessageList"
                     SelectionChanged="OnSelected"
-                    DoubleTapped="OnPopOut"
+                    DoubleTapped="OnRowDoubleTapped"
                     ContainerContentChanging="OnContainer">
                     <ListView.ItemContainerStyle>
                         <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">

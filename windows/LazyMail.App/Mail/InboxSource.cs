@@ -10,6 +10,8 @@ sealed class InboxSource(CoreHost host)
     // so rows taken out by archiving or deleting are not skipped over.
     public Func<IEnumerable<MailRow>> Loaded { get; set; } = () => [];
 
+    const string SettingsFolder = "Alazy";
+
     public string Role { get; set; } = "inbox";
 
     public bool Single { get; set; }
@@ -45,6 +47,24 @@ sealed class InboxSource(CoreHost host)
         return candidates.OrderByDescending(x => x.Message.Date).Take(limit).Select(x => MailRow.Of(x.Account, x.Message)).ToList();
     }
 
-    // The folders a message of this account can be moved to.
-    public Task<FolderInfo[]> Folders(string accountId) => host.Read(c => c.Folders(accountId));
+    // Where a message of this account can be moved from the view with this role: the other
+    // folders the person sees, leaving out Alazy's settings folder and Gmail's All Mail.
+    public Task<List<(string Name, long FolderId)>> MoveTargets(string accountId, string from) => host.Read(c =>
+    {
+        var folders = c.Folders(accountId);
+        var targets = new List<(string, long)>();
+        foreach (var v in c.Views(accountId))
+        {
+            if (v.Role == from || v.Role == "all" || v.Name == SettingsFolder) continue;
+            // TODO(4b): moving to a Gmail label comes with the label slice.
+            long? id = v.View switch
+            {
+                uniffi.lazymail_core.MailView.Inbox => folders.FirstOrDefault(f => f.Role == "inbox")?.Id,
+                uniffi.lazymail_core.MailView.Folder f => f.Id,
+                _ => null,
+            };
+            if (id is { } folder) targets.Add((v.Name, folder));
+        }
+        return targets;
+    });
 }

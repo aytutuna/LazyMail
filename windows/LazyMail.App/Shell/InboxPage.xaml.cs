@@ -36,6 +36,8 @@ public sealed partial class InboxPage : Page
     string role = "inbox";
     MailRow? open;
     bool quiet;
+    // The conversations setting is being written here; its change event is our own.
+    bool writing;
     bool ready;
     bool navigated;
     // Actions that are still running, and whether the core changed under them meanwhile. A list
@@ -174,7 +176,7 @@ public sealed partial class InboxPage : Page
     async Task FollowSettings()
     {
         var conversations = MailPrefs.Conversations(await host.SyncedValues());
-        if (!ready || conversations == !source.Single) return;
+        if (!ready || writing || conversations == !source.Single) return;
         source.Single = !conversations;
         ConversationsToggle.IsChecked = conversations;
         ShowNone();
@@ -189,31 +191,44 @@ public sealed partial class InboxPage : Page
             stale = true;
             return;
         }
-        var keep = open?.Key;
+        Pager<MailRow>.Top? top;
+        try
+        {
+            top = await pager.FetchTop();
+        }
+        catch (Exception)
+        {
+            // The next change brings another try.
+            return;
+        }
+        // Rows can be clicked while the core answers; only the list change itself is quiet.
+        if (!ready) return;
+        if (acting > 0)
+        {
+            stale = true;
+            return;
+        }
         quiet = true;
         try
         {
             // A page that was loading at the time is not lost: Load refreshes once it is in.
-            var refreshed = await pager.Refresh();
+            var refreshed = top is not null && pager.Apply(top);
             if (!refreshed) stale = true;
             // The row is a new object when its counts changed; the open one follows it. When a
             // sync or a rule took it out of the list, the pane stops showing it.
-            if (keep is { } key)
+            if (open?.Key is { } key)
             {
                 if (pager.Items.FirstOrDefault(r => r.Key == key) is { } row)
                 {
                     List.SelectedItem = row;
                     open = row;
+                    UpdateButtons();
                 }
-                else if (open?.Key == key && refreshed)
+                else if (refreshed)
                 {
                     ShowNone();
                 }
             }
-        }
-        catch (Exception)
-        {
-            // The next change brings another try.
         }
         finally
         {
@@ -311,6 +326,7 @@ public sealed partial class InboxPage : Page
         source.Single = ConversationsToggle.IsChecked != true;
         var value = SettingValue.Text(!source.Single);
         // Without a sync account the choice holds for this run only.
+        writing = true;
         try
         {
             if (await host.SyncedValues() is not null) await host.Write(CoreHost.SettingsQueue, c => c.SetSetting(SyncedKeys.Conversations, value));
@@ -318,6 +334,10 @@ public sealed partial class InboxPage : Page
         catch (Exception)
         {
             Say(Strings.Get("ActionFailed"));
+        }
+        finally
+        {
+            writing = false;
         }
         ShowNone();
         await Reload();
@@ -329,7 +349,7 @@ public sealed partial class InboxPage : Page
         var has = open is not null;
         foreach (var b in new AppBarButton[] { ArchiveButton, DeleteButton, MoveButton, ReadButton, FlagButton, PopOutButton, DeleteForeverButton })
             b.IsEnabled = has;
-        ArchiveButton.IsEnabled = has && role != "archive";
+        ArchiveButton.IsEnabled = has && role == "inbox";
         ReadButton.Label = Strings.Get(open?.Unread > 0 ? "ReadButtonRead" : "ReadButtonUnread");
     }
 
@@ -337,14 +357,14 @@ public sealed partial class InboxPage : Page
     {
         try
         {
-            var folders = await source.Folders(row.AccountId);
+            var targets = await source.MoveTargets(row.AccountId, role);
             if (open != row) return;
             MoveMenu.Items.Clear();
-            foreach (var f in folders.Where(f => f.Role != role))
+            foreach (var (name, folderId) in targets)
             {
-                var item = new MenuFlyoutItem { Text = f.Name };
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, f.Name);
-                item.Click += async (_, _) => await Act(row, Strings.Get("StatusMoved"), r => actions.Move(r, role, f.Id));
+                var item = new MenuFlyoutItem { Text = name };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, name);
+                item.Click += async (_, _) => await Act(row, Strings.Get("StatusMoved"), r => actions.Move(r, role, folderId));
                 MoveMenu.Items.Add(item);
             }
         }
@@ -407,7 +427,7 @@ public sealed partial class InboxPage : Page
 
     async Task Archive()
     {
-        if (open is { } row && role != "archive") await Act(row, Strings.Get("StatusArchived"), r => actions.Archive(r, role));
+        if (open is { } row && role == "inbox") await Act(row, Strings.Get("StatusArchived"), r => actions.Archive(r, role));
     }
 
     async void OnDelete(object sender, RoutedEventArgs e) => await Delete();
@@ -510,12 +530,20 @@ public sealed partial class InboxPage : Page
 
     void OnPopOut(object sender, RoutedEventArgs e)
     {
-        if (open is { } row) new ThreadWindow(host, row, role, async (shown, shownRole, messages) =>
-        {
-            await actions.SetSeen(shown, shownRole, messages);
-            await Refresh();
-        }).Activate();
+        if (open is { } row) PopOut(row);
     }
+
+    // A double tap on empty space in the list opens nothing.
+    void OnRowDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
+    {
+        if (e.OriginalSource is FrameworkElement { DataContext: MailRow row }) PopOut(row);
+    }
+
+    void PopOut(MailRow row) => new ThreadWindow(host, row, role, async (shown, shownRole, messages) =>
+    {
+        await actions.SetSeen(shown, shownRole, messages);
+        await Refresh();
+    }).Activate();
 
     async Task<bool> Confirm(string title, string body, string action)
     {
