@@ -8,6 +8,7 @@ mod mismatch;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::net::{IpAddr, Ipv4Addr};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -437,7 +438,44 @@ pub(super) fn web_url(src: &str) -> Option<Url> {
         return None;
     }
     let url = Url::parse(&s).ok()?;
-    (url.has_host() && url.username().is_empty() && url.password().is_none()).then_some(url)
+    (url.username().is_empty() && url.password().is_none() && public_host(&url)).then_some(url)
+}
+
+/// A host the open internet can name. Addresses on the reader's own machine or network are not
+/// images, they are requests to a router or a local service, so they are never listed or kept.
+fn public_host(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.trim_end_matches('.');
+    match host.trim_matches(['[', ']']).parse::<IpAddr>() {
+        Ok(IpAddr::V4(a)) => public_v4(a),
+        Ok(IpAddr::V6(a)) => match a.to_ipv4_mapped() {
+            Some(v4) => public_v4(v4),
+            None => {
+                let first = a.segments()[0];
+                !(a.is_loopback()
+                    || a.is_unspecified()
+                    || a.is_multicast()
+                    || first & 0xfe00 == 0xfc00
+                    || first & 0xffc0 == 0xfe80
+                    || first & 0xffc0 == 0xfec0)
+            }
+        },
+        Err(_) => !host.is_empty() && host != "localhost" && !host.ends_with(".localhost"),
+    }
+}
+
+fn public_v4(a: Ipv4Addr) -> bool {
+    let [x, y, ..] = a.octets();
+    !(a.is_loopback()
+        || a.is_private()
+        || a.is_link_local()
+        || a.is_unspecified()
+        || a.is_multicast()
+        || a.is_broadcast()
+        || x == 0
+        || (x == 100 && (64..128).contains(&y)))
 }
 
 /// An address on the network, as opposed to one inside the email or the document. Browsers read

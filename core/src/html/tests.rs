@@ -2139,12 +2139,43 @@ fn only_http_and_https_addresses_are_allowed_as_images() {
         "https://user:pw@a.example/p.png",
         "/p.png",
         "p.png",
+        "http://127.0.0.1:11434/p.png",
+        "http://127.1/p.png",
+        "http://2130706433/p.png",
+        "https://192.168.1.1/reboot.cgi?x=1",
+        "https://10.0.0.5/p.png",
+        "https://172.16.0.1/p.png",
+        "http://169.254.169.254/p.png",
+        "https://100.64.0.1/p.png",
+        "http://0.0.0.0/p.png",
+        "http://224.0.0.1/p.png",
+        "http://[::1]:1234/p.png",
+        "http://[::]/p.png",
+        "http://[fd00::1]/p.png",
+        "http://[fe80::1]/p.png",
+        "http://[ff02::1]/p.png",
+        "http://[::ffff:192.168.1.1]/p.png",
+        "http://localhost/p.png",
+        "http://localhost./p.png",
+        "http://a.localhost/p.png",
     ] {
         let c = allowed(&format!("<img src=\"{src}\"><td background=\"{src}\">"));
         assert!(!c.html.contains("src"), "{src}: {}", c.html);
         assert!(!c.html.contains("background"), "{src}: {}", c.html);
         assert!(c.image_addresses.is_empty(), "{src}");
     }
+    let c = allowed(
+        "<img srcset=\"http://127.0.0.1/a.png 1x, http://10.0.0.1/b.png 2x\">\
+         <div style=\"background:url(http://192.168.0.1/c.png)\">",
+    );
+    assert!(c.image_addresses.is_empty(), "{:?}", c.image_addresses);
+    assert!(
+        !c.html.contains("srcset") && !c.html.contains("192.168"),
+        "{}",
+        c.html
+    );
+    let c = allowed("<img src=\"https://8.8.8.8/p.png\"><img src=\"https://172.32.0.1/p.png\">");
+    assert_eq!(c.image_addresses.len(), 2);
     let c = allowed(
         "<img src=\"data:image/png;base64,AAAA\"><img srcset=\"data:image/png;base64,AAAA 1x\">",
     );
