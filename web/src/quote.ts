@@ -100,9 +100,10 @@ function header(src: QuoteSource, l: QuoteLabels): [string, string][] {
   return rows;
 }
 
-// Second layer behind the core's cleaning: whatever the quoted mail does with
-// position or overflow stays inside this box and cannot cover the person's text.
-export const QUOTE_BOX_STYLE = "contain:paint;overflow:auto;isolation:isolate;position:relative";
+// Quoted mail sits in its own box that clips everything drawn inside it, as a mail
+// client's message view does: marks, transforms, negative margins, fixed or sticky
+// positions, outlines and shadows cannot paint over the person's text or the app.
+export const QUOTE_BOX_STYLE = "contain:paint;overflow:clip;isolation:isolate;position:relative";
 
 // The inside of the quote box. The box itself is an element the quote is
 // parsed into, so stray closing tags in the mail cannot end it early.

@@ -19,9 +19,9 @@ test("a reply quotes below an empty line with an attribution", () => {
   assert.ok(html.includes("<p>See you at nine.</p></blockquote>"));
 });
 
-test("the box clips and scrolls, it does not cut off wide content", () => {
-  assert.ok(QUOTE_BOX_STYLE.includes("overflow:auto"));
-  assert.ok(!QUOTE_BOX_STYLE.includes("overflow:hidden"));
+test("the box clips everything drawn inside it", () => {
+  assert.ok(QUOTE_BOX_STYLE.includes("overflow:clip"));
+  assert.ok(QUOTE_BOX_STYLE.includes("contain:paint"));
 });
 
 test("a reply to all quotes the same way", () => {
