@@ -26,11 +26,15 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
     }
 
     bool showingCodes;
+    bool skipped;
 
     // The code dialog is only asked for once per answer, so one skipped behind another dialog comes up here.
+    // The error of the action that just ended stays on screen.
     protected override async void DialogsClosed()
     {
-        if (Join.AnyWaiting) await Guard(ShowAnswered);
+        if (!skipped) return;
+        skipped = false;
+        await Guard(ShowAnswered, keepError: true);
     }
 
     JoinProgress Join => Host.Join;
@@ -205,7 +209,12 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
     // the offer first, so this runs again whenever the settings change.
     async Task ShowAnswered()
     {
-        if (showingCodes || DialogOpen || !Join.AnyWaiting) return;
+        if (!Join.AnyWaiting) return;
+        if (showingCodes || DialogOpen)
+        {
+            skipped = true;
+            return;
+        }
         showingCodes = true;
         try
         {

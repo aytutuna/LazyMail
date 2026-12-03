@@ -20,6 +20,7 @@ abstract class SettingsSection : UserControl
 {
     readonly StackPanel body = new() { Spacing = 12 };
     readonly IdleGate gate;
+    readonly ActionGuard guard;
     readonly InfoBar error = new() { Severity = InfoBarSeverity.Error, IsOpen = false };
     readonly TextBlock title;
     bool building;
@@ -30,6 +31,7 @@ abstract class SettingsSection : UserControl
     {
         Ctx = ctx;
         gate = new(DialogsClosed);
+        guard = new(gate, ClearError, ShowError);
         title = new TextBlock { Text = Strings.Get(titleKey), Style = Styled("AlazyTitle") };
         AutomationProperties.SetAutomationId(title, "SectionTitle");
         AutomationProperties.SetName(title, Strings.Get(titleKey));
@@ -260,23 +262,7 @@ abstract class SettingsSection : UserControl
     }
 
     // Runs one action of the person's; a refused call shows its sentence at the top.
-    protected async Task Guard(Func<Task> action)
-    {
-        ClearError();
-        gate.ActionStarted();
-        try
-        {
-            await action();
-        }
-        catch (Exception e)
-        {
-            ShowError(e);
-        }
-        finally
-        {
-            gate.ActionEnded();
-        }
-    }
+    protected Task Guard(Func<Task> action, bool keepError = false) => guard.Run(action, keepError);
 
     // The settings folder and the AI settings each take their writes one at a time, in the order asked.
     const string SettingsQueue = CoreHost.SettingsQueue;

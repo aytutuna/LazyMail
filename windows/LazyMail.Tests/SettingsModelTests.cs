@@ -187,6 +187,26 @@ public class SettingsModelTests
     }
 
     [Fact]
+    public async Task AnErrorShownByAnActionThatClosedADialogSurvivesTheIdleCall()
+    {
+        var shown = new List<string>();
+        var cleared = 0;
+        ActionGuard guard = null!;
+        var gate = new IdleGate(() => _ = guard.Run(() => Task.CompletedTask, keepError: true));
+        guard = new ActionGuard(gate, () => { cleared++; shown.Clear(); }, e => shown.Add(e.Message));
+
+        await guard.Run(() =>
+        {
+            gate.DialogOpened();
+            gate.DialogClosed();
+            throw new InvalidOperationException("wrong code");
+        });
+
+        Assert.Equal(["wrong code"], shown);
+        Assert.Equal(1, cleared);
+    }
+
+    [Fact]
     public async Task ADefaultIsCheckedInsideTheQueuedWriteNotBeforeIt()
     {
         var queue = new AccountQueue();
