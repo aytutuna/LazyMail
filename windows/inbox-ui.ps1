@@ -119,12 +119,14 @@ try {
     $row = Item-Like $window (Row-Pattern $subject)
     Select-It $row
     Wait-Until { By-Id $window 'ThreadView' } 'the conversation view' 30 | Out-Null
+    # Some demo conversations start flagged, so the first answer is either one.
     Invoke-Id $window 'Flag'
-    Wait-Until { (By-Id $window 'Status').Current.Name -eq 'Flagged' } 'the flag to be reported' 30 | Out-Null
-    Check $true 'Flag reports Flagged'
+    $first = Wait-Until { $t = (By-Id $window 'Status').Current.Name; if ($t -in 'Flagged', 'Flag removed') { $t } } 'the flag to be reported' 30
+    Check $true "Flag reports what it did ($first)"
+    $other = if ($first -eq 'Flagged') { 'Flag removed' } else { 'Flagged' }
     Invoke-Id $window 'Flag'
-    Wait-Until { (By-Id $window 'Status').Current.Name -eq 'Flag removed' } 'the flag removal to be reported' 30 | Out-Null
-    Check $true 'Flag again reports Flag removed'
+    Wait-Until { (By-Id $window 'Status').Current.Name -eq $other } 'the toggle back to be reported' 30 | Out-Null
+    Check $true "Flag again reports $other"
 
     # The same with the keyboard: e archives, z undoes.
     $row = Item-Like $window (Row-Pattern $subject)
