@@ -43,7 +43,7 @@ public sealed partial class InboxPage : Page
     // Actions that are still running, and whether the core changed under them meanwhile. A list
     // read while a row is on its way out would bring the row back.
     int acting;
-    int actions;
+    int actsBegun;
     bool stale;
 
     public InboxPage()
@@ -195,7 +195,7 @@ public sealed partial class InboxPage : Page
                 stale = true;
                 return;
             }
-            var started = actions;
+            var before = actsBegun;
             try
             {
                 top = await pager.FetchTop();
@@ -208,7 +208,7 @@ public sealed partial class InboxPage : Page
             // Rows can be clicked while the core answers; only the list change itself is quiet.
             if (!ready) return;
             // An action that began, even one that has finished since, may have taken a row the read still holds.
-            if (actions == started) break;
+            if (actsBegun == before) break;
         }
         MailRow? news = null;
         quiet = true;
@@ -384,7 +384,7 @@ public sealed partial class InboxPage : Page
     // work fails the list is brought back from the core.
     async Task Act(MailRow row, string said, Func<MailRow, Task> work)
     {
-        actions++;
+        actsBegun++;
         quiet = true;
         MailRow? next;
         try
