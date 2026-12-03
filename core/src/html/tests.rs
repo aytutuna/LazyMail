@@ -2030,6 +2030,28 @@ fn invisible_characters_do_not_start_a_new_run_of_marks() {
 }
 
 #[test]
+fn default_ignorable_characters_between_marks_do_not_reset_the_count() {
+    for gap in ["\u{34f}", "\u{180b}", "\u{180d}", "\u{115f}", "\u{3164}", "\u{ffa0}"] {
+        let html = format!("<p>a{}</p>", format!("\u{301}{gap}").repeat(100));
+        let c = fragment(&html);
+        assert_eq!(c.html.matches('\u{301}').count(), 30, "{gap:?}");
+        assert!(c.shortened, "{gap:?}");
+    }
+}
+
+#[test]
+fn class_zero_nonspacing_marks_count_toward_the_cap() {
+    let thai = "\u{e31}\u{e34}\u{e35}\u{e36}\u{e37}\u{e47}";
+    let html = format!("<p>\u{e01}{}</p>", thai.repeat(20));
+    let c = fragment(&html);
+    let kept = c.html.chars().filter(|c| ('\u{e31}'..='\u{e47}').contains(c)).count();
+    assert_eq!(kept, 30, "{}", c.html);
+    assert!(c.shortened);
+    let short = format!("<p>\u{e01}{}</p>", thai.repeat(5));
+    assert_eq!(fragment(&short).html, short);
+}
+
+#[test]
 fn marks_in_attribute_values_are_capped_the_same_way() {
     let c = fragment(&format!("<p title=\"a{}\">x</p>", grave_run(100)));
     assert_eq!(marks_in(&c.html), 30, "{}", c.html);

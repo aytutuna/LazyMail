@@ -124,11 +124,28 @@ fn spacing_mark(c: char) -> bool {
 
 /// Characters that draw nothing of their own, so they neither end a run of marks nor count in it.
 fn invisible(c: char) -> bool {
-    matches!(c, '\u{fe00}'..='\u{fe0f}' | '\u{e0100}'..='\u{e01ef}')
-        || get_general_category(c) == GeneralCategory::Format
+    matches!(
+        c,
+        '\u{34f}'
+            | '\u{115f}'..='\u{1160}'
+            | '\u{17b4}'..='\u{17b5}'
+            | '\u{180b}'..='\u{180f}'
+            | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}'
+            | '\u{ffa0}'
+            | '\u{e0100}'..='\u{e01ef}'
+    ) || get_general_category(c) == GeneralCategory::Format
 }
 
-/// The non-starters (canonical combining class other than 0) a base letter has so far.
+/// Nonspacing and enclosing marks, which count whatever their combining class is.
+fn mark(c: char) -> bool {
+    matches!(
+        get_general_category(c),
+        GeneralCategory::NonspacingMark | GeneralCategory::EnclosingMark
+    )
+}
+
+/// The marks (non-starters, and nonspacing marks of class 0) a base letter has so far.
 #[derive(Clone, Copy, Default)]
 struct Run {
     non_starters: u32,
@@ -153,10 +170,13 @@ fn cap_marks(run: &mut Run, text: &str, cut: &mut bool) -> String {
         } else {
             let (mut base, mut marks, mut fits) = (false, *run, true);
             for d in nfd.normalize(c.encode_utf8(&mut buf)).chars() {
-                if classes.get_u8(d) != 0 {
+                if invisible(d) {
+                    continue;
+                }
+                if classes.get_u8(d) != 0 || mark(d) {
                     marks.non_starters += 1;
                     fits &= marks.non_starters <= MAX_NON_STARTERS;
-                } else if !invisible(d) && !spacing_mark(d) {
+                } else if !spacing_mark(d) {
                     (base, marks, fits) = (true, Run::default(), true);
                 }
             }
