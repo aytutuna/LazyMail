@@ -37,6 +37,7 @@ public sealed partial class InboxPage : Page
     MailRow? open;
     bool quiet;
     bool ready;
+    bool navigated;
     // Actions that are still running, and whether the core changed under them meanwhile. A list
     // read while a row is on its way out would bring the row back.
     int acting;
@@ -68,9 +69,9 @@ public sealed partial class InboxPage : Page
     {
         var args = (PageArgs)e.Parameter;
         host = args.Host;
-        source = new InboxSource(host) { Single = !MailPrefs.Conversations(await host.SyncedValues()) };
+        navigated = true;
+        source = new InboxSource(host);
         actions = new MailActions(host);
-        ConversationsToggle.IsChecked = !source.Single;
         var window = App.Running!.Main!;
         thread = new ThreadView(host, window);
         thread.LinkRequested += OnLink;
@@ -81,6 +82,16 @@ public sealed partial class InboxPage : Page
         pager = new Pager<MailRow>(PageSize, source.Fetch, r => r.Key);
         source.Loaded = () => pager.Items;
         List.ItemsSource = pager.Items;
+        try
+        {
+            source.Single = !MailPrefs.Conversations(await host.SyncedValues());
+        }
+        catch (Exception)
+        {
+            Say(Strings.Get("ListFailed"));
+        }
+        if (!navigated) return;
+        ConversationsToggle.IsChecked = !source.Single;
         host.Event += OnCore;
         ready = true;
         await Reload();
@@ -88,10 +99,12 @@ public sealed partial class InboxPage : Page
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
+        navigated = false;
         ready = false;
         host.Event -= OnCore;
         refresh.Stop();
         statusClear.Stop();
+        if (thread is null) return;
         thread.Clear();
         MailHost.Children.Remove(thread);
     }
@@ -113,6 +126,11 @@ public sealed partial class InboxPage : Page
         }
         AfterLoad();
         await UpdateCount();
+        if (stale && acting == 0)
+        {
+            stale = false;
+            await Refresh();
+        }
     }
 
     void AfterLoad()
@@ -293,7 +311,14 @@ public sealed partial class InboxPage : Page
         source.Single = ConversationsToggle.IsChecked != true;
         var value = SettingValue.Text(!source.Single);
         // Without a sync account the choice holds for this run only.
-        if (await host.SyncedValues() is not null) await host.Write(CoreHost.SettingsQueue, c => c.SetSetting(SyncedKeys.Conversations, value));
+        try
+        {
+            if (await host.SyncedValues() is not null) await host.Write(CoreHost.SettingsQueue, c => c.SetSetting(SyncedKeys.Conversations, value));
+        }
+        catch (Exception)
+        {
+            Say(Strings.Get("ActionFailed"));
+        }
         ShowNone();
         await Reload();
     }
