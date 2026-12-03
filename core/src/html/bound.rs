@@ -68,15 +68,18 @@ const MAX_WAQF: u32 = 4;
 const MAX_ANNOTATION: u32 = 2;
 const MAX_TALL: u32 = 4;
 const MAX_TALL_WITH_ANNOTATION: u32 = 3;
-/// How far the tall marks reach together, in px at 32 px: the Arabic letter with the most real
-/// ink above it (a fatha and four waqf signs, نَۚۛۖۙ) is 51 here. Annotation marks and the
-/// signs U+06D6 and U+06D7 rise about 15, the other tall marks 12, and a second mark above the
-/// letter (a shadda beside a harakah) costs 12 as well.
-const MAX_TALL_HEIGHT: u32 = 51;
+/// How far the tall marks reach together, in tenths of a px at 32 px, each by the height it
+/// rises when drawn (see `tall_height`): the Arabic letter with the most real ink above it, a
+/// fatha and four waqf signs (نَۚۛۖۙ), sums to 400 here. A second mark above the letter (a shadda
+/// beside a harakah) adds its own rise.
+const MAX_TALL_HEIGHT: u32 = 400;
 /// How far the marks under an Arabic or Latin letter reach, in half-marks: an ordinary mark below
-/// is 2, U+08D9 and U+0656 are 3. Three ordinary marks, as in ي with a kasra, a hamza below and
-/// U+06ED, are the most real text has.
-const MAX_LOW_WEIGHT: u32 = 6;
+/// is 2, the deep ones (`draws_deep`) 3. A kasra, a hamza below and U+06ED, as in ي ِ ٕ ۭ, are
+/// the most real text has.
+const MAX_LOW_WEIGHT: u32 = 7;
+/// How far the marks below a Syriac letter reach, in tenths of a px at 32 px: the Peshitta's
+/// dalath with a line, a dot and a vowel below reaches 157, real Syriac never more than 175.
+const MAX_SYRIAC_LOW: u32 = 175;
 /// Subjoined letters one letter keeps: Marchen three, Tibetan seven (the Kalachakra monogram).
 /// A Tibetan letter with more than `MAX_STACK_FREE` of them keeps at most one a-chung or u below
 /// besides, as that monogram does; with fewer, two marks below at most, which reach about 40 px at
@@ -88,7 +91,7 @@ const MAX_TIBETAN_LOW: u32 = 2;
 /// A bare Tibetan letter reaches 19 px below with four marks there, at 32 px.
 const MAX_TIBETAN_LOW_BARE: u32 = 4;
 /// Below vowel signs (the Indic scripts) one letter keeps.
-const MAX_BELOW_VOWELS: u32 = 2;
+const MAX_BELOW_VOWELS: u32 = 1;
 /// Letters stacked under a base by a virama or a subjoiner: two in real Southeast Asian text
 /// (Khmer ស្ត្រី), four in the Telugu and Kannada spelling of Sanskrit (కార్త్స్న్య).
 const MAX_STACKED: u32 = 2;
@@ -196,24 +199,65 @@ fn draws_below(c: char) -> bool {
     matches!(c, '\u{656}' | '\u{8d9}')
 }
 
-/// What a mark rises to above an Arabic letter, in px at 32 px (see `MAX_TALL_HEIGHT`).
+/// What a mark rises to above an Arabic letter, in tenths of a px at 32 px (see
+/// `MAX_TALL_HEIGHT`), measured on a rendered ط; marks not measured take the common 125.
 fn tall_height(c: char) -> u32 {
     match c {
-        '\u{6d6}'
-        | '\u{6d7}'
-        | '\u{615}'..='\u{617}'
-        | '\u{8d4}'
-        | '\u{8d6}'..='\u{8d8}'
-        | '\u{8da}' => 15,
-        _ => 12,
+        '\u{8d4}' | '\u{8d8}' => 133,
+        '\u{6d9}' => 115,
+        '\u{6da}' => 105,
+        '\u{670}' => 98,
+        '\u{6db}' => 55,
+        '\u{654}' => 54,
+        '\u{653}' => 33,
+        _ => 125,
     }
 }
 
+/// What a second mark above an Arabic letter adds: a harakah or shadda about 6 px, the enclosing
+/// marks (U+20D0 and on) a full 13, any other combining mark 10.
+fn second_above(c: char) -> u32 {
+    match c {
+        '\u{64b}'..='\u{652}' | '\u{657}'..='\u{65f}' => 60,
+        '\u{20d0}'..='\u{20ff}' => 130,
+        _ => 100,
+    }
+}
+
+/// Marks below that draw about as deep as U+0656 (U+06ED and U+06E3 reach 13 and 11 px on a nun).
+fn draws_deep(c: char) -> bool {
+    matches!(
+        c,
+        '\u{656}'
+            | '\u{6e3}'
+            | '\u{6ed}'
+            | '\u{8d9}'
+            | '\u{8e3}'
+            | '\u{8e9}'
+            | '\u{8f9}'
+            | '\u{8fa}'
+    )
+}
+
 fn low_weight(c: char) -> u32 {
-    if draws_below(c) {
+    if draws_deep(c) {
         3
     } else {
         2
+    }
+}
+
+/// How far a mark below a Syriac letter reaches, in tenths of a px at 32 px; none for a mark a
+/// Syriac letter does not carry below. The Latin dots and lines are the only ones from outside
+/// the script.
+fn syriac_low(c: char) -> Option<u32> {
+    match c {
+        '\u{323}' | '\u{330}' | '\u{331}' => Some(30),
+        '\u{742}' => Some(20),
+        '\u{739}' => Some(70),
+        '\u{734}' | '\u{73e}' => Some(90),
+        _ if c.script() == Script::Syriac => Some(70),
+        _ => None,
     }
 }
 
@@ -246,6 +290,8 @@ fn tibetan_low(c: char) -> bool {
             | '\u{f37}'
             | '\u{f71}'
             | '\u{f74}'
+            | '\u{f77}'
+            | '\u{f79}'
             | '\u{f84}'
             | '\u{fc6}'
     )
@@ -405,6 +451,8 @@ struct Run {
     /// fifth mark may be.
     syriac_plain: u32,
     syriac_below: u32,
+    /// What the marks below a Syriac letter reach together, see `MAX_SYRIAC_LOW`.
+    syriac_depth: u32,
     harakah: bool,
     latin_dot: bool,
     syriac: bool,
@@ -456,6 +504,11 @@ impl Run {
         // below, as do 29 and 32 (Arabic kasratan and kasra, which sit among the above classes);
         // 214 and 216 are attached above, 228 above left, the rest above.
         let low = matches!(ccc, 29 | 32 | 200..=213 | 218..=226 | 233 | 240) || draws_below(d);
+        let mut syriac_fits = true;
+        if self.syriac && low {
+            self.syriac_depth += syriac_low(d).unwrap_or(MAX_SYRIAC_LOW + 1);
+            syriac_fits = self.syriac_depth <= MAX_SYRIAC_LOW;
+        }
         let within = match class(d) {
             Class::Generic => {
                 if low {
@@ -464,7 +517,7 @@ impl Run {
                     self.below <= MAX_GENERIC_MARKS && self.low_weight <= MAX_LOW_WEIGHT
                 } else {
                     if self.arabic && self.above > 0 {
-                        self.height += 12;
+                        self.height += second_above(d);
                     }
                     // a small letter above takes the room of two marks
                     self.above += if combining_letter(d) {
@@ -539,6 +592,7 @@ impl Run {
         };
         let long = (self.arabic && self.harakah) || (self.syriac && self.latin_dot);
         within
+            && syriac_fits
             && self.total <= if long { MAX_LONG_MARKS } else { MAX_MARKS }
             && (!self.syriac
                 || self.syriac_plain
