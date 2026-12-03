@@ -104,6 +104,13 @@ test("an address with an unmatched opening parenthesis keeps the closing one", (
   assert.ok(html.includes("Foo_(bar)</a>)."));
 });
 
+test("a long run of closing parentheses after an address is trimmed in linear time", () => {
+  const start = Date.now();
+  const html = plainToHtml("https://a.test/" + ")".repeat(100_000));
+  assert.ok(html.includes('href="https://a.test/"'));
+  assert.ok(Date.now() - start < 1000);
+});
+
 test("flowed text breaks long lines after a space and stuffs risky starts", () => {
   const long = "word ".repeat(30).trim();
   const lines = toFlowed(long).split("\n");
