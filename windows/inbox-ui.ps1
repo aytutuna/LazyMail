@@ -65,7 +65,7 @@ $env:LOCALAPPDATA = $local
 $pictures = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
 $pictures.Start()
 $env:LAZYMAIL_DEMO_IMAGES = 'http://127.0.0.1:' + $pictures.LocalEndpoint.Port
-$process = Start-Process $Exe -ArgumentList '--seed', '60' -PassThru
+$process = Start-Process $Exe -ArgumentList '--fixture', 'local', '--seed', '59' -PassThru
 try {
     $window = Wait-Until {
         $both = New-Object Windows.Automation.AndCondition((Condition $AE::ProcessIdProperty $process.Id), (Condition $AE::NameProperty 'Alazy'))
@@ -201,6 +201,21 @@ try {
     $offered = @(Offered)
     Check (@($offered -match '^Save photo\d+\.png$').Count -gt 0) "a photo with a content id the email does not use is offered ($($offered -join ', '))"
     Check (@($offered -match '^Save logo').Count -eq 0) 'a picture that belongs to the email is not offered as a file'
+
+    # Mail that syncs into the open conversation shows in the reading pane. With 59 messages the
+    # next one made is a reply to message 58, a conversation of one.
+    $headers = { @($window.FindAll($Descendants, (Condition $AE::AutomationIdProperty 'MessageHeader'))).Count }
+    $alone = Wait-Until { Item-Like $window 'This is message 58 of the demo' } 'a conversation of one message'
+    Select-It $alone
+    Wait-Until { (& $headers) -eq 1 } 'the one message line' 30 | Out-Null
+    $tools = Wait-Until {
+        $both = New-Object Windows.Automation.AndCondition((Condition $AE::ProcessIdProperty $process.Id), (Condition $AE::NameProperty 'Fixture tools'))
+        $AE::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, $both)
+    } 'the fixture tools window' 30
+    Invoke-Id $tools 'FixtureSeedMore'
+    Wait-Until { Item-Like $window 'This is message 59 of the demo' } 'the row to show the reply' 30 | Out-Null
+    Wait-Until { (& $headers) -eq 2 } 'the reply to appear in the open conversation' 30 | Out-Null
+    Check ((& $headers) -eq 2) 'new mail in the open conversation shows in the reading pane'
 
     # An email with a picture on the web shows the blocked count and fetches nothing.
     $blockedText = $null
