@@ -64,4 +64,6 @@ dev-fixture = ["lazymail-ai/fixture", "dep:async-trait"]
 wiremock = "0.6"
 lazymail-core = { path = ".", features = ["dev-key", "dev-fixture"] }
 tempfile = "3"
+lazymail-store = { path = "store", features = ["test-wrapper"] }
+lazymail-testserver = { path = "testserver" }
 unicode-script = "0.5"

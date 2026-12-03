@@ -1,3 +1,4 @@
+mod actions;
 mod ai;
 mod automation;
 mod drafts;
@@ -161,6 +162,9 @@ enum Command {
     /// Save, list and remove drafts
     #[command(subcommand)]
     Drafts(drafts::DraftsCmd),
+    /// Trash, archive, delete, folders, labels and Undo of what you did
+    #[command(subcommand)]
+    Act(actions::ActCmd),
     /// What runs after new mail, the diagnostic log and the mail server's size limit
     #[command(subcommand)]
     Automation(automation::AutomationCmd),
@@ -539,6 +543,7 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
         Command::Organize { account, action } => organize::organize(&core, account, action),
         Command::Rules(c) => rules::rules(&core, c),
         Command::Drafts(c) => drafts::drafts(&core, c),
+        Command::Act(c) => actions::act(&core, c),
         Command::Automation(c) => automation::automation(&core, c),
         Command::EngineCheck { .. } | Command::CleanHtml => {
             unreachable!("handled before the core opens")

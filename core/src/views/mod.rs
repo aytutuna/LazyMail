@@ -130,6 +130,8 @@ impl Shared {
                 total: c.map_or(0, |c| c.total),
             });
         }
+        // TODO(4b): a Gmail label made with no message under it is not listed until a message
+        // carries it; the store keeps labels only on messages.
         for l in store.label_counts()? {
             if l.label == "\\Inbox" {
                 continue;

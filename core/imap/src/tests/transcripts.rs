@@ -45,7 +45,7 @@ pub(super) async fn open(
     .await
 }
 
-fn store() -> (TempDir, Arc<Mutex<Store>>) {
+pub(super) fn store() -> (TempDir, Arc<Mutex<Store>>) {
     let dir = TempDir::new().unwrap();
     let s = Store::open(
         dir.path(),
@@ -727,7 +727,7 @@ async fn a_rejected_token_is_a_sign_in_problem_of_the_account() {
     replay.finish().unwrap();
 }
 
-fn old_server(then: &str) -> String {
+pub(super) fn old_server(then: &str) -> String {
     format!(
         "{}C: <tag> SELECT \"INBOX\"\n\
          S: * 3 EXISTS\n\
@@ -738,7 +738,7 @@ fn old_server(then: &str) -> String {
     )
 }
 
-fn with_message(store: &Arc<Mutex<Store>>, uid: u32) -> (i64, i64) {
+pub(super) fn with_message(store: &Arc<Mutex<Store>>, uid: u32) -> (i64, i64) {
     let s = store.lock().unwrap();
     let inbox = s.upsert_folder("INBOX", Some("inbox")).unwrap();
     let archive = s.upsert_folder("Archive", Some("archive")).unwrap();

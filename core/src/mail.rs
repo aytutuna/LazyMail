@@ -144,34 +144,14 @@ impl Shared {
         message_id: i64,
         folder_id: i64,
     ) -> Result<()> {
-        let acc = self.account(account_id)?;
-        match acc.mode() {
-            MailAccess::Imap => {
-                let imap = acc.imap().ok_or_else(|| invalid("no mail server"))?;
-                let mut conn = imap.connect().await?;
-                let done = conn
-                    .move_message(&acc.store, message_id, folder_id, self.now())
-                    .await;
-                conn.logout().await;
-                done?;
-                Ok(())
-            }
-            MailAccess::Graph => {
-                let store = self.open_store(&acc)?;
-                self.graph_call(&acc, acc.graph.move_message(&store, message_id, folder_id))
-                    .await
-            }
-            MailAccess::None => Ok(acc
-                .store
-                .lock()
-                .unwrap()
-                .move_message(message_id, folder_id, None)?),
-        }
+        self.move_with_undo(account_id, message_id, folder_id, crate::ActionKind::Move)
+            .await
     }
 
     /// Deletes a message for good over IMAP; over Graph it goes to Deleted Items first.
     pub(crate) async fn delete_message(&self, account_id: &str, message_id: i64) -> Result<()> {
         let acc = self.account(account_id)?;
+        crate::actions::refuse_settings(&acc.store, message_id)?;
         match acc.mode() {
             MailAccess::Imap => {
                 let imap = acc.imap().ok_or_else(|| invalid("no mail server"))?;

@@ -16,7 +16,7 @@ pub struct Placed {
 }
 
 /// What Undo needs to put a moved message back: kept in the store's undo log as JSON under
-/// the kind "imap-move".
+/// the kind "imap-move" (moves made before the app kept its own entries).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveUndo {
     pub message_id: i64,
@@ -194,8 +194,10 @@ impl Connection {
 
     /// Moves a message to another stored folder, with MOVE when the server has it and COPY,
     /// \Deleted and EXPUNGE otherwise. The row keeps its id, thread and attachments, and the
-    /// move goes to the undo log, with the new UID when the server reports it.
-    pub async fn move_message(
+    /// move goes to the undo log, with the new UID when the server reports it. The app records
+    /// its moves itself, so only the tests use this.
+    #[cfg(test)]
+    pub(crate) async fn move_message(
         &mut self,
         store: &Mutex<Store>,
         message_id: i64,

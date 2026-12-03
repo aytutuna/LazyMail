@@ -1,4 +1,5 @@
 mod accounts;
+mod actions;
 mod ai;
 mod automation;
 mod callbacks;
@@ -26,6 +27,7 @@ mod views;
 
 uniffi::setup_scaffolding!();
 
+pub use actions::*;
 pub use ai::*;
 pub use automation::{AutomationModel, AutomationReport, AutomationStop};
 pub use callbacks::{

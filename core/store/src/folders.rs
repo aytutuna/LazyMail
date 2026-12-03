@@ -141,6 +141,59 @@ impl Store {
         })
     }
 
+    /// Gives the folder a new name and keeps its row, mail and sync state. Folders inside it
+    /// (named `old` + `sep` + rest) follow.
+    pub fn rename_folder(&self, id: i64, name: &str, sep: Option<&str>) -> Result<()> {
+        self.atomic(|s| {
+            let old = s.folder(id)?.ok_or(crate::Error::NotFound)?.name;
+            if let Some(sep) = sep {
+                s.conn.execute(
+                    "UPDATE folders SET name = ?2 || substr(name, length(?1) + 1)
+                     WHERE substr(name, 1, length(?1) + length(?3)) = ?1 || ?3",
+                    params![old, name, sep],
+                )?;
+            }
+            s.conn.execute(
+                "UPDATE folders SET name = ?2 WHERE id = ?1",
+                params![id, name],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// The messages in the folder, oldest row first.
+    pub fn folder_message_ids(&self, id: i64) -> Result<Vec<i64>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id FROM messages WHERE folder_id = ?1 ORDER BY id")?;
+        let rows = st.query_map([id], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Changes a label on every message that has it, and the labels inside it (`old/rest`).
+    pub fn rename_label(&self, old: &str, new: &str) -> Result<()> {
+        self.atomic(|s| {
+            let inside = "label = ?1 OR substr(label, 1, length(?1) + 1) = ?1 || '/'";
+            s.conn.execute(
+                &format!(
+                    "UPDATE OR IGNORE labels SET label = ?2 || substr(label, length(?1) + 1)
+                     WHERE {inside}"
+                ),
+                params![old, new],
+            )?;
+            s.conn
+                .execute(&format!("DELETE FROM labels WHERE {inside}"), [old])?;
+            Ok(())
+        })
+    }
+
+    /// Takes a label off every message that has it.
+    pub fn drop_label(&self, label: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM labels WHERE label = ?1", [label])?;
+        Ok(())
+    }
+
     pub fn remove_folder(&self, id: i64) -> Result<()> {
         self.atomic(|s| {
             s.reset_folder(id)?;

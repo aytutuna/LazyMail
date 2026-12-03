@@ -6,6 +6,7 @@ mod conn;
 mod drafts;
 pub use drafts::Removal;
 mod error;
+mod folder_ops;
 mod folders;
 mod parse;
 mod run;
