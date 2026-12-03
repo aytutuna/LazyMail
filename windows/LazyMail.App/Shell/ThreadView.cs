@@ -35,7 +35,7 @@ sealed class ThreadView : UserControl
     public event Action<LinkDecision>? LinkRequested;
 
     // The conversation has been shown long enough to count as read: its messages that were unread.
-    public event Action<string, IReadOnlyList<MessageSummary>>? Seen;
+    public event Action<MailRow, string, IReadOnlyList<MessageSummary>>? Seen;
 
     public event Action<string>? Status;
 
@@ -63,7 +63,7 @@ sealed class ThreadView : UserControl
         {
             var item = new MessageItem(host, row.AccountId, m, settings, owner);
             item.LinkRequested += d => LinkRequested?.Invoke(d);
-            item.Seen += () => MarkRead(row.AccountId);
+            item.Seen += () => MarkRead(row, role);
             item.Status += s => Status?.Invoke(s);
             items.Add(item);
             column.Children.Add(item);
@@ -72,11 +72,11 @@ sealed class ThreadView : UserControl
     }
 
     // Every message of the conversation that was unread counts as read, as the list shows it.
-    void MarkRead(string accountId)
+    void MarkRead(MailRow row, string role)
     {
         var unread = items.Where(i => i.Unread).ToList();
         foreach (var item in unread) item.SetRead();
-        if (unread.Count > 0) Seen?.Invoke(accountId, unread.Select(i => i.Summary).ToList());
+        if (unread.Count > 0) Seen?.Invoke(row, role, unread.Select(i => i.Summary).ToList());
     }
 
     // Leaves nothing behind: each message gives its web view back.

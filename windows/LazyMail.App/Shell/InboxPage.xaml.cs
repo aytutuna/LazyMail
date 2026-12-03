@@ -239,11 +239,11 @@ public sealed partial class InboxPage : Page
     }
 
     // Messages read in the thread count as read in the list.
-    async void OnSeen(string accountId, IReadOnlyList<MessageSummary> messages)
+    async void OnSeen(MailRow row, string seenRole, IReadOnlyList<MessageSummary> messages)
     {
         try
         {
-            await actions.SetSeen(accountId, messages);
+            await actions.SetSeen(row, seenRole, messages);
             await Refresh();
         }
         catch (Exception)
@@ -471,9 +471,9 @@ public sealed partial class InboxPage : Page
 
     void OnPopOut(object sender, RoutedEventArgs e)
     {
-        if (open is { } row) new ThreadWindow(host, settings, row, role, async (account, messages) =>
+        if (open is { } row) new ThreadWindow(host, settings, row, role, async (shown, shownRole, messages) =>
         {
-            await actions.SetSeen(account, messages);
+            await actions.SetSeen(shown, shownRole, messages);
             await Refresh();
         }).Activate();
     }

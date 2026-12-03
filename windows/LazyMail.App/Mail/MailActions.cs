@@ -105,17 +105,22 @@ sealed class MailActions(CoreHost host)
         return messages.Where(m => m.Date == date).ToList();
     }
 
-    public Task SetSeen(string accountId, IEnumerable<MessageSummary> messages) =>
-        host.Write(accountId, core =>
+    // The shown messages count as read, and so does every copy of them in the list's view, since
+    // the list counts unread over the copies.
+    public async Task SetSeen(MailRow row, string role, IEnumerable<MessageSummary> shown)
+    {
+        var ids = shown.Select(m => m.Id).Concat((await InView(row, role)).Select(m => m.Id)).Distinct().ToList();
+        await host.Write(row.AccountId, core =>
         {
-            foreach (var message in messages)
+            foreach (var id in ids)
             {
                 // The flags may have changed since the message was listed; only Seen is this call's.
-                var flags = core.Message(accountId, message.Id).Summary.Flags;
-                if (!flags.Seen) core.SetFlags(accountId, message.Id, flags with { Seen = true });
+                var flags = core.Message(row.AccountId, id).Summary.Flags;
+                if (!flags.Seen) core.SetFlags(row.AccountId, id, flags with { Seen = true });
             }
             return 0;
         });
+    }
 
     // Empties the Trash of every account after the person has confirmed, each account on its own,
     // and returns the addresses of the accounts that could not be emptied.
