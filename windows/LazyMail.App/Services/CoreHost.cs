@@ -37,10 +37,7 @@ sealed class CoreHost : IDisposable
             nonce => Read(c => c.JoinCode(nonce)),
             async () => (await Read(c => c.JoinRequests())).Select(r => r.Nonce));
         // The check runs in the queue, after any write the person made while the defaults were being worked out.
-        Notify = new(local, SyncedValues, (k, v) => Write(SettingsQueue, c =>
-        {
-            NotifyDefaults.SetIfUnset(c.Setting, c.SetSetting, k, v);
-        }));
+        Notify = new(local, SyncedValues, (k, v) => SetIfUnset(writes, core.Setting, core.SetSetting, k, v));
     }
 
     public static Task<CoreHost> Open(string dataDir, WrappingKey key, TokenProvider tokens, LocalSettings local, Action<Action> post) =>
@@ -85,6 +82,13 @@ sealed class CoreHost : IDisposable
         var entries = await Read(c => c.Settings());
         return entries.ToDictionary(e => e.Key, e => e.Value);
     }
+
+    internal static Task SetIfUnset(AccountQueue writes, Func<string, string?> get, Action<string, string> set, string key, string value) =>
+        writes.Run(SettingsQueue, () =>
+        {
+            NotifyDefaults.SetIfUnset(get, set, key, value);
+            return 0;
+        });
 
     public Task<T> Read<T>(Func<Core, T> call) => Task.Run(() => call(core));
 
