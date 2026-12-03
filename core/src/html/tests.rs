@@ -2991,7 +2991,12 @@ fn marks_below_a_syriac_letter_stop_at_the_depth_of_real_text() {
     assert_eq!(c.html, span("\u{71d}\u{737}\u{744}"));
     assert!(c.shortened);
     // the real stacks on the yudh
-    for text in ["\u{71d}\u{73c}\u{73e}", "\u{715}\u{734}\u{330}\u{331}"] {
+    // and a beth with a dot, a vowel and a seyame below
+    for text in [
+        "\u{71d}\u{73c}\u{73e}",
+        "\u{715}\u{734}\u{330}\u{331}",
+        "\u{712}\u{323}\u{737}\u{73c}",
+    ] {
         let html = span(text);
         assert_eq!(fragment(&html).html, html, "{text:?}");
     }
