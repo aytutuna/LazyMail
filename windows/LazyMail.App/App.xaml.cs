@@ -138,8 +138,14 @@ public partial class App : Application
         {
             tray.Dispose();
             tray = null;
-            // A window hidden to the tray would have no way back.
-            Show();
+            // A window hidden to the tray would have no way back; a visible one stays under Settings.
+            if (window is { } w)
+            {
+                w.DispatcherQueue.TryEnqueue(() =>
+                {
+                    if (!w.AppWindow.IsVisible) w.BringForward();
+                });
+            }
         }
     }
 
