@@ -87,4 +87,15 @@ public class ShortcutTests
         Assert.Null(s.Press(VirtualKey.Q, shift: false));
         Assert.Null(s.Press(VirtualKey.Number3, shift: false));
     }
+
+    [Fact]
+    public void SlashSearchesAndDoesNotBreakG()
+    {
+        var s = new Shortcuts();
+        Assert.Equal(MailCommand.Search, s.Typed('/'));
+        // The typed 'g' arrives after its key press and must not end the wait for the next key.
+        Assert.Null(s.Press(VirtualKey.G, shift: false));
+        Assert.Null(s.Typed('g'));
+        Assert.Equal(MailCommand.GoInbox, s.Press(VirtualKey.I, shift: false));
+    }
 }

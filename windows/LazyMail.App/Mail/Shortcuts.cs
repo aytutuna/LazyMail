@@ -18,10 +18,11 @@ public enum MailCommand
     GoSent,
     GoDrafts,
     GoArchive,
+    Search,
 }
 
 // The Gmail-style single keys of the message list (g then t is Sent, as in Gmail; g then s is
-// Starred there and stays free here). Reply, compose and search keys come with the
+// Starred there and stays free here). Reply and compose keys come with the
 // screens they open.
 sealed class Shortcuts
 {
@@ -31,9 +32,14 @@ sealed class Shortcuts
     // and elsewhere something else, so it is matched by what the key typed.
     public MailCommand? Typed(char c)
     {
-        if (c != '#') return null;
-        afterG = false;
-        return MailCommand.Delete;
+        MailCommand? command = c switch
+        {
+            '#' => MailCommand.Delete,
+            '/' => MailCommand.Search,
+            _ => null,
+        };
+        if (command is not null) afterG = false;
+        return command;
     }
 
     public MailCommand? Press(VirtualKey key, bool shift, bool ctrlOrAlt = false)
