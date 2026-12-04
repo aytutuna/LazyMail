@@ -118,8 +118,9 @@ try {
     Set-Text (By-Id $compose 'ComposeTo') 'ann@example.test, bob@example.test'
     Set-Text (By-Id $compose 'ComposeSubject') 'Plan for Friday'
     # The draft is saved on its own a few seconds after the last change.
-    $saved = Wait-Until { $t = (Status-Of $compose); if ($t -match '^Draft saved at') { $t } } 'the autosaved draft' 40
+    $saved = Wait-Until { $t = (Status-Of $compose); if ($t) { $t } } 'a note about the autosaved draft' 40
     Write-Host "status: $saved"
+    if ($saved -notmatch '^Draft saved at') { throw "the draft was not saved: $saved" }
 
     # A bad address is refused with the reason, and nothing is sent.
     Set-Text (By-Id $compose 'ComposeTo') 'not an address'
