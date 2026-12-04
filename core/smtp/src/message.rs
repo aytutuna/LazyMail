@@ -1,4 +1,5 @@
 use mail_builder::headers::address::Address as HeaderAddress;
+use mail_builder::headers::content_type::ContentType;
 use mail_builder::mime::MimePart;
 use mail_builder::MessageBuilder;
 
@@ -57,6 +58,8 @@ pub struct Draft {
     pub reply_to: Option<Address>,
     pub subject: String,
     pub text: Option<String>,
+    /// The text is already encoded as format=flowed (RFC 3676) and is labelled so.
+    pub text_flowed: bool,
     pub html: Option<String>,
     pub attachments: Vec<Attachment>,
     pub inline: Vec<InlineImage>,
@@ -99,6 +102,20 @@ pub fn build_unfinished(draft: &Draft) -> Result<Built, Error> {
         return write(&empty);
     }
     write(draft)
+}
+
+/// The subject and the recipients of a built message, for listing it.
+pub fn headline(raw: &[u8]) -> (String, Vec<String>) {
+    let Some(msg) = mail_parser::MessageParser::default().parse(raw) else {
+        return (String::new(), Vec::new());
+    };
+    let to = [msg.to(), msg.cc(), msg.bcc()]
+        .into_iter()
+        .flatten()
+        .flat_map(|list| list.mailboxes())
+        .filter_map(|a| a.address().map(String::from))
+        .collect();
+    (msg.subject().unwrap_or_default().to_string(), to)
 }
 
 fn write(draft: &Draft) -> Result<Built, Error> {
@@ -161,10 +178,16 @@ fn write(draft: &Draft) -> Result<Built, Error> {
 /// levels the draft does not need. mail-builder's own inline() puts images next to the
 /// attachments, where mail clients do not resolve cid: links.
 fn body(draft: &Draft) -> MimePart<'_> {
-    let text = draft
-        .text
-        .as_ref()
-        .map(|t| MimePart::new("text/plain", t.as_str()));
+    let text = draft.text.as_ref().map(|t| {
+        if draft.text_flowed {
+            let flowed = ContentType::new("text/plain")
+                .attribute("format", "flowed")
+                .attribute("delsp", "no");
+            MimePart::new(flowed, t.as_str())
+        } else {
+            MimePart::new("text/plain", t.as_str())
+        }
+    });
     let html = draft
         .html
         .as_ref()
@@ -356,6 +379,31 @@ mod tests {
         }
         let msg = mail_parser::MessageParser::default().parse(&b.raw).unwrap();
         walk(msg.part(0).unwrap())
+    }
+
+    #[test]
+    fn the_headline_reads_the_subject_and_every_recipient() {
+        let mut d = draft();
+        d.subject = "Grüße".into();
+        d.cc = vec![Address::new("cc@x.test")];
+        d.bcc = vec![Address::new("hidden@x.test")];
+        let (subject, to) = headline(&build(&d).unwrap().raw);
+        assert_eq!(subject, "Grüße");
+        assert_eq!(to, ["bob@x.test", "cc@x.test", "hidden@x.test"]);
+    }
+
+    #[test]
+    fn text_marked_as_flowed_is_labelled_in_both_shapes() {
+        let mut d = draft();
+        assert!(!text(&build(&d).unwrap()).contains("flowed"));
+        d.text_flowed = true;
+        let t = text(&build(&d).unwrap());
+        assert!(
+            t.contains("format=\"flowed\"") && t.contains("delsp=\"no\""),
+            "{t}"
+        );
+        d.html = Some("<p>x</p>".into());
+        assert!(text(&build(&d).unwrap()).contains("format=\"flowed\""));
     }
 
     #[test]

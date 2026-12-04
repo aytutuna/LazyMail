@@ -84,6 +84,7 @@ impl Shared {
             bcc: m.bcc.iter().map(address).collect(),
             subject: m.subject,
             text: m.text,
+            text_flowed: m.text_flowed,
             html: m.html,
             attachments: m
                 .attachments
@@ -454,5 +455,67 @@ mod tests {
         )
         .unwrap();
         assert_eq!(saved.mail, MailAccess::Graph);
+    }
+
+    #[test]
+    fn a_queued_message_keeps_its_flowed_label_and_is_listed_by_subject() {
+        let dir = tempfile::tempdir().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let shared = Shared::open(
+            dir.path(),
+            "laptop",
+            Wrap(Box::new(DevKey::open(dir.path().join("dev.key")).unwrap())),
+            Tokens::new(Arc::new(NoTokens)),
+            lazymail_sync::system_clock(),
+            rt.handle().clone(),
+        )
+        .unwrap();
+        let account = Account::new("a1", Provider::Microsoft365, "me@contoso.test", "Me");
+        let acc_dir = dir.path().join("accounts").join("a1");
+        std::fs::create_dir_all(&acc_dir).unwrap();
+        let acc = shared.make_account(&acc_dir, account, None, None).unwrap();
+        acc.save().unwrap();
+        shared.accounts.lock().unwrap().push(acc.clone());
+        let to = |email: &str| MailAddress {
+            name: None,
+            email: email.into(),
+        };
+        let queued = shared
+            .queue(
+                "a1",
+                OutgoingMessage {
+                    from: None,
+                    to: vec![to("ann@x.test")],
+                    cc: Vec::new(),
+                    bcc: vec![to("hidden@x.test")],
+                    subject: "Grüße".into(),
+                    text: Some(
+                        "a line 
+b"
+                        .into(),
+                    ),
+                    text_flowed: true,
+                    html: Some("<p>a line b</p>".into()),
+                    attachments: Vec::new(),
+                    in_reply_to: None,
+                    references: Vec::new(),
+                },
+            )
+            .unwrap();
+        assert_eq!(queued.subject, "Grüße");
+        assert_eq!(queued.to, ["ann@x.test", "hidden@x.test"]);
+        let raw = acc
+            .store
+            .lock()
+            .unwrap()
+            .outbox_item(queued.id)
+            .unwrap()
+            .unwrap()
+            .raw;
+        let raw = String::from_utf8(raw).unwrap();
+        assert!(raw.contains("format=\"flowed\""), "{raw}");
     }
 }

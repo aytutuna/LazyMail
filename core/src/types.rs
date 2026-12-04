@@ -324,6 +324,9 @@ pub struct OutgoingMessage {
     pub bcc: Vec<MailAddress>,
     pub subject: String,
     pub text: Option<String>,
+    /// The text is already encoded as format=flowed (RFC 3676), as the editor writes it for a
+    /// plain-text message, and goes out labelled so.
+    pub text_flowed: bool,
     pub html: Option<String>,
     pub attachments: Vec<OutgoingFile>,
     /// Message-ID without angle brackets, of the mail being answered.
@@ -351,10 +354,14 @@ pub struct OutboxEntry {
     pub created: i64,
     /// When the next attempt is due.
     pub next_try: i64,
+    pub subject: String,
+    /// Every recipient address, Bcc included.
+    pub to: Vec<String>,
 }
 
 impl From<store::OutboxItem> for OutboxEntry {
     fn from(i: store::OutboxItem) -> Self {
+        let (subject, to) = lazymail_smtp::headline(&i.raw);
         OutboxEntry {
             id: i.id,
             message_id: i.message_id,
@@ -368,6 +375,8 @@ impl From<store::OutboxItem> for OutboxEntry {
             last_error: i.last_error,
             created: i.created,
             next_try: i.next_try,
+            subject,
+            to,
         }
     }
 }

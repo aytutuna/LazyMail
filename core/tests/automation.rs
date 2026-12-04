@@ -118,6 +118,7 @@ fn the_demo_account_has_settings_a_lease_and_an_outbox_that_fails() {
                 bcc: vec![],
                 subject: "Tax return for Alice".into(),
                 text: Some("hello".into()),
+                text_flowed: false,
                 html: None,
                 attachments: vec![],
                 in_reply_to: None,

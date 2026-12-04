@@ -81,6 +81,7 @@ pub fn drafts(core: &Core, cmd: DraftsCmd) -> Result<(), Failure> {
                     bcc: addresses(bcc),
                     subject,
                     text: Some(text),
+                    text_flowed: false,
                     html: None,
                     attachments: Vec::new(),
                     in_reply_to: None,

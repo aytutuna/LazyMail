@@ -472,6 +472,7 @@ mod tests {
             bcc: Vec::new(),
             subject: "Plan".into(),
             text: Some("hi".into()),
+            text_flowed: false,
             html: None,
             attachments: Vec::new(),
             in_reply_to: None,

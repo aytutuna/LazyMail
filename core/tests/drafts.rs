@@ -131,6 +131,7 @@ fn message(to: &[&str], bcc: &[&str], subject: &str, text: &str) -> OutgoingMess
         bcc: list(bcc),
         subject: subject.into(),
         text: Some(text.into()),
+        text_flowed: false,
         html: None,
         attachments: Vec::new(),
         in_reply_to: None,

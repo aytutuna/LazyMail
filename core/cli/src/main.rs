@@ -889,6 +889,7 @@ fn send(
             bcc: addresses(bcc),
             subject,
             text: Some(text),
+            text_flowed: false,
             html: None,
             attachments: Vec::new(),
             in_reply_to: None,
@@ -908,11 +909,13 @@ fn outbox(core: &Core, account: String, action: Option<OutboxCmd>) -> Result<(),
         None => {
             for i in core.outbox(account)? {
                 println!(
-                    "{:>4}  {:?}  tries {}  {}  {}",
+                    "{:>4}  {:?}  tries {}  {}  {:?} to {}  {}",
                     i.id,
                     i.status,
                     i.attempts,
                     i.message_id,
+                    i.subject,
+                    i.to.join(", "),
                     i.last_error.unwrap_or_default()
                 );
             }

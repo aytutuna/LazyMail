@@ -2,7 +2,9 @@ mod message;
 mod outbox;
 mod transport;
 
-pub use message::{build, build_unfinished, Address, Attachment, Built, Draft, InlineImage};
+pub use message::{
+    build, build_unfinished, headline, Address, Attachment, Built, Draft, InlineImage,
+};
 pub use outbox::{Outbox, Report, SentBox};
 pub use transport::{Auth, SendError, Smtp};
 
