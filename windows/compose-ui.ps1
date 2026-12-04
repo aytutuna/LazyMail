@@ -17,11 +17,19 @@ $ControlType = [Windows.Automation.ControlType]
 
 function Condition($property, $value) { New-Object Windows.Automation.PropertyCondition($property, $value) }
 
+# The last of what the test build logged when the app died.
+function Crash-Note {
+    $text = if (Test-Path $script:crash) { Get-Content $script:crash -Raw -ErrorAction SilentlyContinue } else { 'no crash note' }
+    if ($text.Length -gt 7000) { $text = $text.Substring($text.Length - 7000) }
+    $text
+}
+
 function Wait-Until([scriptblock] $find, [string] $what, [int] $timeout = $Seconds) {
     $deadline = (Get-Date).AddSeconds($timeout)
     do {
         $found = & $find
         if ($found) { return $found }
+        if ($script:process -and $script:process.HasExited) { throw "the app exited with code $($script:process.ExitCode) while waiting for $what: $(Crash-Note)" }
         Start-Sleep -Milliseconds 300
     } while ((Get-Date) -lt $deadline)
     throw "timed out after $timeout seconds waiting for $what"
@@ -132,7 +140,12 @@ try {
     Set-Text (Field $compose 'ComposeTo') 'ann@example.test, bob@example.test'
     Set-Text (Field $compose 'ComposeSubject') 'Plan for Friday'
     # The draft is saved on its own a few seconds after the last change.
-    $saved = Wait-Until { $t = (Status-Of $compose); if ($t) { $t } } 'a note about the autosaved draft' 40
+    try {
+        $saved = Wait-Until { $t = (Status-Of $compose); if ($t) { $t } } 'a note about the autosaved draft' 40
+    } catch {
+        $texts = $compose.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text)) | ForEach-Object { "$($_.Current.AutomationId)=$($_.Current.Name)" }
+        throw "$($_.Exception.Message); the texts in the window: $($texts -join ' | ')"
+    }
     Write-Host "status: $saved"
     if ($saved -notmatch '^Draft saved at') { throw "the draft was not saved: $saved" }
 
