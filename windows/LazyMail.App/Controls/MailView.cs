@@ -86,8 +86,10 @@ sealed class MailView : UserControl
         for (DependencyObject? at = this; at is not null; at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at))
         {
             if (at is not ScrollViewer scroller) continue;
-            var delta = e.GetCurrentPoint(this).Properties.MouseWheelDelta;
-            scroller.ChangeView(null, scroller.VerticalOffset - delta, null, true);
+            var props = e.GetCurrentPoint(this).Properties;
+            var delta = props.MouseWheelDelta;
+            if (props.IsHorizontalMouseWheel) scroller.ChangeView(scroller.HorizontalOffset + delta, null, null, true);
+            else scroller.ChangeView(null, scroller.VerticalOffset - delta, null, true);
             e.Handled = true;
             return;
         }
