@@ -552,7 +552,7 @@ impl Writer {
     }
 
     /// The value as it is written, or nothing when the attribute goes.
-    fn value<'a>(&mut self, tag: &str, name: &QualName, value: &'a str) -> Option<Cow<'a, str>> {
+    fn value<'a>(&mut self, name: &QualName, value: &'a str) -> Option<Cow<'a, str>> {
         let link = matches!(&*name.local, "href" | "src" | "srcset");
         let cap = if link { MAX_LINK } else { MAX_VALUE };
         let mut value = Cow::Borrowed(value);
@@ -563,14 +563,9 @@ impl Writer {
         if value.len() > cap && !bounded && value.chars().any(|c| costly(c) || (style && c == '\\'))
         {
             self.cut = true;
-            // A dropped remote image address is left as a stand-in, so it is still counted.
-            let remote = match (tag, &*name.local) {
-                ("img", "srcset") => !super::srcset_images(&value).1.is_empty(),
-                ("img", "src") | (_, "background") => super::web_url(&value).is_some(),
-                _ => false,
-            };
+            // A cut address is left out whole, so it is neither counted nor listed.
             if link || &*name.local == "background" {
-                return remote.then_some(Cow::Borrowed(super::DROPPED));
+                return None;
             }
             let mut end = cap;
             while !value.is_char_boundary(end) {
@@ -608,7 +603,7 @@ impl Writer {
                 self.cut = true;
                 break;
             }
-            let Some(value) = self.value(&name.local, &a.name, &a.value) else {
+            let Some(value) = self.value(&a.name, &a.value) else {
                 continue;
             };
             self.out.push(' ');

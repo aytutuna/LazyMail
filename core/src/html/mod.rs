@@ -95,16 +95,32 @@ fn font_size(value: &str) -> Option<Cow<'_, str>> {
 }
 
 pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
-    run(html, mode, cids, false, bound::Budget::new())
+    run(html, mode, cids, false, false, bound::Budget::new())
 }
 
 /// An email's HTML, with its remote images kept in the markup when `images` is set. Only the image
-/// positions change: no script, frame, link target, form, import or font comes back.
-pub(crate) fn clean_email(html: &str, cids: Arc<Cids>, images: bool) -> Cleaned {
-    run(html, Mode::Email, cids, images, bound::Budget::new())
+/// positions change: no script, frame, link target, form, import or font comes back. `strict`
+/// also drops the images of style rules that load only on hover, click or print, and counts them
+/// with the trackers.
+pub(crate) fn clean_email(html: &str, cids: Arc<Cids>, images: bool, strict: bool) -> Cleaned {
+    run(
+        html,
+        Mode::Email,
+        cids,
+        images,
+        strict,
+        bound::Budget::new(),
+    )
 }
 
-fn run(html: &str, mode: Mode, cids: Arc<Cids>, images: bool, budget: bound::Budget) -> Cleaned {
+fn run(
+    html: &str,
+    mode: Mode,
+    cids: Arc<Cids>,
+    images: bool,
+    strict: bool,
+    budget: bound::Budget,
+) -> Cleaned {
     let images = images && mode == Mode::Email;
     let found = Arc::new(Mutex::new(Vec::new()));
     let (html, mut shortened) = bound::bound(html, &budget, mode == Mode::Fragment);
@@ -205,9 +221,6 @@ fn run(html: &str, mode: Mode, cids: Arc<Cids>, images: bool, budget: bound::Bud
         (_, "background") => {
             let url = web_url(value)?;
             counter.fetch_add(1, Ordering::Relaxed);
-            if is_dropped(&url) {
-                return None;
-            }
             seen.lock().unwrap().push(url.to_string());
             images.then(|| Cow::Owned(url.into()))
         }
@@ -233,8 +246,9 @@ fn run(html: &str, mode: Mode, cids: Arc<Cids>, images: bool, budget: bound::Bud
     let mut html_out = String::new();
     if mode == Mode::Email && html.to_ascii_lowercase().contains("<style") {
         for sheet in style_blocks(html) {
-            let sheet = css::sheet(&sheet, images);
+            let sheet = css::sheet(&sheet, images, strict);
             remote.fetch_add(sheet.remote, Ordering::Relaxed);
+            trackers.fetch_add(sheet.lazy, Ordering::Relaxed);
             found.lock().unwrap().extend(sheet.images);
             if sheet.colour {
                 colours.store(true, Ordering::Relaxed);
@@ -350,14 +364,6 @@ fn plain_media(m: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || " ():,-.".contains(c))
 }
 
-/// What the cleaner leaves for a remote image address it had to cut. It is counted but never
-/// listed or kept, since it can never load.
-const DROPPED: &str = "http://dropped.invalid/";
-
-fn is_dropped(url: &Url) -> bool {
-    url.host_str() == Some("dropped.invalid")
-}
-
 fn image<'a>(
     src: &'a str,
     cids: &Cids,
@@ -375,9 +381,6 @@ fn image<'a>(
     }
     let url = web_url(src)?;
     remote.fetch_add(1, Ordering::Relaxed);
-    if is_dropped(&url) {
-        return None;
-    }
     found.lock().unwrap().push(url.to_string());
     keep.then(|| Cow::Owned(url.into()))
 }
@@ -420,7 +423,7 @@ fn srcset_images(srcset: &str) -> (Option<String>, Vec<String>) {
         if !descriptor.is_empty() && !plain {
             continue;
         }
-        let Some(url) = web_url(address).filter(|u| !is_dropped(u)) else {
+        let Some(url) = web_url(address) else {
             continue;
         };
         let url = String::from(url);
@@ -435,8 +438,8 @@ fn srcset_images(srcset: &str) -> (Option<String>, Vec<String>) {
 }
 
 /// An address on the web: http or https, written out in full with a host, in the form the browser
-/// will request it, with http upgraded to https. `//host/page` is read from the app's https page
-/// as `https://host/page`; `https:page` and the backslash forms are not addresses.
+/// will request it, with http upgraded to https. `//host/page` and its backslash forms are read
+/// from the app's https page as `https://host/page`; `https:page` is not an address.
 pub(super) fn web_url(src: &str) -> Option<Url> {
     let url = parse_web(src)?;
     (url.username().is_empty() && url.password().is_none() && public_host(&url)).then_some(url)
@@ -449,9 +452,14 @@ fn parse_web(src: &str) -> Option<Url> {
         .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
         .collect();
     let lower = s.to_ascii_lowercase();
-    let s = if s.starts_with("//") {
+    let slashes = |t: &str| t.starts_with(['/', '\\']) && t[1..].starts_with(['/', '\\']);
+    // The URL parser of a page served over https reads a backslash as a slash.
+    let after_scheme = lower
+        .strip_prefix("https:")
+        .or_else(|| lower.strip_prefix("http:"));
+    let s = if slashes(&s) {
         format!("https:{s}")
-    } else if lower.starts_with("http://") || lower.starts_with("https://") {
+    } else if after_scheme.is_some_and(slashes) {
         s
     } else {
         return None;
@@ -476,8 +484,9 @@ fn public_host(url: &Url) -> bool {
         Ok(IpAddr::V6(a)) => match embedded_v4(a) {
             Some(v4) => public_v4(v4),
             None => {
-                let first = a.segments()[0];
+                let [first, second, third, ..] = a.segments();
                 !(a.is_loopback()
+                    || (first, second, third) == (0x64, 0xff9b, 1)
                     || a.is_unspecified()
                     || a.is_multicast()
                     || first & 0xfe00 == 0xfc00
@@ -519,15 +528,17 @@ fn embedded_v4(a: Ipv6Addr) -> Option<Ipv4Addr> {
 }
 
 fn public_v4(a: Ipv4Addr) -> bool {
-    let [x, y, ..] = a.octets();
+    let [x, y, z, _] = a.octets();
     !(a.is_loopback()
         || a.is_private()
         || a.is_link_local()
         || a.is_unspecified()
         || a.is_multicast()
-        || a.is_broadcast()
         || x == 0
-        || (x == 100 && (64..128).contains(&y)))
+        || x >= 240
+        || (x == 100 && (64..128).contains(&y))
+        || (x == 198 && (18..20).contains(&y))
+        || [x, y, z] == [192, 0, 0])
 }
 
 /// An address on the network, as opposed to one inside the email or the document. Browsers read

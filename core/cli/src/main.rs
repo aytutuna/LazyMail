@@ -91,9 +91,18 @@ enum Command {
         /// Keep the images on the web where an image goes
         #[arg(long)]
         images: bool,
+        /// Drop images that load on hover, click or print
+        #[arg(long)]
+        strict: bool,
     },
     /// List the addresses of a message's images on the web
-    ImageAddresses { account: String, message: i64 },
+    ImageAddresses {
+        account: String,
+        message: i64,
+        /// Leave out images that load on hover, click or print
+        #[arg(long)]
+        strict: bool,
+    },
     /// Show a message's HTML as a reply or a forward quotes it
     QuoteHtml { account: String, message: i64 },
     /// Clean HTML read from standard input the way pasted text is cleaned
@@ -505,9 +514,14 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
             account,
             message,
             images,
-        } => html(&core, account, message, images),
-        Command::ImageAddresses { account, message } => {
-            for a in core.message_image_addresses(account, message)? {
+            strict,
+        } => html(&core, account, message, images, strict),
+        Command::ImageAddresses {
+            account,
+            message,
+            strict,
+        } => {
+            for a in core.message_image_addresses(account, message, strict)? {
                 println!("{a}");
             }
             Ok(())
@@ -775,8 +789,14 @@ fn print_thread(t: &ThreadSummary) {
     );
 }
 
-fn html(core: &Core, account: String, message: i64, images: bool) -> Result<(), Failure> {
-    let m = core.message_html(account, message, images)?;
+fn html(
+    core: &Core,
+    account: String,
+    message: i64,
+    images: bool,
+    strict: bool,
+) -> Result<(), Failure> {
+    let m = core.message_html(account, message, images, strict)?;
     println!(
         "remote images {}: {}",
         if images { "allowed" } else { "left out" },

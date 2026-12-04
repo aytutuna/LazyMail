@@ -474,12 +474,12 @@ fn a_fragment_cannot_pull_itself_out_of_its_place() {
 }
 
 #[test]
-fn an_image_function_counts_as_a_remote_image_and_backslash_addresses_do_not() {
+fn an_image_function_does_not_count_but_backslash_addresses_do() {
     let c = email(
         "<p style=\"background: image('http://t.example/a.png')\">a</p>\
          <img src=\"\\\\t.example\\a.png\"><img src=\"/\\t.example/b.png\"><img src=\"\\/t.example/c.png\">",
     );
-    assert_eq!(c.remote_images, 0, "{}", c.html);
+    assert_eq!(c.remote_images, 3, "{}", c.html);
 }
 
 #[test]
@@ -1669,6 +1669,7 @@ fn a_long_table_without_end_tags_is_not_shortened() {
         Mode::Email,
         Arc::default(),
         false,
+        false,
         Budget::unlimited(),
     );
     assert!(!c.shortened);
@@ -1715,7 +1716,7 @@ fn a_text_cut_by_the_output_limit_is_reported() {
 }
 
 #[test]
-fn a_dropped_srcset_still_counts_its_remote_candidates() {
+fn a_dropped_srcset_counts_nothing() {
     let html = format!(
         "<img srcset=\"data:image/png;base64,{}\u{a0} 1x, http://x.example/a.png 2x\">",
         "A".repeat(9_000)
@@ -1770,7 +1771,7 @@ fn real_text_comes_through_unchanged() {
 }
 
 #[test]
-fn a_dropped_remote_img_src_is_still_counted() {
+fn a_dropped_remote_img_src_counts_nothing() {
     let html = format!(
         "<img src=\"http://a.example/?q={}\">",
         "&amp;".repeat(5_000)
@@ -2083,7 +2084,7 @@ fn marks_in_attribute_values_are_capped_the_same_way() {
 }
 
 fn allowed(html: &str) -> Cleaned {
-    clean_email(html, Arc::default(), true)
+    clean_email(html, Arc::default(), true, false)
 }
 
 #[test]
@@ -2139,7 +2140,6 @@ fn allowed_images_stay_in_image_positions() {
 #[test]
 fn only_http_and_https_addresses_are_allowed_as_images() {
     for src in [
-        "\\\\a.example/p.png",
         "ftp://a.example/p.png",
         "file:///c:/p.png",
         "javascript:alert(1)",
@@ -2157,6 +2157,13 @@ fn only_http_and_https_addresses_are_allowed_as_images() {
         "https://172.16.0.1/p.png",
         "http://169.254.169.254/p.png",
         "https://100.64.0.1/p.png",
+        "http://198.18.0.1/p.png",
+        "http://198.19.255.254/p.png",
+        "http://192.0.0.8/p.png",
+        "http://240.0.0.1/p.png",
+        "http://255.255.255.255/p.png",
+        "http://[64:ff9b:1::1]/p.png",
+        "http://[64:ff9b:1:ffff::1]/p.png",
         "http://0.0.0.0/p.png",
         "http://224.0.0.1/p.png",
         "http://[::1]:1234/p.png",
@@ -2268,7 +2275,14 @@ fn allowing_images_brings_nothing_else_back() {
 fn the_flag_does_not_reach_pasted_or_quoted_html() {
     let html = "<img src=\"https://a.example/p.png\" srcset=\"https://a.example/q.png 2x\">\
                 <p style=\"background:url(https://a.example/b.png)\">t</p>";
-    let c = run(html, Mode::Fragment, Arc::default(), true, Budget::new());
+    let c = run(
+        html,
+        Mode::Fragment,
+        Arc::default(),
+        true,
+        false,
+        Budget::new(),
+    );
     assert!(!c.html.contains("example"), "{}", c.html);
 }
 
@@ -2408,7 +2422,6 @@ fn the_count_is_the_number_of_addresses_listed() {
     let refused = [
         "https:a.example/p.png",
         "https://user:pw@a.example/p.png",
-        "\\\\a.example/p.png",
         "http://192.168.1.1/p.png",
         "http://localhost/p.png",
         "http://[64:ff9b::c0a8:101]/p.png",
@@ -2464,4 +2477,74 @@ fn a_style_of_comments_does_not_hold_the_tracker_check() {
     let c = allowed(&html);
     assert!(c.html.contains("<p>x</p>"));
     assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+}
+
+const LATE_RULES: [&str; 12] = [
+    "a:hover{background:url(https://l.example/h.png)}",
+    "a:focus{background-image:url(https://l.example/f.png)}",
+    "a:focus-within{background:url(https://l.example/w.png)}",
+    "a:active{background:url(https://l.example/a.png)}",
+    "p:target{background:url(https://l.example/t.png)}",
+    "input:checked + b{background:url(https://l.example/c.png)}",
+    "A:HOVER{background:url(https://l.example/u.png)}",
+    r"a:ho\76 er{background:url(https://l.example/e.png)}",
+    "a:not(:hover){background:url(https://l.example/n.png)}",
+    "a:is(b, :active){background:url(https://l.example/i.png)}",
+    "@media print{p{background:url(https://l.example/p.png)}}",
+    "@media screen and (min-width:1px){@media print{p{background:url(https://l.example/q.png)}}}",
+];
+
+fn strict(html: &str, images: bool) -> Cleaned {
+    clean_email(html, Arc::default(), images, true)
+}
+
+#[test]
+fn images_in_hover_click_and_print_rules_stay_by_default() {
+    for rule in LATE_RULES {
+        let html = format!("<style>{rule}</style><p>x</p>");
+        let c = allowed(&html);
+        assert_eq!((c.remote_images, c.trackers), (1, 0), "{rule}: {}", c.html);
+        assert!(c.html.contains("l.example"), "{rule}: {}", c.html);
+        assert_eq!(c.image_addresses.len(), 1, "{rule}");
+    }
+}
+
+#[test]
+fn the_strict_option_drops_and_counts_them_with_the_trackers() {
+    for rule in LATE_RULES {
+        let html = format!("<style>{rule}</style><p>x</p>");
+        for images in [false, true] {
+            let c = strict(&html, images);
+            assert_eq!((c.remote_images, c.trackers), (0, 1), "{rule}: {}", c.html);
+            assert!(!c.html.contains("l.example"), "{rule}: {}", c.html);
+            assert!(c.image_addresses.is_empty(), "{rule}");
+        }
+    }
+}
+
+#[test]
+fn the_strict_option_leaves_other_rules_alone() {
+    let html = "<style>a:hover{color:red; background:url(https://l.example/h.png)}\
+                p{background:url(https://k.example/p.png)}\
+                @media screen{b{background:url(https://k.example/s.png)}}\
+                @media print{i{color:blue}}\
+                a:visited{background:url(https://k.example/v.png)}</style>\
+                <p style=\"background:url(https://k.example/s.png)\">x</p>";
+    let c = strict(html, true);
+    assert_eq!((c.remote_images, c.trackers), (4, 1), "{}", c.html);
+    assert_eq!(
+        c.image_addresses,
+        [
+            "https://k.example/p.png",
+            "https://k.example/s.png",
+            "https://k.example/v.png"
+        ]
+    );
+    assert!(c.html.contains("a:hover{color:red}"), "{}", c.html);
+    assert!(c.html.contains("@media print{i{color:blue}}"), "{}", c.html);
+    // A rule that lost nothing and one with no image come out the same either way.
+    assert_eq!(
+        strict("<style>a:hover{color:red}</style>", true).html,
+        allowed("<style>a:hover{color:red}</style>").html
+    );
 }

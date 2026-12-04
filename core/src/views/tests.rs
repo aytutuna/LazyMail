@@ -297,7 +297,7 @@ fn a_message_without_html_has_only_its_text() {
     let (_dir, core) = core_with(Provider::Other);
     let inbox = folder(&core, "INBOX", "inbox");
     let id = put(&core, inbox, mail("<a>", 10, true));
-    let m = core.message_html("a1".into(), id, false).unwrap();
+    let m = core.message_html("a1".into(), id, false, false).unwrap();
     assert_eq!(
         (m.html, m.text.as_str(), m.remote_images),
         (None, "text", 0)
@@ -394,7 +394,7 @@ fn an_email_with_only_html_gets_its_text_from_it() {
             })
             .unwrap()
     };
-    let m = core.message_html("a1".into(), id, false).unwrap();
+    let m = core.message_html("a1".into(), id, false, false).unwrap();
     assert_eq!(m.text, "Hello & welcome\nFirst\nsecond\nLast");
     assert!(m.html.is_some());
 
@@ -416,7 +416,9 @@ fn an_email_with_only_html_gets_its_text_from_it() {
             .unwrap()
     };
     assert_eq!(
-        core.message_html("a1".into(), both, false).unwrap().text,
+        core.message_html("a1".into(), both, false, false)
+            .unwrap()
+            .text,
         "plain words"
     );
 }
@@ -449,7 +451,7 @@ fn links_leave_the_shown_html_and_stay_in_the_list() {
         "<p style=\"color:#222\"><a href=\"http://evil.example/x\">https://bank.example</a> \
          <a href=\"https://news.example/\">news</a></p>",
     );
-    let m = core.message_html("a1".into(), id, false).unwrap();
+    let m = core.message_html("a1".into(), id, false, false).unwrap();
     let html = m.html.unwrap();
     assert!(
         !html.contains("evil.example") && !html.contains("news.example"),
@@ -575,8 +577,8 @@ fn web_images_come_back_only_when_allowed() {
          <table><tr><td background=\"https://img.example:8080/b.png\">x</td></tr></table>\
          <img src=\"https://t.example/o.gif\" width=\"1\" height=\"1\"><img src=\"http://printer/p.png\">",
     );
-    let shut = core.message_html("a1".into(), id, false).unwrap();
-    let open = core.message_html("a1".into(), id, true).unwrap();
+    let shut = core.message_html("a1".into(), id, false, false).unwrap();
+    let open = core.message_html("a1".into(), id, true, false).unwrap();
     assert!(!shut.html.as_deref().unwrap().contains("example"));
     let html = open.html.unwrap();
     assert!(html.contains("src=\"https://cdn.example/a.png\""), "{html}");
@@ -594,15 +596,18 @@ fn web_images_come_back_only_when_allowed() {
     assert_eq!(shut.image_addresses, listed);
     assert_eq!(open.image_addresses, listed);
     assert_eq!(
-        core.message_image_addresses("a1".into(), id).unwrap(),
+        core.message_image_addresses("a1".into(), id, false)
+            .unwrap(),
         listed
     );
     let plain = body(&core, "a1", inbox, "<x>", "<p>no pictures</p>");
     assert!(core
-        .message_image_addresses("a1".into(), plain)
+        .message_image_addresses("a1".into(), plain, false)
         .unwrap()
         .is_empty());
-    assert!(core.message_image_addresses("a1".into(), 9999).is_err());
+    assert!(core
+        .message_image_addresses("a1".into(), 9999, false)
+        .is_err());
 }
 
 #[test]

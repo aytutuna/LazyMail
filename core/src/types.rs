@@ -678,12 +678,13 @@ pub struct MessageHtml {
     /// Images, in the HTML and in its CSS, that can load and are left out until the person allows
     /// them (counted the same when they were allowed): one for each address in `image_addresses`
     /// before it is listed once, or one per element for an image that names several. An address
-    /// the browser would not take as a web address (`https:page`, one with a user name, a
-    /// backslash form), one on the reader's own network, and a declaration that holds one, are not
+    /// the browser would not take as a web address (`https:page`, one with a user name), one on
+    /// the reader's own network, one too long to keep, and a declaration that holds one, are not
     /// counted, nor are tracking pixels.
     pub remote_images: u32,
     /// Tracking pixels dropped, whether or not images are allowed: remote images 1 pixel or less
-    /// across, or hidden by their own style. For a notice such as "3 trackers removed".
+    /// across, or hidden by their own style, and with `block_lazy_images` the images of rules that
+    /// load on hover, click or print. For a notice such as "3 trackers removed".
     pub trackers: u32,
     /// Where the counted images load from, `https://host/path` as the browser writes it, each
     /// once, so the shell can allow those hosts before it asks for the images. Never lists a

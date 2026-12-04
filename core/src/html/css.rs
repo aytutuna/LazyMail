@@ -15,6 +15,8 @@ pub(super) struct Css {
     pub text: String,
     /// Remote images named by the declarations that were dropped or let through.
     pub remote: u32,
+    /// Images in rules that only load on hover, click or print, dropped by the strict option.
+    pub lazy: u32,
     /// The web addresses of those images in image properties, as the browser writes them.
     pub images: Vec<String>,
     /// A kept declaration sets a text or background colour.
@@ -25,7 +27,12 @@ struct Cx {
     mode: Mode,
     /// Declarations that load web images in image properties stay.
     images: bool,
+    /// Drop the images of rules that load only on hover, click or print.
+    strict: bool,
+    /// The rules being read load only on hover, click or print.
+    lazy_rule: bool,
     remote: u32,
+    lazy: u32,
     found: Vec<String>,
     colour: bool,
 }
@@ -602,6 +609,10 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
         } else {
             Vec::new()
         };
+        if !web.is_empty() && self.cx.strict && self.cx.lazy_rule {
+            self.cx.lazy += count_remote(&nodes);
+            return Ok(None);
+        }
         if !web.is_empty() {
             self.cx.remote += count_remote(&nodes);
         }
@@ -681,10 +692,13 @@ impl<'i> QualifiedRuleParser<'i> for Rules<'_> {
         _start: &ParserState,
         input: &mut Parser<'i>,
     ) -> Result<String, ParseError<()>> {
+        let outer = self.cx.lazy_rule;
+        self.cx.lazy_rule |= loads_late(&prelude);
         let mut decls = Declarations { cx: &mut *self.cx };
         let body: Vec<String> = RuleBodyParser::new(input, &mut decls)
             .filter_map(|d| d.ok().flatten())
             .collect();
+        self.cx.lazy_rule = outer;
         if prelude.is_empty() || body.is_empty() {
             return Err(invalid());
         }
@@ -714,6 +728,11 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
         _start: &ParserState,
         input: &mut Parser<'i>,
     ) -> Result<String, ParseError<()>> {
+        let outer = self.cx.lazy_rule;
+        self.cx.lazy_rule |= prelude
+            .to_ascii_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|w| w == "print");
         let mut inner = Rules {
             cx: &mut *self.cx,
             depth: self.depth + 1,
@@ -721,6 +740,7 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
         let body: String = StyleSheetParser::new(input, &mut inner)
             .filter_map(Result::ok)
             .collect();
+        self.cx.lazy_rule = outer;
         if body.is_empty() {
             return Err(invalid());
         }
@@ -728,11 +748,22 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
     }
 }
 
+/// Whether a rule's selector holds a state that only comes about when the person points at,
+/// clicks or targets something, so an image in it loads only then. Escapes are already gone from
+/// the rendered prelude.
+fn loads_late(selector: &str) -> bool {
+    let lower = selector.to_ascii_lowercase();
+    [":hover", ":focus", ":active", ":target", ":checked"]
+        .iter()
+        .any(|state| lower.contains(state))
+}
+
 /// No `</style` can be written, whatever the tokens held.
 fn finish(cx: Cx, css: String) -> Css {
     Css {
         text: css.replace("\\<", "\\3c ").replace('<', "\\3c "),
         remote: cx.remote,
+        lazy: cx.lazy,
         images: cx.found,
         colour: cx.colour,
     }
@@ -741,12 +772,15 @@ fn finish(cx: Cx, css: String) -> Css {
 /// A style sheet from a `style` element of an email: the rules that stay, with no external
 /// reference, and the number of images that were dropped. Fonts, imports and every at-rule other
 /// than `@media` go entirely.
-pub(super) fn sheet(css: &str, images: bool) -> Css {
+pub(super) fn sheet(css: &str, images: bool, strict: bool) -> Css {
     let css = newlines(css);
     let mut cx = Cx {
         mode: Mode::Email,
         images,
+        strict,
+        lazy_rule: false,
         remote: 0,
+        lazy: 0,
         found: Vec::new(),
         colour: false,
     };
@@ -767,7 +801,10 @@ pub(super) fn declarations(css: &str, mode: Mode, images: bool) -> Css {
     let mut cx = Cx {
         mode,
         images,
+        strict: false,
+        lazy_rule: false,
         remote: 0,
+        lazy: 0,
         found: Vec::new(),
         colour: false,
     };

@@ -254,6 +254,7 @@ impl Shared {
         &self,
         account_id: &str,
         message_id: i64,
+        block_lazy_images: bool,
     ) -> Result<Vec<String>> {
         let acc = self.account(account_id)?;
         let m = acc
@@ -263,19 +264,23 @@ impl Shared {
             .message(message_id)?
             .ok_or_else(|| not_found("message"))?;
         Ok(m.body_html
-            .map(|h| html::clean_email(&h, Arc::default(), false).image_addresses)
+            .map(|h| {
+                html::clean_email(&h, Arc::default(), false, block_lazy_images).image_addresses
+            })
             .unwrap_or_default())
     }
 
     /// The email's HTML made safe to show, with the images it carries put in place. Images
     /// the account has not downloaded yet are fetched, when the server can be reached. The
     /// images on the web stay out unless `allow_images` is set, and then they come back only
-    /// where an image goes: nothing else in the email changes.
+    /// where an image goes: nothing else in the email changes. `block_lazy_images` also drops the
+    /// images of style rules that load only on hover, click or print.
     pub(crate) async fn message_html(
         &self,
         account_id: &str,
         message_id: i64,
         allow_images: bool,
+        block_lazy_images: bool,
     ) -> Result<MessageHtml> {
         let acc = self.account(account_id)?;
         let m = acc
@@ -335,7 +340,7 @@ impl Shared {
             );
         }
 
-        let cleaned = html::clean_email(source, Arc::new(cids), allow_images);
+        let cleaned = html::clean_email(source, Arc::new(cids), allow_images, block_lazy_images);
         Ok(MessageHtml {
             html: Some(cleaned.with_link_slots()),
             text: text(Some(source)),
