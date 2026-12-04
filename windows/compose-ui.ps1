@@ -29,7 +29,7 @@ function Wait-Until([scriptblock] $find, [string] $what, [int] $timeout = $Secon
     do {
         $found = & $find
         if ($found) { return $found }
-        if ($script:process -and $script:process.HasExited) { throw "the app exited with code $($script:process.ExitCode) while waiting for $what: $(Crash-Note)" }
+        if ($script:process -and $script:process.HasExited) { throw "the app exited with code $($script:process.ExitCode) while waiting for ${what}: $(Crash-Note)" }
         Start-Sleep -Milliseconds 300
     } while ((Get-Date) -lt $deadline)
     throw "timed out after $timeout seconds waiting for $what"
