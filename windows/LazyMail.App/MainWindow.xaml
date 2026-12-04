@@ -70,23 +70,56 @@
                     </StackPanel>
                 </RadioButton>
             </StackPanel>
-            <Button
-                x:Name="SettingsButton"
-                x:Uid="SettingsButton"
-                Grid.Row="1"
-                Width="58"
-                Height="54"
-                Padding="0"
-                HorizontalAlignment="Center"
-                Background="Transparent"
-                BorderThickness="0"
-                CornerRadius="8"
-                Click="OnOpenSettings">
-                <StackPanel Spacing="3">
-                    <FontIcon Glyph="&#xE713;" FontSize="20" />
-                    <TextBlock x:Uid="NavSettingsLabel" FontSize="12" HorizontalAlignment="Center" />
-                </StackPanel>
-            </Button>
+            <StackPanel Grid.Row="1" Spacing="2" HorizontalAlignment="Center">
+                <Button
+                    x:Name="NewMailButton"
+                    x:Uid="NewMailButton"
+                    Width="58"
+                    Height="54"
+                    Padding="0"
+                    HorizontalAlignment="Center"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    CornerRadius="8"
+                    Click="OnNewMail">
+                    <StackPanel Spacing="3">
+                        <FontIcon Glyph="&#xE70F;" FontSize="20" />
+                        <TextBlock x:Uid="NavNewMailLabel" FontSize="12" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button
+                    x:Name="OutboxButton"
+                    x:Uid="OutboxButton"
+                    Width="58"
+                    Height="54"
+                    Padding="0"
+                    HorizontalAlignment="Center"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    CornerRadius="8"
+                    Click="OnOpenOutbox">
+                    <StackPanel Spacing="3">
+                        <FontIcon Glyph="&#xE724;" FontSize="20" />
+                        <TextBlock x:Uid="NavOutboxLabel" FontSize="12" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+                <Button
+                    x:Name="SettingsButton"
+                    x:Uid="SettingsButton"
+                    Width="58"
+                    Height="54"
+                    Padding="0"
+                    HorizontalAlignment="Center"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    CornerRadius="8"
+                    Click="OnOpenSettings">
+                    <StackPanel Spacing="3">
+                        <FontIcon Glyph="&#xE713;" FontSize="20" />
+                        <TextBlock x:Uid="NavSettingsLabel" FontSize="12" HorizontalAlignment="Center" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
         </Grid>
 
         <Frame x:Name="Pages" Grid.Row="1" Grid.Column="1" Margin="0,0,10,10" />

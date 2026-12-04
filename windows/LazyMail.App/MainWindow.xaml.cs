@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
         Title = Strings.Get("AppName");
         Version.Text = LazymailCoreMethods.CoreVersion();
         Root.KeyboardAccelerators.Add(OpenSettingsAccelerator());
+        Root.KeyboardAccelerators.Add(NewMailAccelerator());
         Appearance.Register(this, settings);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
@@ -38,6 +39,17 @@ public sealed partial class MainWindow : Window
             settingsWindow?.Close();
         };
         ((RadioButton)Rail.Children[0]).IsChecked = true;
+    }
+
+    KeyboardAccelerator NewMailAccelerator()
+    {
+        var accelerator = new KeyboardAccelerator { Key = VirtualKey.N, Modifiers = VirtualKeyModifiers.Control };
+        accelerator.Invoked += (_, e) =>
+        {
+            NewMail();
+            e.Handled = true;
+        };
+        return accelerator;
     }
 
     KeyboardAccelerator OpenSettingsAccelerator()
@@ -101,6 +113,17 @@ public sealed partial class MainWindow : Window
     }
 
     void OnOpenSettings(object sender, RoutedEventArgs e) => OpenSettings();
+
+    void OnNewMail(object sender, RoutedEventArgs e) => NewMail();
+
+    void OnOpenOutbox(object sender, RoutedEventArgs e) => OutboxWindow.Show(Host, settings);
+
+    // Which account the message is from is picked in the window; the first one is the start.
+    async void NewMail()
+    {
+        var accounts = await Host.Read(core => core.Accounts());
+        if (accounts.Length > 0) ComposeWindow.Open(Host, settings, ComposeRequest.NewMail(accounts[0].Id));
+    }
 
     void OpenSettings()
     {

@@ -378,4 +378,47 @@
   <data name="CostUpTo" xml:space="preserve"><value>It can cost up to {0}.</value></data>
   <data name="CostUnknown" xml:space="preserve"><value>The price of this model is not known.</value></data>
   <data name="CostStart" xml:space="preserve"><value>Start</value></data>
+  <data name="NewMailButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>New mail</value></data>
+  <data name="NewMailButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>New mail (Ctrl+N)</value></data>
+  <data name="NavNewMailLabel.Text" xml:space="preserve"><value>New mail</value></data>
+  <data name="OutboxButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Outbox</value></data>
+  <data name="OutboxButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Outbox</value></data>
+  <data name="NavOutboxLabel.Text" xml:space="preserve"><value>Outbox</value></data>
+  <data name="ComposeTitleNew" xml:space="preserve"><value>New message</value></data>
+  <data name="ComposeFrom" xml:space="preserve"><value>From</value></data>
+  <data name="ComposeTo" xml:space="preserve"><value>To</value></data>
+  <data name="ComposeCc" xml:space="preserve"><value>Cc</value></data>
+  <data name="ComposeBcc" xml:space="preserve"><value>Bcc</value></data>
+  <data name="ComposeSubject" xml:space="preserve"><value>Subject</value></data>
+  <data name="ComposeSend" xml:space="preserve"><value>Send</value></data>
+  <data name="ComposeDiscard" xml:space="preserve"><value>Discard</value></data>
+  <data name="ComposeAttach" xml:space="preserve"><value>Attach</value></data>
+  <data name="ComposePlain" xml:space="preserve"><value>Plain text</value></data>
+  <data name="ComposeRemoveAttachment" xml:space="preserve"><value>Remove {0}</value></data>
+  <data name="ComposeFetching" xml:space="preserve"><value>Adding the attachments...</value></data>
+  <data name="ComposeAttachFailed" xml:space="preserve"><value>Could not read {0}.</value></data>
+  <data name="ComposeEditorSilent" xml:space="preserve"><value>The editor did not answer. Try again in a moment.</value></data>
+  <data name="ComposeSaved" xml:space="preserve"><value>Draft saved at {0}</value></data>
+  <data name="ComposeSaveFailed" xml:space="preserve"><value>Could not save the draft: {0}</value></data>
+  <data name="ComposeBadAddress" xml:space="preserve"><value>{0} is not an email address.</value></data>
+  <data name="ComposeNoRecipient" xml:space="preserve"><value>Add at least one recipient.</value></data>
+  <data name="ComposeSendFailed" xml:space="preserve"><value>Could not queue the message: {0}</value></data>
+  <data name="ComposeWarnTitle" xml:space="preserve"><value>Before you send</value></data>
+  <data name="ComposeWarnOutside" xml:space="preserve"><value>This reply goes to people outside your own domain: {0}.</value></data>
+  <data name="ComposeWarnAttachment" xml:space="preserve"><value>The message mentions an attachment, but nothing is attached.</value></data>
+  <data name="ComposeWarnSize" xml:space="preserve"><value>The message is about {0} MB. Your mail server takes up to {1} MB.</value></data>
+  <data name="ComposeSendAnyway" xml:space="preserve"><value>Send anyway</value></data>
+  <data name="ComposeGoBack" xml:space="preserve"><value>Go back</value></data>
+  <data name="ComposeDiscardTitle" xml:space="preserve"><value>Discard this message?</value></data>
+  <data name="ComposeDiscardBody" xml:space="preserve"><value>What you wrote and its saved draft are deleted.</value></data>
+  <data name="OutboxTitle" xml:space="preserve"><value>Outbox</value></data>
+  <data name="OutboxEmpty" xml:space="preserve"><value>Nothing is waiting to be sent.</value></data>
+  <data name="OutboxNoSubject" xml:space="preserve"><value>(no subject)</value></data>
+  <data name="OutboxTo" xml:space="preserve"><value>To {0}</value></data>
+  <data name="OutboxRetry" xml:space="preserve"><value>Try again</value></data>
+  <data name="OutboxRemove" xml:space="preserve"><value>Remove</value></data>
+  <data name="OutboxStatusQueued" xml:space="preserve"><value>Queued</value></data>
+  <data name="OutboxStatusSending" xml:space="preserve"><value>Sending</value></data>
+  <data name="OutboxStatusFailed" xml:space="preserve"><value>Failed</value></data>
+  <data name="OutboxStatusSent" xml:space="preserve"><value>Sent, its copy is not in Sent yet</value></data>
 </root>

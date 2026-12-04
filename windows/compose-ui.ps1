@@ -1,0 +1,131 @@
+# Drives compose on the fixture build through UI Automation: HTML pasted into the editor reaches it
+# cleaned, a message typed in the demo account's compose window is sent into the Outbox, where it
+# shows as Queued (the demo account has no server, so it would fail once the Outbox ran), and the
+# Outbox can take it out again. The send itself, SMTP to Sent, is covered by the core tests.
+# Run with Windows PowerShell 5.1.
+#   powershell windows/compose-ui.ps1 -Exe <path to the fixture LazyMail.exe> [-Seconds 90]
+param(
+    [Parameter(Mandatory)] [string] $Exe,
+    [int] $Seconds = 90
+)
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+$AE = [Windows.Automation.AutomationElement]
+$Descendants = [Windows.Automation.TreeScope]::Descendants
+$ControlType = [Windows.Automation.ControlType]
+
+function Condition($property, $value) { New-Object Windows.Automation.PropertyCondition($property, $value) }
+
+function Wait-Until([scriptblock] $find, [string] $what, [int] $timeout = $Seconds) {
+    $deadline = (Get-Date).AddSeconds($timeout)
+    do {
+        $found = & $find
+        if ($found) { return $found }
+        Start-Sleep -Milliseconds 300
+    } while ((Get-Date) -lt $deadline)
+    throw "timed out after $timeout seconds waiting for $what"
+}
+
+function Window-Named([System.Diagnostics.Process] $process, [string] $title) {
+    $both = New-Object Windows.Automation.AndCondition(
+        (Condition $AE::ProcessIdProperty $process.Id), (Condition $AE::NameProperty $title))
+    $AE::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, $both)
+}
+
+function By-Id($window, [string] $id) { $window.FindFirst($Descendants, (Condition $AE::AutomationIdProperty $id)) }
+
+function By-Name($window, [string] $name, $type = $null) {
+    $condition = Condition $AE::NameProperty $name
+    if ($type) { $condition = New-Object Windows.Automation.AndCondition($condition, (Condition $AE::ControlTypeProperty $type)) }
+    $window.FindFirst($Descendants, $condition)
+}
+
+function Invoke-It($element) { $element.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke() }
+
+function Press-Id($window, [string] $id) {
+    $button = Wait-Until { By-Id $window $id } "the control $id" 30
+    Wait-Until { if ($button.Current.IsEnabled) { $true } } "$id to be enabled" 30 | Out-Null
+    Invoke-It $button
+}
+
+# The Outbox rows whose name matches; the name is the subject and the status.
+function Outbox-Rows($window, [string] $pattern) {
+    $all = $window.FindAll($Descendants, (Condition $AE::AutomationIdProperty 'OutboxRow'))
+    @(foreach ($row in $all) { if ($row.Current.Name -match $pattern) { $row } })
+}
+
+function Set-Text($element, [string] $value) {
+    $element.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($value)
+}
+
+function Value-Of($window, [string] $id) {
+    (By-Id $window $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
+}
+
+$local = Join-Path ([IO.Path]::GetTempPath()) ("alazy-compose-" + [guid]::NewGuid())
+New-Item -ItemType Directory $local | Out-Null
+$env:LOCALAPPDATA = $local
+$process = Start-Process $Exe -ArgumentList '--fixture', 'local' -PassThru
+try {
+    $main = Wait-Until { Window-Named $process 'Alazy' } 'the main window' 60
+
+    # Ctrl+N and the rail button both open compose; the button is used here.
+    $button = Wait-Until { By-Name $main 'New mail' $ControlType::Button } 'the New mail button' 60
+    Invoke-It $button
+    $compose = Wait-Until { Window-Named $process 'New message' } 'the compose window' 60
+    Write-Host 'compose window open'
+
+    # Pasted HTML goes through the page's own paste handler to the core's cleaner and back. The page
+    # may still be loading, so paste again until the words show up.
+    $html = ''
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ($html -notmatch 'visible words' -and (Get-Date) -lt $deadline) {
+        Press-Id $compose 'FixturePasteHtml'
+        Start-Sleep -Milliseconds 1500
+        Press-Id $compose 'FixtureReadEditor'
+        Start-Sleep -Milliseconds 800
+        $html = Value-Of $compose 'FixtureEditorHtml'
+    }
+    Write-Host "editor holds: $html"
+    if ($html -notmatch 'visible words') { throw 'the pasted words never reached the editor' }
+    if ($html -notmatch 'a link') { throw 'the pasted link text is missing' }
+    foreach ($bad in '<script', 'alert', '<style', 'color: red', 'tracker.example', '<img') {
+        if ($html.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "the pasted '$bad' reached the editor: $html" }
+    }
+
+    Set-Text (By-Id $compose 'ComposeTo') 'ann@example.test, bob@example.test'
+    Set-Text (By-Id $compose 'ComposeSubject') 'Plan for Friday'
+    # The draft is saved on its own a few seconds after the last change.
+    $saved = Wait-Until { $t = (By-Id $compose 'ComposeStatus').Current.Name; if ($t -match '^Draft saved at') { $t } } 'the autosaved draft' 40
+    Write-Host "status: $saved"
+
+    # A bad address is refused with the reason, and nothing is sent.
+    Set-Text (By-Id $compose 'ComposeTo') 'not an address'
+    Press-Id $compose 'ComposeSend'
+    Wait-Until { $t = (By-Id $compose 'ComposeStatus').Current.Name; if ($t -match 'is not an email address') { $t } } 'the bad address note' 30 | Out-Null
+    Set-Text (By-Id $compose 'ComposeTo') 'ann@example.test, bob@example.test'
+
+    Press-Id $compose 'ComposeSend'
+    Wait-Until { if (-not (Window-Named $process 'Plan for Friday')) { $true } } 'the compose window to close after sending' 30 | Out-Null
+    Write-Host 'sent'
+
+    Invoke-It (Wait-Until { By-Name $main 'Outbox' $ControlType::Button } 'the Outbox button' 30)
+    $outbox = Wait-Until { Window-Named $process 'Outbox' } 'the Outbox window' 30
+    # Queued, or Failed once the demo account's Outbox has run: it has no server to send through.
+    $rows = Wait-Until { $r = Outbox-Rows $outbox '^Plan for Friday, (Queued|Failed)$'; if ($r.Count -gt 0) { $r } } 'the message in the Outbox' 30
+    Write-Host "outbox row: $($rows[0].Current.Name)"
+    if ($rows.Count -ne 1) { throw "expected one Outbox row, found $($rows.Count)" }
+    if (-not (Wait-Until { By-Name $outbox 'Remove Plan for Friday' $ControlType::Button } 'the Remove button' 10)) { throw 'no Remove button' }
+
+    Invoke-It (By-Name $outbox 'Remove Plan for Friday' $ControlType::Button)
+    Wait-Until { if ((Outbox-Rows $outbox 'Plan for Friday').Count -eq 0) { $true } } 'the message to leave the Outbox' 30 | Out-Null
+    Write-Host 'removed from the Outbox'
+} finally {
+    if (-not $process.HasExited) {
+        [void]$process.CloseMainWindow()
+        if (-not $process.WaitForExit(5000)) { $process.Kill(); $process.WaitForExit() }
+    }
+    cmdkey /delete:"Alazy:$local\Alazy" | Out-Null
+    Remove-Item $local -Recurse -Force -ErrorAction SilentlyContinue
+}
