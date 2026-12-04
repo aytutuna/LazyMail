@@ -70,7 +70,7 @@ sealed class MailWebView : UserControl
         web.WebMessageReceived += (_, e) =>
         {
             if (!policy.AcceptsMessage(e.Source)) return;
-            var files = e.AdditionalObjects.OfType<CoreWebView2File>().Select(f => f.Path).ToList();
+            var files = (e.AdditionalObjects ?? []).OfType<CoreWebView2File>().Select(f => f.Path).ToList();
             if (files.Count > 0) FilesDropped?.Invoke(files);
             MessageReceived?.Invoke(e.WebMessageAsJson);
         };

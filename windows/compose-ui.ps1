@@ -66,6 +66,8 @@ function Value-Of($window, [string] $id) {
 $local = Join-Path ([IO.Path]::GetTempPath()) ("alazy-compose-" + [guid]::NewGuid())
 New-Item -ItemType Directory $local | Out-Null
 $env:LOCALAPPDATA = $local
+$crash = Join-Path ([IO.Path]::GetTempPath()) 'alazy-crash.txt'
+Remove-Item $crash -ErrorAction SilentlyContinue
 $process = Start-Process $Exe -ArgumentList '--fixture', 'local' -PassThru
 try {
     $main = Wait-Until { Window-Named $process 'Alazy' } 'the main window' 60
@@ -76,7 +78,8 @@ try {
     $compose = $null
     $deadline = (Get-Date).AddSeconds(60)
     while (-not $compose -and (Get-Date) -lt $deadline) {
-        if ($process.HasExited) { throw "the app exited with code $($process.ExitCode) after New mail" }
+        if ($process.HasExited) { $why = if (Test-Path $crash) { Get-Content $crash -Raw } else { 'no crash note' }
+            throw "the app exited with code $($process.ExitCode) after New mail: $why" }
         Invoke-It $button
         $try = (Get-Date).AddSeconds(8)
         while (-not $compose -and (Get-Date) -lt $try) {
