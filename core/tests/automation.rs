@@ -178,6 +178,23 @@ fn the_demo_account_has_settings_a_lease_and_an_outbox_that_fails() {
 }
 
 #[test]
+fn the_demo_mailbox_has_an_unread_message_under_a_read_one() {
+    let dir = TempDir::new().unwrap();
+    let (core, id) = demo(&dir, &Time::now(), 40);
+    let mail = all_messages(&core, &id);
+    let older = mail
+        .iter()
+        .find(|m| m.subject == "older mail still unread")
+        .unwrap();
+    assert!(!older.flags.seen);
+    let reply = mail
+        .iter()
+        .find(|m| m.thread_id == older.thread_id && m.id != older.id)
+        .unwrap();
+    assert!(reply.flags.seen && reply.date > older.date);
+}
+
+#[test]
 fn seeding_again_adds_mail_without_repeating_ids() {
     let dir = TempDir::new().unwrap();
     let (core, id) = demo(&dir, &Time::now(), 40);
