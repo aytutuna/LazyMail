@@ -154,7 +154,7 @@ impl Connection {
 
     /// On Gmail the folder is a label, and expunging from a label only takes the label off, so
     /// the message would stay in All Mail for good. Deleting from Trash is permanent.
-    async fn trash_blob(&mut self, uid: u32) -> Result<()> {
+    pub(crate) async fn trash_blob(&mut self, uid: u32) -> Result<()> {
         let trash = self
             .list_folders()
             .await?

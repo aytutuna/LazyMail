@@ -179,6 +179,11 @@ const FLAGS: &[(&str, &str)] = &[
     ("\\all", "all"),
 ];
 
+/// The role the server's SPECIAL-USE flag gives a folder, if any.
+pub fn flagged_role(f: &RemoteFolder) -> Option<&'static str> {
+    FLAGS.iter().find(|(flag, _)| f.has(flag)).map(|(_, r)| *r)
+}
+
 /// The role of a folder: its SPECIAL-USE flag when it has one, else its name in English or one
 /// of the 12 languages of the first wave.
 pub fn role_of(f: &RemoteFolder) -> Option<&'static str> {
@@ -263,9 +268,9 @@ pub(crate) async fn refresh(conn: &mut Connection, store: &Mutex<Store>) -> Resu
             let role = role_of(&f);
             (f, role)
         })
-        .filter(|(_, role)| !gmail || gmail_wants(*role))
         .collect();
     single_roles(&mut wanted);
+    wanted.retain(|(_, role)| !gmail || gmail_wants(*role));
     wanted.sort_by(|a, b| (rank(a.1), &a.0.name).cmp(&(rank(b.1), &b.0.name)));
 
     let store = store.lock().unwrap();
@@ -276,6 +281,7 @@ pub(crate) async fn refresh(conn: &mut Connection, store: &Mutex<Store>) -> Resu
             store.clear_role(folder.id)?;
             folder.role = None;
         }
+        store.set_special_use(folder.id, flagged_role(f).is_some())?;
         out.push(folder);
     }
     for old in store.folders()? {
@@ -322,6 +328,19 @@ mod tests {
             roles(&[("Clients/Trash", &[]), ("Trash", &[])]),
             [None, Some("trash")]
         );
+        // Gmail drops the roles a label took, so Clients/Trash is not synced at all.
+        let mut gmail: Vec<_> = [("[Gmail]/Trash", &["\trash"][..]), ("Clients/Trash", &[])]
+            .iter()
+            .map(|(n, a)| {
+                let f = folder(n, a);
+                let r = role_of(&f);
+                (f, r)
+            })
+            .collect();
+        single_roles(&mut gmail);
+        gmail.retain(|(_, r)| gmail_wants(*r));
+        assert_eq!(gmail.len(), 1);
+        assert_eq!(gmail[0].0.name, "[Gmail]/Trash");
         // A flagged folder wins even when it is nested deeper.
         assert_eq!(
             roles(&[("Trash", &[]), ("INBOX/Deleted", &["\\trash"])]),

@@ -10,10 +10,10 @@ use crate::error::{CoreError, Result};
 use crate::shared::Shared;
 use crate::types::{
     AccountInfo, AccountSetup, AccountThread, AddedAccount, AppPasswordHelp, ConnectionSecurity,
-    DeviceInfo, Discovered, FlagSet, FolderInfo, JoinOffer, JoinRequest, MailView, MessageDetail,
-    MessageHtml, MessageSummary, NewKeyWarning, OutboxEntry, OutboxReport, OutgoingMessage,
-    ProviderKind, PullResult, SearchRequest, ServerCertificate, SettingEntry, SettingsSetup,
-    SettingsState, SyncSummary, ThreadSummary, ViewInfo,
+    DeviceInfo, Discovered, DraftInfo, FlagSet, FolderInfo, JoinOffer, JoinRequest, MailView,
+    MessageDetail, MessageHtml, MessageSummary, NewKeyWarning, OutboxEntry, OutboxReport,
+    OutgoingMessage, ProviderKind, PullResult, SavedDraft, SearchRequest, ServerCertificate,
+    SettingEntry, SettingsSetup, SettingsState, SyncSummary, ThreadSummary, ViewInfo,
 };
 
 /// The mail core of one device: its accounts, their stores and the settings sync. Every call
@@ -401,6 +401,38 @@ impl Core {
 
     pub fn remove_outbox_item(&self, account_id: String, id: i64) -> Result<(), CoreError> {
         self.shared.outbox_remove(&account_id, id)
+    }
+
+    // Drafts
+
+    /// Saves a message in the account's Drafts without sending it, and removes the copy of the
+    /// last save. The first save leaves `draft_id` and `replaces` out; the next ones pass back
+    /// what the last answer said (`draft_id`, and its `message_id` as `replaces`). A draft a
+    /// person opens from `drafts` is passed on the same way. The message may lack recipients
+    /// and body.
+    pub fn draft_save(
+        &self,
+        account_id: String,
+        draft_id: Option<String>,
+        replaces: Option<String>,
+        message: OutgoingMessage,
+    ) -> Result<SavedDraft, CoreError> {
+        self.run(
+            self.shared
+                .draft_save(&account_id, draft_id, replaces, message),
+        )
+    }
+
+    /// The account's drafts, newest first, as the last sync saw them. When two devices saved
+    /// the same draft, the older version is kept and marked.
+    pub fn drafts(&self, account_id: String) -> Result<Vec<DraftInfo>, CoreError> {
+        self.shared.drafts(&account_id)
+    }
+
+    /// Removes the draft with this Message-ID from the server. Call it when a draft is sent or
+    /// thrown away.
+    pub fn draft_remove(&self, account_id: String, message_id: String) -> Result<(), CoreError> {
+        self.run(self.shared.draft_remove(&account_id, &message_id))
     }
 
     // Settings

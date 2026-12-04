@@ -35,7 +35,7 @@ fn q(text: &str) -> SearchQuery {
 fn reopen_keeps_data_and_wrong_key_is_refused() {
     let dir = TempDir::new().unwrap();
     let (store, key, wrapper) = open(&dir);
-    assert_eq!(store.schema_version().unwrap(), 6);
+    assert_eq!(store.schema_version().unwrap(), 7);
     let f = store.upsert_folder("INBOX", Some("inbox")).unwrap();
     store
         .insert_message(&msg(f.id, "hello", "world", 1))
@@ -96,6 +96,7 @@ fn arrival_numbers_start_from_the_row_numbers_of_an_older_store() {
     conn.execute_batch(
         "DROP INDEX messages_arrival; DROP TRIGGER messages_arrival; DROP TABLE arrivals;
          ALTER TABLE messages DROP COLUMN arrival;
+         ALTER TABLE folders DROP COLUMN special_use;
          CREATE TRIGGER rules_watermark_clamp AFTER DELETE ON messages BEGIN SELECT 1; END;
          PRAGMA user_version = 5;",
     )
@@ -1668,7 +1669,36 @@ fn a_database_keyed_with_the_plain_pragma_opens() {
         .unwrap();
     drop(conn);
     let store = Store::open(dir.path(), &key, Arc::new(TestWrapper::new())).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 6);
+    assert_eq!(store.schema_version().unwrap(), 7);
+}
+
+#[test]
+fn a_folder_remembers_whether_its_role_came_from_the_server_flag() {
+    let dir = TempDir::new().unwrap();
+    let (store, _, _) = open(&dir);
+    let a = store.upsert_folder("Drafts", Some("drafts")).unwrap();
+    let b = store.upsert_folder("Other", Some("drafts")).unwrap();
+    assert!(store.special_use_folders().unwrap().is_empty());
+    store.set_special_use(b.id, true).unwrap();
+    assert_eq!(store.special_use_folders().unwrap(), vec![b.id]);
+    store.set_special_use(b.id, false).unwrap();
+    assert!(!store.special_use_folders().unwrap().contains(&a.id));
+    assert!(store.special_use_folders().unwrap().is_empty());
+}
+
+#[test]
+fn a_role_goes_to_the_flagged_folder_then_the_least_nested() {
+    let dir = TempDir::new().unwrap();
+    let (store, _, _) = open(&dir);
+    store.upsert_folder("Trash", Some("trash")).unwrap();
+    let deleted = store.upsert_folder("INBOX/Deleted", Some("trash")).unwrap();
+    store.set_special_use(deleted.id, true).unwrap();
+    let name = |s: &Store| s.role_folder("trash").unwrap().unwrap().name;
+    assert_eq!(name(&store), "INBOX/Deleted");
+    store.set_special_use(deleted.id, false).unwrap();
+    store.upsert_folder("Clients/Trash", Some("trash")).unwrap();
+    assert_eq!(name(&store), "Trash");
+    assert!(store.role_folder("sent").unwrap().is_none());
 }
 
 #[test]

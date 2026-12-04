@@ -22,15 +22,19 @@ pub struct ArchivePlan {
 /// `archive` is called with the plan. Gmail has no Archive folder: archiving there only takes
 /// the message out of the Inbox, and the plan names All Mail.
 pub fn plan_archive(store: &Store, sender: &str, gmail: bool) -> Result<ArchivePlan> {
-    let folders = store.folders()?;
-    let role = |r: &str| folders.iter().find(|f| f.role.as_deref() == Some(r));
     if !gmail {
-        role("inbox").ok_or_else(|| Error::NoFolder("Inbox".into()))?;
+        store
+            .role_folder("inbox")?
+            .ok_or_else(|| Error::NoFolder("Inbox".into()))?;
     }
     let archive = if gmail {
-        role("all").ok_or_else(|| Error::NoFolder("All Mail".into()))?
+        store
+            .role_folder("all")?
+            .ok_or_else(|| Error::NoFolder("All Mail".into()))?
     } else {
-        role("archive").ok_or_else(|| Error::NoFolder("Archive".into()))?
+        store
+            .role_folder("archive")?
+            .ok_or_else(|| Error::NoFolder("Archive".into()))?
     };
     let scope = store.inbox_scope(gmail)?;
     let mut messages = Vec::new();

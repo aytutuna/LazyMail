@@ -629,7 +629,16 @@ fn a_persons_own_trash_folder_does_not_stand_in_for_the_real_one() {
     let own = folder(&core, "Clients/Trash", "trash");
     let real = folder(&core, "Trash", "trash");
     let acc = core.shared.account("a1").unwrap();
-    assert_eq!(role_folder(&acc, "trash").unwrap().unwrap().id, real);
+    assert_eq!(
+        acc.store
+            .lock()
+            .unwrap()
+            .role_folder("trash")
+            .unwrap()
+            .unwrap()
+            .id,
+        real
+    );
     let view = core.role_view("a1".into(), "trash".into()).unwrap();
     assert!(matches!(view, Some(MailView::Folder { id }) if id == real));
     assert_ne!(own, real);
@@ -672,4 +681,23 @@ fn the_folder_list_is_ordered_like_the_views_and_counts_nothing() {
         .map(|v| v.name.as_str())
         .collect();
     assert_eq!(&names[1..], in_views);
+}
+
+#[test]
+fn a_folder_the_server_flagged_comes_before_one_only_named_like_it() {
+    let (_dir, core) = core_with(Provider::Other);
+    let acc = core.shared.account("a1").unwrap();
+    {
+        let store = acc.store.lock().unwrap();
+        store
+            .upsert_folder("Archive/Drafts", Some("drafts"))
+            .unwrap();
+        let real = store.upsert_folder("Zeta", Some("drafts")).unwrap();
+        store.set_special_use(real.id, true).unwrap();
+    }
+    let Some(MailView::Folder { id }) = role_view(&acc, "drafts").unwrap() else {
+        panic!("no Drafts view");
+    };
+    let name = acc.store.lock().unwrap().folder(id).unwrap().unwrap().name;
+    assert_eq!(name, "Zeta");
 }

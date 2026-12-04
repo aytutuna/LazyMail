@@ -5,9 +5,10 @@
 mod facade;
 mod types;
 
+use std::collections::HashSet;
 use std::sync::Mutex;
 
-use lazymail_accounts::{MailAccess, Provider};
+use lazymail_accounts::MailAccess;
 use lazymail_imap::{Connection, SETTINGS_FOLDER};
 use lazymail_rules::{
     revert, GmailMoveUndo, GraphMoveUndo, GraphOps, ImapOps, MailOps, Reverted, INBOX_LABEL,
@@ -21,7 +22,7 @@ use crate::onserver::on_server;
 use crate::organize::UndoResult;
 use crate::shared::{AccountRt, Shared};
 use crate::types::{MailView, ViewInfo};
-use crate::views::role_folder;
+use crate::views::is_gmail;
 
 pub use types::*;
 
@@ -65,10 +66,6 @@ impl Target {
     }
 }
 
-fn is_gmail(acc: &AccountRt) -> bool {
-    acc.account.lock().unwrap().provider == Provider::Gmail
-}
-
 #[cfg_attr(feature = "dev-fixture", allow(dead_code))]
 fn no_server() -> CoreError {
     CoreError::Unsupported {
@@ -85,6 +82,10 @@ async fn demo_folder(acc: &AccountRt, name: &str) -> Result<i64> {
         .ensure_folder(name)
         .await
         .map_err(|e| invalid(e.to_string()))
+}
+
+fn role_folder(acc: &AccountRt, role: &str) -> Result<Option<Folder>> {
+    Ok(acc.store.lock().unwrap().role_folder(role)?)
 }
 
 /// Marks a top-level folder called Archive as the archive, when the store has one without the role.
@@ -682,6 +683,24 @@ impl Shared {
                 })
             })
             .collect())
+    }
+
+    pub(crate) fn action_undo_rows_in_folder(
+        &self,
+        account_id: &str,
+        folder_id: i64,
+    ) -> Result<Vec<ActionUndoRow>> {
+        let here: HashSet<i64> = self
+            .account(account_id)?
+            .store
+            .lock()
+            .unwrap()
+            .folder_message_ids(folder_id)?
+            .into_iter()
+            .collect();
+        let mut rows = self.action_undo_rows(account_id)?;
+        rows.retain(|r| here.contains(&r.message_id));
+        Ok(rows)
     }
 
     pub(crate) async fn undo_last(&self, account_id: &str) -> Result<Option<UndoResult>> {

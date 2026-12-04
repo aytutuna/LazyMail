@@ -6,6 +6,7 @@ mod callbacks;
 #[cfg(feature = "dev-key")]
 mod devkey;
 mod diag;
+mod drafts;
 mod error;
 mod facade;
 #[cfg(feature = "dev-fixture")]

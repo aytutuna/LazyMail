@@ -79,6 +79,41 @@ impl Store {
             .map_err(Into::into)
     }
 
+    /// Records whether the folder's role came from the server's SPECIAL-USE flag.
+    pub fn set_special_use(&self, id: i64, special_use: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE folders SET special_use = ?2 WHERE id = ?1",
+            params![id, special_use],
+        )?;
+        Ok(())
+    }
+
+    /// The ids of the folders whose role came from the SPECIAL-USE flag.
+    pub fn special_use_folders(&self) -> Result<Vec<i64>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id FROM folders WHERE special_use = 1")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// The folder to use for a role: one the server flagged before one only named like it, then
+    /// the least nested, then the first by lowercase name. A person's own "Clients/Trash" never
+    /// stands in for the real one.
+    pub fn role_folder(&self, role: &str) -> Result<Option<Folder>> {
+        let flagged = self.special_use_folders()?;
+        let mut folders: Vec<_> = self
+            .folders()?
+            .into_iter()
+            .filter(|f| f.role.as_deref() == Some(role))
+            .collect();
+        folders.sort_by_cached_key(|f| {
+            let depth = f.name.matches(['/', '.']).count();
+            (!flagged.contains(&f.id), depth, f.name.to_lowercase())
+        });
+        Ok(folders.into_iter().next())
+    }
+
     pub fn folders(&self) -> Result<Vec<Folder>> {
         let mut st = self
             .conn
