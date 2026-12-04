@@ -25,10 +25,10 @@ sealed class OutboxWindow : Window
         AutomationProperties.SetAutomationId(list, "OutboxList");
         AutomationProperties.SetName(list, Strings.Get("OutboxTitle"));
         AutomationProperties.SetAutomationId(empty, "OutboxEmpty");
-        Content = new Grid
+        Content = new Border
         {
-            Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AlazyBackground"],
-            Children = { new ScrollViewer { Content = new StackPanel { Children = { empty, list } } } },
+            Style = (Style)Application.Current.Resources["AlazySurface"],
+            Child = new ScrollViewer { Content = new StackPanel { Children = { empty, list } } },
         };
         Appearance.Register(this, settings);
         host.Event += OnEvent;

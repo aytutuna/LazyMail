@@ -163,7 +163,7 @@ sealed class ComposeWindow : Window
                 new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = files },
             },
         };
-        var root = new Grid { Background = Resource<Microsoft.UI.Xaml.Media.Brush>("AlazyBackground"), AllowDrop = true };
+        var root = new Grid { AllowDrop = true };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -184,7 +184,7 @@ sealed class ComposeWindow : Window
 #if FIXTURE
         FixtureTools(top);
 #endif
-        return root;
+        return new Border { Style = Resource<Style>("AlazySurface"), Child = root };
     }
 
     static KeyboardAccelerator Accelerator(VirtualKey key, Func<Task> run)
@@ -664,7 +664,6 @@ sealed class ComposeWindow : Window
         {
             Content = new FontIcon { Glyph = "", FontSize = 10 },
             Padding = new Thickness(4),
-            Background = Resource<Microsoft.UI.Xaml.Media.Brush>("AlazyBackground"),
             BorderThickness = new Thickness(0),
         };
         AutomationProperties.SetName(remove, string.Format(Strings.Get("ComposeRemoveAttachment"), file.Name));
