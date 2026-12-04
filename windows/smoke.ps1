@@ -170,7 +170,7 @@ function Send-TrayCommand([System.Diagnostics.Process] $process, [int] $command)
     $tray = [IntPtr]::Zero
     $deadline = (Get-Date).AddSeconds(10)
     do {
-        $tray = [Smoke.Tray]::FindWindowEx([IntPtr](-3), [IntPtr]::Zero, 'AlazyTray', $null)
+        $tray = [Smoke.Tray]::FindWindowEx([IntPtr](-3), [IntPtr]::Zero, 'AlazyTray', [NullString]::Value)
         if ($tray -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 300 }
     } while ($tray -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline)
     if ($tray -eq [IntPtr]::Zero) { throw 'the tray icon has no window' }
