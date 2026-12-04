@@ -78,11 +78,11 @@ public partial class App : Application
             stopped.Activate();
             return;
         }
-        Appearance.Apply(Appearance.Current(settings));
         this.host = host;
 #if FIXTURE
         var demo = await Fixture.Prepare(host);
 #endif
+        Appearance.Apply(Appearance.Current(settings));
         Automation = new AutomationRunner(host, queue);
         window = new MainWindow(host, settings);
         async void Announce(CoreEvent e)
@@ -99,6 +99,7 @@ public partial class App : Application
         window.Closed += (_, _) =>
         {
             host.Event -= Announce;
+            ThreadWindow.CloseAll();
             tray?.Dispose();
             Toasts.Stop();
             host.Dispose();

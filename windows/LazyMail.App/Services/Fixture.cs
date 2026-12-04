@@ -1,4 +1,5 @@
 #if FIXTURE
+using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -8,14 +9,16 @@ namespace LazyMail;
 
 // Test builds only, made with the fixture core: a demo account with generated mail and a scripted
 // engine for Organize, picked by --fixture local or --fixture cloud, and a small window with
-// the controls a UI test needs to make mail arrive.
+// the controls a UI test needs to make mail arrive. `--seed N` sets how many messages the account
+// starts with (60 by default); `--perf FILE` times the list and the open path on it and writes
+// the numbers to FILE.
 static class Fixture
 {
     public static async Task<string> Prepare(CoreHost host)
     {
         var args = Environment.GetCommandLineArgs();
-        var at = Array.IndexOf(args, "--fixture");
-        var kind = at >= 0 && at + 1 < args.Length ? args[at + 1] : "local";
+        var kind = Text(args, "--fixture") ?? "local";
+        var count = Number(args, "--seed") ?? 60;
         var accounts = await host.Read(core => core.Accounts());
         if (accounts.Length > 0) return accounts[0].Id;
         var id = (await host.Read(core => core.AddAccount(new AccountSetup(
@@ -26,17 +29,69 @@ static class Fixture
             Server: null,
             PinnedCertificate: null,
             UseGraph: false)))).Account.Id;
+        var seeding = Stopwatch.StartNew();
         await host.Read(core =>
         {
-            core.SeedDemoMailbox(id, 60);
+            core.SeedDemoMailbox(id, (uint)count);
             core.AiSetTaskEngine("organize", kind == "cloud" ? "fixture-cloud" : "fixture-local");
             return 0;
         });
+        seeding.Stop();
+        if (Text(args, "--perf") is { } file) await Measure(host, id, count, seeding.Elapsed, file);
         return id;
+    }
+
+    static int? Number(string[] args, string name) => Text(args, name) is { } t && int.TryParse(t, out var n) ? n : null;
+
+    static string? Text(string[] args, string name)
+    {
+        var at = Array.IndexOf(args, name);
+        return at >= 0 && at + 1 < args.Length ? args[at + 1] : null;
+    }
+
+    // The first page of the list, a deeper page, and the path of opening a conversation, each
+    // timed from the call to its answer, as the screens make them.
+    static async Task Measure(CoreHost host, string account, int count, TimeSpan seeding, string file)
+    {
+        var lines = new List<string> { $"messages {count}", $"seeding {seeding.TotalMilliseconds:0} ms" };
+        async Task<T> Time<T>(string what, Func<Core, T> call)
+        {
+            var clock = Stopwatch.StartNew();
+            var result = await host.Read(call);
+            lines.Add($"{what} {clock.Elapsed.TotalMilliseconds:0} ms");
+            return result;
+        }
+        var first = await Time("first page of conversations", c => c.AllThreads("inbox", 0, 50));
+        await Time("page at 1000", c => c.AllThreads("inbox", 1000, 50));
+        await Time("first page of messages", c => c.Messages(account, c.RoleView(account, "inbox")!, 0, 50));
+        await Time("search", c => c.Search(account, new SearchRequest(Text: "update", From: null, To: null, Subject: null, FolderId: null, Label: null, After: null, Before: null, HasAttachment: false, Unread: false, Flagged: false, Limit: 50, Offset: 0)));
+        var newest = first[0].Thread;
+        var messages = await Time("conversation messages", c => c.ThreadMessages(account, newest.ThreadId));
+        // What the page runs when a row is chosen: the view of the role, the conversation, then
+        // the open message and its cleaned HTML.
+        await Time("open a conversation as the page does", c =>
+        {
+            if (c.RoleView(account, "inbox") is null) return 0;
+            var thread = c.ThreadMessages(account, newest.ThreadId);
+            c.Message(account, thread[^1].Id);
+            c.MessageHtml(account, thread[^1].Id);
+            return thread.Length;
+        });
+        await Time("one message", c => c.Message(account, messages[^1].Id));
+        await Time("cleaned HTML of one message", c => c.MessageHtml(account, messages[^1].Id));
+        await Time("views", c => c.Views(account));
+        var trashed = await Time("first page of Trash conversations", c => c.AllThreads("trash", 0, 50));
+        if (trashed.Length > 0)
+        {
+            var inTrash = trashed[0].Thread;
+            await Time("open a Trash conversation", c => c.RoleView(account, "trash") is { } trash ? c.ViewThreadMessages(account, trash, inTrash.ThreadId) : []);
+        }
+        File.WriteAllLines(file, lines);
     }
 
     public static void ShowTools(CoreHost host, string accountId)
     {
+        if (Text(Environment.GetCommandLineArgs(), "--fixture") is null) return;
         // Seeding reports a synced Inbox through the core, as a real sync does.
         var seed = new Button { Content = "Seed more mail" };
         AutomationProperties.SetAutomationId(seed, "FixtureSeedMore");
@@ -50,8 +105,7 @@ static class Fixture
             inbox.Text = "Inbox: ?";
             var n = await host.Read(core =>
             {
-                var folder = core.Folders(accountId).First(f => f.Role == "inbox");
-                return core.Messages(accountId, new uniffi.lazymail_core.MailView.Folder(folder.Id), 0, 5000).Length;
+                return core.Messages(accountId, new uniffi.lazymail_core.MailView.Inbox(), 0, 5000).Length;
             });
             inbox.Text = $"Inbox: {n}";
         };

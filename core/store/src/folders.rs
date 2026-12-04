@@ -98,7 +98,8 @@ impl Store {
     }
 
     /// The folder to use for a role: one the server flagged before one only named like it, then
-    /// the first by lowercase name.
+    /// the least nested, then the first by lowercase name. A person's own "Clients/Trash" never
+    /// stands in for the real one.
     pub fn role_folder(&self, role: &str) -> Result<Option<Folder>> {
         let flagged = self.special_use_folders()?;
         let mut folders: Vec<_> = self
@@ -106,7 +107,10 @@ impl Store {
             .into_iter()
             .filter(|f| f.role.as_deref() == Some(role))
             .collect();
-        folders.sort_by_cached_key(|f| (!flagged.contains(&f.id), f.name.to_lowercase()));
+        folders.sort_by_cached_key(|f| {
+            let depth = f.name.matches(['/', '.']).count();
+            (!flagged.contains(&f.id), depth, f.name.to_lowercase())
+        });
         Ok(folders.into_iter().next())
     }
 
@@ -127,6 +131,13 @@ impl Store {
                 folder,
             )
             .optional()?)
+    }
+
+    /// Takes the special-use role off a folder that lost it to a better match.
+    pub fn clear_role(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("UPDATE folders SET role = NULL WHERE id = ?1", [id])?;
+        Ok(())
     }
 
     pub fn set_sync_state(&self, id: i64, s: &SyncState) -> Result<()> {

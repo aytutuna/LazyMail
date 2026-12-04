@@ -14,6 +14,8 @@ public sealed partial class MainWindow : Window
     SettingsWindow? settingsWindow;
 
     internal CoreHost Host { get; }
+    // Kept here, not on the Inbox page, so Undo survives a visit to another page.
+    internal MailActions Actions { get; }
 
     // Set by Quit, so closing the window then ends the app even with the tray on.
     bool quitting;
@@ -21,6 +23,7 @@ public sealed partial class MainWindow : Window
     internal MainWindow(CoreHost host, LocalSettings settings)
     {
         Host = host;
+        Actions = new MailActions(host);
         this.settings = settings;
         InitializeComponent();
         Title = Strings.Get("AppName");
@@ -99,7 +102,7 @@ public sealed partial class MainWindow : Window
             "Organize" => typeof(OrganizePage),
             _ => null,
         };
-        if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page, new PageArgs(Host, settings));
+        if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page, new PageArgs(Host, settings, this));
     }
 
     // Up and Down move between the rail entries and select the one reached, as the navigation pane did.
@@ -127,6 +130,10 @@ public sealed partial class MainWindow : Window
         settingsWindow.Activate();
     }
 
+    // Version 2 marks layouts saved by DPI-aware builds (ci/m4-dpi); sizes saved before were in other
+    // units and are left out.
+    const int LayoutVersion = 2;
+
     void OpenOrganize()
     {
         Rail.Children.OfType<RadioButton>().First(i => i.Tag as string == "Organize").IsChecked = true;
@@ -137,7 +144,7 @@ public sealed partial class MainWindow : Window
     {
         var width = settings.Get(LocalKeys.WindowWidth, 0);
         var height = settings.Get(LocalKeys.WindowHeight, 0);
-        if (width > 0 && height > 0)
+        if (width > 0 && height > 0 && settings.Get(LocalKeys.WindowLayout, 0) == LayoutVersion)
         {
             var rect = new RectInt32(settings.Get(LocalKeys.WindowX, 0), settings.Get(LocalKeys.WindowY, 0), width, height);
             // A window saved on a screen that is gone would open out of reach.
@@ -152,6 +159,7 @@ public sealed partial class MainWindow : Window
         if (AppWindow.Presenter is not OverlappedPresenter presenter) return;
         settings.Set(LocalKeys.WindowMaximized, presenter.State == OverlappedPresenterState.Maximized);
         if (presenter.State != OverlappedPresenterState.Restored) return;
+        settings.Set(LocalKeys.WindowLayout, LayoutVersion);
         settings.Set(LocalKeys.WindowX, AppWindow.Position.X);
         settings.Set(LocalKeys.WindowY, AppWindow.Position.Y);
         settings.Set(LocalKeys.WindowWidth, AppWindow.Size.Width);

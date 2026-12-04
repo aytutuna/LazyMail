@@ -5,6 +5,7 @@ on:
     branches: [main, 'ci/**']
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -34,6 +35,9 @@ jobs:
         run: cargo test
       - name: Test the command line tool with the demo mailbox
         run: cargo test -p lazymail-cli --features dev-fixture
+      - name: Test the command line tool as shipped, without the demo mailbox
+        # Alone, so no other crate in the run turns the fixture on for it.
+        run: cargo test -p lazymail-cli --test actions
       - name: Check that the library has no test fixture
         # The features decide this, not the profile, so a debug build shows what a release build has.
         run: |
@@ -244,6 +248,17 @@ jobs:
       - name: Run the Organize page on the fixture
         shell: powershell
         run: ./windows/organize-ui.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe')
+      - name: Run the Inbox on the demo mailbox
+        shell: powershell
+        run: ./windows/inbox-ui.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe')
+      - name: Time the Inbox on 100,000 messages
+        # Seeding takes about 7 minutes, so branches skip it.
+        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main'
+        # Reported, not a gate until M14: a slow runner must not fail the job.
+        continue-on-error: true
+        timeout-minutes: 30
+        shell: powershell
+        run: ./windows/inbox-perf.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe') -Messages 100000
       - name: Take pictures of the main window
         # The fixture app has the theme switch and the demo mailbox the Organize pictures need.
         shell: powershell

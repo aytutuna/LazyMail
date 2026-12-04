@@ -19,17 +19,26 @@ sealed class MailView : UserControl
     static readonly TimeSpan MeasureTimeout = TimeSpan.FromSeconds(10);
 
     static int lastId;
-    static int lastView;
 
-    readonly WebView2 view = new();
+    // Profile names are reused: an in-private profile cannot be deleted, and every render wipes
+    // the cookies and cache of the one it uses, so a name that is handed on carries nothing over.
+    static readonly Stack<string> freeProfiles = [];
+    static int profilesMade;
+
+    WebView2 view = new();
     readonly RequestPolicy policy = RequestPolicy.ForMail();
     readonly StackPanel notice = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(8, 4, 8, 4), Visibility = Visibility.Collapsed };
     readonly TextBlock noticeText = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly Expander links = new() { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(8, 0, 8, 4) };
     readonly StackPanel linkRows = new() { Spacing = 6 };
-    readonly Button allow = new() { Content = Strings.Get("MailAllowImages") };
     readonly bool check;
-    readonly string profile = "mail-" + ++lastView;
+    string? profile;
+    Task<CoreWebView2Environment>? environmentUsed;
+    bool closed;
+    bool browserGone;
+    bool shown;
+    readonly TaskCompletionSource appeared = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    readonly TaskCompletionSource gone = new(TaskCreationOptions.RunContinuationsAsynchronously);
     Task wiping = Task.CompletedTask;
     readonly List<(string Uri, RequestContext Context)> seen = [];
     readonly List<string> refused = [];
@@ -51,18 +60,110 @@ sealed class MailView : UserControl
     public MailView(bool check = false)
     {
         this.check = check;
-        AutomationProperties.SetName(allow, Strings.Get("MailAllowImages"));
-        allow.Click += (_, _) => AllowImages();
         notice.Children.Add(noticeText);
-        notice.Children.Add(allow);
+        HookView();
+        ActualThemeChanged += (_, _) => Refresh();
+        // A view that leaves the tree gives its browser process back; it is not shown again.
+        Unloaded += (_, _) => Close();
+        links.Content = linkRows;
+        Content = new StackPanel { Children = { notice, links, view } };
+    }
+
+    void HookView()
+    {
         AutomationProperties.SetName(view, Strings.Get("MailViewName"));
+        view.PointerWheelChanged += (_, e) => ScrollOuter(e);
         view.SizeChanged += (_, e) =>
         {
             if (e.NewSize.Width != width) Remeasure(e.NewSize.Width);
         };
-        ActualThemeChanged += (_, _) => Refresh();
-        links.Content = linkRows;
-        Content = new StackPanel { Children = { notice, links, view } };
+    }
+
+    // The web view is as tall as its email, so the page never scrolls and the wheel would stop here.
+    // It goes to the scroll viewer that holds the view.
+    void ScrollOuter(Microsoft.UI.Xaml.Input.PointerRoutedEventArgs e)
+    {
+        for (DependencyObject? at = this; at is not null; at = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(at))
+        {
+            if (at is not ScrollViewer scroller) continue;
+            var props = e.GetCurrentPoint(this).Properties;
+            // A sideways wheel is left for the email's own view.
+            if (props.IsHorizontalMouseWheel) return;
+            scroller.ChangeView(null, scroller.VerticalOffset - props.MouseWheelDelta, null, true);
+            e.Handled = true;
+            return;
+        }
+    }
+
+    // Ends the view for good: a render that is waiting for the page is completed as failed, the
+    // web view is closed and its profile name goes back to the pool.
+    public void Close()
+    {
+        if (closed) return;
+        closed = true;
+        renders++;
+        loaded?.TrySetResult(false);
+        failure.TrySetResult();
+        appeared.TrySetResult();
+        gone.TrySetResult();
+        Release(view, true);
+    }
+
+    void Release(WebView2 old, bool keepProfile)
+    {
+        var name = keepProfile ? profile : null;
+        var begun = starting;
+        profile = null;
+        starting = null;
+        // A web view that is still being made is closed once that has ended, and only then is its
+        // profile name free for another view.
+        if (begun is { IsCompleted: false })
+        {
+            _ = CloseAfter(begun, old, name);
+            return;
+        }
+        Free(old, name);
+    }
+
+    static async Task CloseAfter(Task begun, WebView2 old, string? name)
+    {
+        try
+        {
+            await begun;
+        }
+        catch (Exception)
+        {
+            // It failed or was cut short; there is nothing more to set up either way.
+        }
+        Free(old, name);
+    }
+
+    static void Free(WebView2 old, string? name)
+    {
+        try
+        {
+            old.Close();
+        }
+        catch (Exception)
+        {
+            // Already gone with its browser process.
+        }
+        if (name is not null) lock (freeProfiles) freeProfiles.Push(name);
+    }
+
+    // A browser process that has exited takes the environment and every view made from it along.
+    // The next email gets a new environment and a new web view.
+    void Recover()
+    {
+        if (environmentUsed is not null) WebEnvironment.Reset(environmentUsed);
+        var old = view;
+        var panel = (StackPanel)Content;
+        view = new WebView2();
+        HookView();
+        panel.Children[panel.Children.IndexOf(old)] = view;
+        Release(old, false);
+        browserGone = false;
+        shown = false;
     }
 
     // The check shows the filter on a page that has no policy header of its own.
@@ -175,17 +276,24 @@ sealed class MailView : UserControl
     async Task Render(int version)
     {
         loaded?.TrySetResult(true);
+        if (closed) return;
+        if (browserGone) Recover();
         try
         {
-            await (starting ??= Start());
+            // A web view that is closed while its controller is being made may never finish it.
+            var start = starting ??= Start();
+            if (await Task.WhenAny(start, gone.Task) != start) return;
+            await start;
         }
         catch (Exception)
         {
             starting = null;
+            if (closed) return;
             if (version == renders) ShowFailure();
             else await rendering;
             return;
         }
+        if (closed) return;
         if (version != renders)
         {
             await rendering;
@@ -194,26 +302,34 @@ sealed class MailView : UserControl
         try
         {
             var web = view.CoreWebView2;
+            await Blank(web);
+            if (closed) return;
             // Each email starts with nothing the one before it left in the profile: cookies, and cached
             // answers (an ETag a tracker set comes back as If-None-Match). The profile is this view's
             // own, so the views of a thread, which load at the same time, never wipe one another
             // mid-load; only the renders of this view do, one after the other.
-            await (wiping = Wipe(wiping, web));
+            var wipe = wiping = Wipe(wiping, web);
+            // The wipe of a web view that is closed under it may never answer.
+            if (await Task.WhenAny(wipe, gone.Task) != wipe) return;
+            await wipe;
             if (check && BeforeOpen is { } open) await open();
+            if (closed) return;
             if (version != renders)
             {
                 await rendering;
                 return;
             }
             var document = ++lastId;
-            expected = policy.Open(document, imagesAllowed ? ImageUrls.Find(mail!.Html) : []);
+            var address = policy.Open(document, imagesAllowed ? ImageUrls.Find(mail!.Html) : []);
             page = MailPage.Build(mail!, ActualTheme == ElementTheme.Dark, zoom, document);
+            var died = failure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             // An id of 0 is never a navigation's, so a late event of an earlier one cannot match.
             navigation = 0;
             var done = loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var died = failure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            web.Navigate(expected.AbsoluteUri);
+            expected = address;
+            web.Navigate(address.AbsoluteUri);
             var ok = await done.Task;
+            if (closed) return;
             if (version != renders)
             {
                 await rendering;
@@ -224,6 +340,7 @@ sealed class MailView : UserControl
                 Fail();
                 return;
             }
+            shown = true;
             if (check && BeforeMeasure is { } measure) await measure();
             await Measure(died.Task);
             failedNotice = false;
@@ -231,8 +348,24 @@ sealed class MailView : UserControl
         }
         catch (Exception)
         {
+            if (closed) return;
             if (version == renders) Fail();
         }
+    }
+
+    // The email that was shown is replaced by an empty page and its requests stopped before the
+    // profile is wiped, so an image answer that is still on its way cannot arrive after the wipe.
+    async Task Blank(CoreWebView2 web)
+    {
+        if (!shown) return;
+        shown = false;
+        web.Stop();
+        expected = new Uri("about:blank");
+        navigation = 0;
+        var done = loaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        web.Navigate("about:blank");
+        await Task.WhenAny(done.Task, Task.Delay(TimeSpan.FromSeconds(2)));
+        expected = null;
     }
 
     static async Task Wipe(Task before, CoreWebView2 web)
@@ -254,13 +387,11 @@ sealed class MailView : UserControl
         if (failedNotice)
         {
             noticeText.Text = Strings.Get("MailViewFailed");
-            allow.Visibility = Visibility.Collapsed;
             notice.Visibility = Visibility.Visible;
             return;
         }
         var remote = mail?.RemoteImages ?? 0;
         noticeText.Text = string.Format(Strings.Get("MailImagesBlocked"), remote);
-        allow.Visibility = Visibility.Visible;
         notice.Visibility = remote > 0 && !imagesAllowed ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -289,7 +420,7 @@ sealed class MailView : UserControl
     // A page whose renderer died never answers the script, so the answer races the failure and a time limit.
     async Task Measure(Task died)
     {
-        var script = view.CoreWebView2.ExecuteScriptAsync("document.documentElement.getBoundingClientRect().height").AsTask();
+        var script = view.CoreWebView2.ExecuteScriptAsync("Math.max(document.documentElement.getBoundingClientRect().height, document.body ? document.body.scrollHeight : 0)").AsTask();
         if (await Task.WhenAny(script, died, Task.Delay(MeasureTimeout)) != script)
             throw new TimeoutException("The page did not answer.");
         var height = await script;
@@ -300,14 +431,18 @@ sealed class MailView : UserControl
     {
         if (!IsLoaded)
         {
-            var loaded = new TaskCompletionSource();
-            Loaded += (_, _) => loaded.TrySetResult();
-            await loaded.Task;
+            Loaded += (_, _) => appeared.TrySetResult();
+            await appeared.Task;
+            // Closed before it was ever shown: there is no web view to set up.
+            if (closed) throw new ObjectDisposedException(nameof(MailView));
         }
         // A profile of its own in memory, so nothing is shared with the app's view or another email view.
-        var environment = await WebEnvironment.Get();
+        var used = environmentUsed = WebEnvironment.Get();
+        var environment = await used;
+        // Closed while the environment was starting: a name taken now would never go back to the pool.
+        if (closed) throw new ObjectDisposedException(nameof(MailView));
         var options = environment.CreateCoreWebView2ControllerOptions();
-        options.ProfileName = profile;
+        options.ProfileName = profile ??= TakeProfile();
         options.IsInPrivateModeEnabled = true;
         await view.EnsureCoreWebView2Async(environment, options);
 
@@ -334,12 +469,17 @@ sealed class MailView : UserControl
             if (e.NavigationId == navigation) loaded?.TrySetResult(e.IsSuccess);
         };
         // The other kinds (a GPU or utility process) leave the page working.
-        // TODO: after BrowserProcessExited the environment is gone and the view stays failed; slice 4a recreates it.
         web.ProcessFailed += (_, e) =>
         {
             if (e.ProcessFailedKind is not (CoreWebView2ProcessFailedKind.RenderProcessExited
                 or CoreWebView2ProcessFailedKind.RenderProcessUnresponsive or CoreWebView2ProcessFailedKind.BrowserProcessExited))
                 return;
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+            {
+                browserGone = true;
+                // Views made from now on, in the same thread or another, must not get the dead one.
+                if (environmentUsed is not null) WebEnvironment.Reset(environmentUsed);
+            }
             failure.TrySetResult();
             loaded?.TrySetResult(false);
             ShowFailure();
@@ -365,6 +505,11 @@ sealed class MailView : UserControl
             e.Cancel = true;
             Follow(e.Uri);
         };
+    }
+
+    static string TakeProfile()
+    {
+        lock (freeProfiles) return freeProfiles.Count > 0 ? freeProfiles.Pop() : "mail-" + ++profilesMade;
     }
 
     void Follow(string address)

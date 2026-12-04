@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::Mutex;
 
 use lazymail_store::{Folder, Store};
@@ -205,6 +206,38 @@ pub fn role_of(f: &RemoteFolder) -> Option<&'static str> {
         .map(|(role, _)| *role)
 }
 
+fn flagged(f: &RemoteFolder) -> bool {
+    FLAGS.iter().any(|(flag, _)| f.has(flag))
+}
+
+fn depth(f: &RemoteFolder) -> usize {
+    match &f.delimiter {
+        Some(d) if !d.is_empty() => f.name.matches(d.as_str()).count(),
+        _ => 0,
+    }
+}
+
+/// Leaves each role on one folder: the one the server flags, else the least nested, else the
+/// first by name. A person's own "Clients/Trash" must not stand in for the real Trash.
+fn single_roles(wanted: &mut [(RemoteFolder, Option<&'static str>)]) {
+    let key = |f: &RemoteFolder| (!flagged(f), depth(f), f.name.to_lowercase());
+    let mut best: HashMap<&'static str, usize> = HashMap::new();
+    for (i, (f, role)) in wanted.iter().enumerate() {
+        let Some(role) = *role else { continue };
+        match best.get(role) {
+            Some(&j) if key(&wanted[j].0) <= key(f) => {}
+            _ => {
+                best.insert(role, i);
+            }
+        }
+    }
+    for (i, (_, role)) in wanted.iter_mut().enumerate() {
+        if matches!(role, Some(r) if best.get(r) != Some(&i)) {
+            *role = None;
+        }
+    }
+}
+
 /// Gmail syncs only these, as All Mail holds every message and the labels say where it sits.
 fn gmail_wants(role: Option<&str>) -> bool {
     matches!(role, Some("all" | "junk" | "trash"))
@@ -235,14 +268,19 @@ pub(crate) async fn refresh(conn: &mut Connection, store: &Mutex<Store>) -> Resu
             let role = role_of(&f);
             (f, role)
         })
-        .filter(|(_, role)| !gmail || gmail_wants(*role))
         .collect();
+    single_roles(&mut wanted);
+    wanted.retain(|(_, role)| !gmail || gmail_wants(*role));
     wanted.sort_by(|a, b| (rank(a.1), &a.0.name).cmp(&(rank(b.1), &b.0.name)));
 
     let store = store.lock().unwrap();
     let mut out = Vec::new();
     for (f, role) in &wanted {
-        let folder = store.upsert_folder(&f.name, *role)?;
+        let mut folder = store.upsert_folder(&f.name, *role)?;
+        if role.is_none() && folder.role.is_some() {
+            store.clear_role(folder.id)?;
+            folder.role = None;
+        }
         store.set_special_use(folder.id, flagged_role(f).is_some())?;
         out.push(folder);
     }
@@ -264,6 +302,50 @@ mod tests {
             delimiter: Some("/".into()),
             attributes: attrs.iter().map(|a| a.to_string()).collect(),
         }
+    }
+
+    #[test]
+    fn one_folder_keeps_each_role() {
+        let roles = |list: &[(&str, &[&str])]| {
+            let mut wanted: Vec<_> = list
+                .iter()
+                .map(|(n, a)| {
+                    let f = folder(n, a);
+                    let r = role_of(&f);
+                    (f, r)
+                })
+                .collect();
+            single_roles(&mut wanted);
+            wanted.into_iter().map(|(_, r)| r).collect::<Vec<_>>()
+        };
+        // The server's own Trash wins over a person's folder that sorts first.
+        assert_eq!(
+            roles(&[("Clients/Trash", &[]), ("Trash", &["\\trash"])]),
+            [None, Some("trash")]
+        );
+        // Without flags the least nested one does.
+        assert_eq!(
+            roles(&[("Clients/Trash", &[]), ("Trash", &[])]),
+            [None, Some("trash")]
+        );
+        // Gmail drops the roles a label took, so Clients/Trash is not synced at all.
+        let mut gmail: Vec<_> = [("[Gmail]/Trash", &["\trash"][..]), ("Clients/Trash", &[])]
+            .iter()
+            .map(|(n, a)| {
+                let f = folder(n, a);
+                let r = role_of(&f);
+                (f, r)
+            })
+            .collect();
+        single_roles(&mut gmail);
+        gmail.retain(|(_, r)| gmail_wants(*r));
+        assert_eq!(gmail.len(), 1);
+        assert_eq!(gmail[0].0.name, "[Gmail]/Trash");
+        // A flagged folder wins even when it is nested deeper.
+        assert_eq!(
+            roles(&[("Trash", &[]), ("INBOX/Deleted", &["\\trash"])]),
+            [None, Some("trash")]
+        );
     }
 
     #[test]

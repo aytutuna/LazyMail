@@ -271,10 +271,79 @@
   <data name="LinkPromptCancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="MailViewName" xml:space="preserve"><value>Message</value></data>
   <data name="MailImagesBlocked" xml:space="preserve"><value>Images from the web are blocked ({0})</value></data>
-  <data name="MailAllowImages" xml:space="preserve"><value>Allow images</value></data>
   <data name="MailLinks" xml:space="preserve"><value>Links ({0})</value></data>
   <data name="MailLinkMismatch" xml:space="preserve"><value>The text shown names a different site than the address</value></data>
   <data name="MailViewFailed" xml:space="preserve"><value>This message cannot be shown. Close Alazy and start it again.</value></data>
+  <data name="Mailbox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Mailbox</value></data>
+  <data name="MessageList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Conversations</value></data>
+  <data name="EmptyList.Text" xml:space="preserve"><value>Nothing here.</value></data>
+  <data name="Actions.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Message actions</value></data>
+  <data name="ArchiveButton.Label" xml:space="preserve"><value>Archive</value></data>
+  <data name="DeleteButton.Label" xml:space="preserve"><value>Delete</value></data>
+  <data name="MoveMessageButton.Label" xml:space="preserve"><value>Move</value></data>
+  <data name="FlagButton.Label" xml:space="preserve"><value>Flag</value></data>
+  <data name="UndoButton.Label" xml:space="preserve"><value>Undo</value></data>
+  <data name="PopOutButton.Label" xml:space="preserve"><value>Open in new window</value></data>
+  <data name="ConversationsToggle.Label" xml:space="preserve"><value>Show conversations</value></data>
+  <data name="DeleteForeverButton.Label" xml:space="preserve"><value>Delete forever</value></data>
+  <data name="EmptyTrashButton.Label" xml:space="preserve"><value>Empty Trash</value></data>
+  <data name="ShortcutHint.Text" xml:space="preserve"><value>e Archive   # Delete   j / k Next, previous   z Undo</value></data>
+  <data name="MailboxInbox" xml:space="preserve"><value>Inbox</value></data>
+  <data name="MailboxSent" xml:space="preserve"><value>Sent</value></data>
+  <data name="MailboxDrafts" xml:space="preserve"><value>Drafts</value></data>
+  <data name="MailboxArchive" xml:space="preserve"><value>Archive</value></data>
+  <data name="MailboxTrash" xml:space="preserve"><value>Trash</value></data>
+  <data name="MailboxJunk" xml:space="preserve"><value>Junk</value></data>
+  <data name="ReadButtonRead" xml:space="preserve"><value>Mark as read</value></data>
+  <data name="ReadButtonUnread" xml:space="preserve"><value>Mark as unread</value></data>
+  <data name="ListYesterday" xml:space="preserve"><value>Yesterday</value></data>
+  <data name="ListUnread" xml:space="preserve"><value>{0} unread</value></data>
+  <data name="RowUnread" xml:space="preserve"><value>Unread, </value></data>
+  <data name="RowFlagged" xml:space="preserve"><value>, Flagged</value></data>
+  <data name="RowCount" xml:space="preserve"><value> ({0})</value></data>
+  <data name="SizeBytes" xml:space="preserve"><value>{0} B</value></data>
+  <data name="SizeKilobytes" xml:space="preserve"><value>{0} KB</value></data>
+  <data name="SizeMegabytes" xml:space="preserve"><value>{0:0.#} MB</value></data>
+  <data name="ListFailed" xml:space="preserve"><value>The list could not be loaded.</value></data>
+  <data name="ActionFailed" xml:space="preserve"><value>That did not work.</value></data>
+  <data name="ActionPartial" xml:space="preserve"><value>Only {0} of {1} messages were moved. Undo puts them back. The list was loaded again.</value></data>
+  <data name="StatusMoved" xml:space="preserve"><value>Moved</value></data>
+  <data name="StatusArchived" xml:space="preserve"><value>Archived</value></data>
+  <data name="StatusTrashed" xml:space="preserve"><value>Moved to Trash</value></data>
+  <data name="StatusDeleted" xml:space="preserve"><value>Deleted for good</value></data>
+  <data name="StatusTrashLeft" xml:space="preserve"><value>More mail reached the Trash, so these were left alone: {0}</value></data>
+  <data name="StatusTrashEmptied" xml:space="preserve"><value>Trash emptied</value></data>
+  <data name="StatusTrashNotEmptied" xml:space="preserve"><value>The Trash of {0} could not be emptied.</value></data>
+  <data name="StatusNoTrash" xml:space="preserve"><value>There is no Trash to empty</value></data>
+  <data name="StatusNothingToUndo" xml:space="preserve"><value>Nothing to undo</value></data>
+  <data name="StatusFlagged" xml:space="preserve"><value>Flagged</value></data>
+  <data name="StatusUnflagged" xml:space="preserve"><value>Flag removed</value></data>
+  <data name="StatusUndone" xml:space="preserve"><value>Undone</value></data>
+  <data name="StatusBusy" xml:space="preserve"><value>Alazy is busy with this account. Press Undo again in a moment.</value></data>
+  <data name="ForeverTitle" xml:space="preserve"><value>Delete for good?</value></data>
+  <data name="ForeverBody" xml:space="preserve"><value>This cannot be undone. The message is removed from the mail server too.</value></data>
+  <data name="ForeverBodyThread" xml:space="preserve"><value>This cannot be undone. Every message of the conversation in this folder is removed from the mail server too.</value></data>
+  <data name="ForeverDelete" xml:space="preserve"><value>Delete forever</value></data>
+  <data name="EmptyTrashTitle" xml:space="preserve"><value>Empty Trash?</value></data>
+  <data name="EmptyTrashBody" xml:space="preserve"><value>These folders are emptied and their messages deleted for good. This cannot be undone.</value></data>
+  <data name="EmptyTrashGrewBody" xml:space="preserve"><value>More mail reached the Trash since you were asked. These folders are emptied and their messages deleted for good. This cannot be undone.</value></data>
+  <data name="EmptyTrashLine" xml:space="preserve"><value>{0}: {1}, {2} messages</value></data>
+  <data name="EmptyTrashDo" xml:space="preserve"><value>Empty Trash</value></data>
+  <data name="MessageHeaderName" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="MessageLoadFailed" xml:space="preserve"><value>This message could not be loaded.</value></data>
+  <data name="MessageShortened" xml:space="preserve"><value>Part of this message is not shown because it is very long or complex.</value></data>
+  <data name="MessageFrom" xml:space="preserve"><value>From: {0} &lt;{1}&gt;</value></data>
+  <data name="MessageTo" xml:space="preserve"><value>To: {0}</value></data>
+  <data name="ThreadName" xml:space="preserve"><value>Conversation</value></data>
+  <data name="ThreadOne" xml:space="preserve"><value>1 message</value></data>
+  <data name="ThreadMany" xml:space="preserve"><value>{0} messages</value></data>
+  <data name="AttachmentSave" xml:space="preserve"><value>Save {0}</value></data>
+  <data name="AttachmentAnyFile" xml:space="preserve"><value>All files</value></data>
+  <data name="AttachmentSaved" xml:space="preserve"><value>Saved {0}</value></data>
+  <data name="AttachmentFailed" xml:space="preserve"><value>{0} could not be saved.</value></data>
+  <data name="AttachmentWarnTitle" xml:space="preserve"><value>This file can run programs</value></data>
+  <data name="AttachmentWarnBody" xml:space="preserve"><value>{0} is a kind of file that can run programs or change your PC. Save it only if you know the sender and expected it. Alazy never opens saved files.</value></data>
+  <data name="AttachmentWarnSave" xml:space="preserve"><value>Save anyway</value></data>
   <data name="OrganizeAccount.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Account</value></data>
   <data name="OrganizeAccount.Header" xml:space="preserve"><value>Account</value></data>
   <data name="OrganizeProblem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Problem</value></data>
