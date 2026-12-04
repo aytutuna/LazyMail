@@ -715,6 +715,11 @@ fn unsubscribing_archiving_and_the_digest_work_through_the_facade() {
     let (start, end) = (1_672_704_000, 1_672_704_000 + 86_400);
     // The machine running the tests may be on battery.
     core.set_power_override(Some(PowerState::Mains));
+    // Nothing is allowed to leave, so the estimate has nothing to send and costs nothing.
+    let estimate = core
+        .digest_estimate(id.clone(), "2023-01-03".into(), start, end)
+        .unwrap();
+    assert_eq!(estimate.items_sent, 0);
     let built = core
         .digest_build(id.clone(), "2023-01-03".into(), start, end)
         .unwrap();

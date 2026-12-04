@@ -169,6 +169,18 @@ impl Core {
         self.run(self.shared.digest_build(&account_id, &day, start, end))
     }
 
+    /// The cost and recipient of building a day's digest, worked out without sending anything.
+    /// `start` and `end` are as for `digest_build`.
+    pub fn digest_estimate(
+        &self,
+        account_id: String,
+        day: String,
+        start: i64,
+        end: i64,
+    ) -> Result<crate::AiEstimate, CoreError> {
+        self.run(self.shared.digest_estimate(&account_id, &day, start, end))
+    }
+
     pub fn digest(&self, account_id: String, day: String) -> Result<Option<DigestInfo>, CoreError> {
         self.shared.digest(&account_id, &day)
     }

@@ -79,30 +79,22 @@ pub fn is_newsletter(m: &Message) -> bool {
     })
 }
 
-/// Makes the digest of one account's day, once, on the main computer. The text of a newsletter
-/// goes to the engine only if the account allows it; the others are listed without a summary.
-#[allow(clippy::too_many_arguments)]
-pub async fn build_digest<L: Lease>(
+struct Selection {
+    found: Vec<Message>,
+    omitted: usize,
+    /// The positions in `found` whose text may go to the engine.
+    allowed: Vec<usize>,
+    task: Option<Task>,
+}
+
+/// The day's newsletters and the one request that summarises the allowed ones.
+fn select(
     store: &Mutex<Store>,
     account: &str,
     range: &DayRange,
     engine: &dyn Engine,
     policy: &Policy,
-    prices: &PriceTable,
-    log: &dyn AiLog,
-    lease: &mut L,
-    power: PowerSource,
-    now: i64,
-) -> Result<DigestOutcome> {
-    if store.lock().unwrap().digest(&range.label)?.is_some() {
-        return Ok(DigestOutcome::Exists);
-    }
-    if !lease.held().await? {
-        return Ok(DigestOutcome::NotMainComputer);
-    }
-    if !background_allowed(power) {
-        return Ok(DigestOutcome::OnBattery);
-    }
+) -> Result<Selection> {
     let mut found = {
         let s = store.lock().unwrap();
         let skipped: Vec<i64> = s
@@ -150,36 +142,87 @@ pub async fn build_digest<L: Lease>(
     let allowed: Vec<usize> = (0..items.len())
         .filter(|i| policy.allows(info.class, &items[*i]))
         .collect();
+    let task = (!allowed.is_empty()).then(|| Task {
+        name: "newsletter_digest".into(),
+        instructions: "Each item is a newsletter. Summarise each in one or two plain \
+                       sentences: what it announces or argues, with the one thing worth \
+                       knowing. Answer for every item, by its number n."
+            .into(),
+        items: allowed.iter().map(|i| items[*i].clone()).collect(),
+        schema: Some(json!({
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["summaries"],
+            "properties": { "summaries": {
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["n", "summary"],
+                    "properties": {
+                        "n": { "type": "integer", "minimum": 1 },
+                        "summary": { "type": "string", "maxLength": MAX_SUMMARY }
+                    }
+                }
+            }}
+        })),
+        size_limit: allowed.len() * 3000,
+        max_output_tokens: (allowed.len() as u32 * 150 + 100).min(4000),
+    });
+    Ok(Selection {
+        found,
+        omitted,
+        allowed,
+        task,
+    })
+}
+
+/// The request a digest of this day would send, for the cost estimate; None when nothing
+/// would be sent.
+pub fn digest_task(
+    store: &Mutex<Store>,
+    account: &str,
+    range: &DayRange,
+    engine: &dyn Engine,
+    policy: &Policy,
+) -> Result<Option<Task>> {
+    Ok(select(store, account, range, engine, policy)?.task)
+}
+
+/// Makes the digest of one account's day, once, on the main computer. The text of a newsletter
+/// goes to the engine only if the account allows it; the others are listed without a summary.
+#[allow(clippy::too_many_arguments)]
+pub async fn build_digest<L: Lease>(
+    store: &Mutex<Store>,
+    account: &str,
+    range: &DayRange,
+    engine: &dyn Engine,
+    policy: &Policy,
+    prices: &PriceTable,
+    log: &dyn AiLog,
+    lease: &mut L,
+    power: PowerSource,
+    now: i64,
+) -> Result<DigestOutcome> {
+    if store.lock().unwrap().digest(&range.label)?.is_some() {
+        return Ok(DigestOutcome::Exists);
+    }
+    if !lease.held().await? {
+        return Ok(DigestOutcome::NotMainComputer);
+    }
+    if !background_allowed(power) {
+        return Ok(DigestOutcome::OnBattery);
+    }
+    let Selection {
+        found,
+        omitted,
+        allowed,
+        task,
+    } = select(store, account, range, engine, policy)?;
     let mut summaries: Vec<Option<String>> = vec![None; found.len()];
     let mut written_by = None;
-    if !allowed.is_empty() {
-        let task = Task {
-            name: "newsletter_digest".into(),
-            instructions: "Each item is a newsletter. Summarise each in one or two plain \
-                           sentences: what it announces or argues, with the one thing worth \
-                           knowing. Answer for every item, by its number n."
-                .into(),
-            items: allowed.iter().map(|i| items[*i].clone()).collect(),
-            schema: Some(json!({
-                "type": "object",
-                "additionalProperties": false,
-                "required": ["summaries"],
-                "properties": { "summaries": {
-                    "type": "array",
-                    "items": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "required": ["n", "summary"],
-                        "properties": {
-                            "n": { "type": "integer", "minimum": 1 },
-                            "summary": { "type": "string", "maxLength": MAX_SUMMARY }
-                        }
-                    }
-                }}
-            })),
-            size_limit: allowed.len() * 3000,
-            max_output_tokens: (allowed.len() as u32 * 150 + 100).min(4000),
-        };
+    if let Some(task) = task {
+        let info = engine.info();
         let prepared = prepare(engine, &task, policy, prices)?;
         let result = execute(engine, &prepared, prices, log, None).await?;
         written_by = Some(format!("{} {}", info.name, info.model));

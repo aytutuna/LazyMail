@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use common::{Held, Mailbox, Scripted, NOW};
 use lazymail_ai::{EngineClass, Error as AiError, MemoryLog, Policy, PowerSource, PriceTable};
 use lazymail_rules::{
-    build_digest, load_digest, propose_rule, run_new_mail, Action, Context, DayRange,
+    build_digest, digest_task, load_digest, propose_rule, run_new_mail, Action, Context, DayRange,
     DigestOutcome, Error, ProposalRequest, RuleSet,
 };
 use serde_json::json;
@@ -523,4 +523,21 @@ async fn an_engine_that_is_down_leaves_no_digest_to_try_again_later() {
         .digest("2026-11-29")
         .unwrap()
         .is_none());
+}
+
+#[test]
+fn the_digest_request_holds_only_what_the_account_allows() {
+    let (mb, _) = digest_mailbox();
+    let engine = Scripted::new(EngineClass::Hosted, vec![]);
+    let task = digest_task(&mb.store, "acct", &day(), &engine, &allowing("acct"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(task.items.len(), 3);
+    assert!(task.items.iter().all(|i| i.text != "Noon?"));
+    assert!(
+        digest_task(&mb.store, "acct", &day(), &engine, &Policy::default())
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(engine.asked(), 0);
 }

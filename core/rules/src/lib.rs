@@ -22,7 +22,8 @@ mod unsubscribe;
 
 pub use archive::{archive, plan_archive, ArchivePlan, ArchiveReport};
 pub use digest::{
-    build_digest, is_newsletter, load_digest, DayRange, Digest, DigestEntry, DigestOutcome,
+    build_digest, digest_task, is_newsletter, load_digest, DayRange, Digest, DigestEntry,
+    DigestOutcome,
 };
 pub use error::{Error, Result};
 pub use managesieve::{Capabilities, ManageSieve, Script, Transport, PORT as MANAGESIEVE_PORT};

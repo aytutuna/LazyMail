@@ -876,6 +876,29 @@ impl Shared {
         })
     }
 
+    /// What building the day's digest would cost and who would get it, nothing sent.
+    pub(crate) async fn digest_estimate(
+        &self,
+        account_id: &str,
+        day: &str,
+        start: i64,
+        end: i64,
+    ) -> Result<crate::AiEstimate> {
+        let acc = self.account(account_id)?;
+        let range = lazymail_rules::DayRange {
+            label: day.to_string(),
+            start,
+            end,
+        };
+        self.ai_estimate_built(DIGEST_TASK, |engine, policy| {
+            let task = self.rules_result(lazymail_rules::digest_task(
+                &acc.store, &acc.id, &range, engine, policy,
+            ))?;
+            Ok(task.into_iter().collect())
+        })
+        .await
+    }
+
     pub(crate) fn digest(&self, account_id: &str, day: &str) -> Result<Option<DigestInfo>> {
         let acc = self.account(account_id)?;
         let digest = lazymail_rules::load_digest(&acc.store.lock().unwrap(), day);
