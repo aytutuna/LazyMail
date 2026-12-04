@@ -28,6 +28,19 @@
   <data name="SettingsMail" xml:space="preserve"><value>Mail</value></data>
   <data name="SettingsNotifications" xml:space="preserve"><value>Notifications</value></data>
   <data name="SettingsPrivacy" xml:space="preserve"><value>Privacy</value></data>
+  <data name="SettingsAbout" xml:space="preserve"><value>About</value></data>
+  <data name="AboutName" xml:space="preserve"><value>Alazy</value></data>
+  <data name="AboutVersion" xml:space="preserve"><value>Version</value></data>
+  <data name="AboutPublisher" xml:space="preserve"><value>Alazy Inc.</value></data>
+  <data name="AboutPrivacy" xml:space="preserve"><value>Privacy policy</value></data>
+  <data name="AboutReport" xml:space="preserve"><value>Report a problem</value></data>
+  <data name="AboutReportBody" xml:space="preserve"><value>Writes an email to support@alazy.app with what Alazy did and what went wrong in the last 14 days. You read it first.</value></data>
+  <data name="AboutReportButton" xml:space="preserve"><value>Report a problem</value></data>
+  <data name="ReportBody" xml:space="preserve"><value>This is what goes in the email. It holds no email addresses, subjects or mail text. If it is too long for an email address, the newest lines go in it, and Copy log has all of them.</value></data>
+  <data name="ReportLogName" xml:space="preserve"><value>Log</value></data>
+  <data name="ReportWrite" xml:space="preserve"><value>Write the email</value></data>
+  <data name="ReportCopy" xml:space="preserve"><value>Copy log</value></data>
+  <data name="ReportSubject" xml:space="preserve"><value>Alazy problem report</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>Open</value></data>
   <data name="TrayCheck" xml:space="preserve"><value>Check mail now</value></data>
   <data name="TrayQuit" xml:space="preserve"><value>Quit</value></data>

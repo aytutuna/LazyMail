@@ -3,7 +3,6 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using uniffi.lazymail_core;
 using Windows.Graphics;
 using Windows.System;
 
@@ -25,7 +24,6 @@ public sealed partial class MainWindow : Window
         this.settings = settings;
         InitializeComponent();
         Title = Strings.Get("AppName");
-        Version.Text = LazymailCoreMethods.CoreVersion();
         Root.KeyboardAccelerators.Add(OpenSettingsAccelerator());
         Appearance.Register(this, settings);
         ExtendsContentIntoTitleBar = true;
