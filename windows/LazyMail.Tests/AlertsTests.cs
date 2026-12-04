@@ -50,15 +50,6 @@ public class AlertsTests
     }
 
     [Fact]
-    public async Task TheFirstDownloadOfANewAccountIsNotAnnounced()
-    {
-        var alerts = Make(Notifying(Notify.All));
-        alerts.Quiet("id");
-        Assert.Null(await alerts.For(Synced(500)));
-        Assert.Equal(new Alert.NewMail(Address, 2), await alerts.For(Synced(2)));
-    }
-
-    [Fact]
     public async Task ARuleNoticeIsAnnouncedUnlessSwitchedOff()
     {
         var notice = new CoreEvent.RuleNotice("id", "r1", "Invoices", 7, "Bank", "Your statement");

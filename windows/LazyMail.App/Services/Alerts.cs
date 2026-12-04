@@ -16,22 +16,12 @@ sealed class Alerts(
     NotifyDefaults notify,
     Func<Task<Dictionary<string, string>?>> synced)
 {
-    // An account whose first download is still coming in says nothing about it.
-    readonly HashSet<string> quiet = [];
-
-    public void Quiet(string accountId)
-    {
-        lock (quiet) quiet.Add(accountId);
-    }
-
     public async Task<Alert?> For(CoreEvent e)
     {
         switch (e)
         {
             case CoreEvent.NewMail n:
-                bool first;
-                lock (quiet) first = quiet.Remove(n.AccountId);
-                if (first || n.Count == 0 || await addressOf(n.AccountId) is not { } address) return null;
+                if (n.Count == 0 || await addressOf(n.AccountId) is not { } address) return null;
                 var effective = notify.Effective(SyncedKeys.NotifyAccount(address), await synced());
                 return Notify.Parse(effective) == Notify.All ? new Alert.NewMail(address, n.Count) : null;
             case CoreEvent.RuleNotice r:
