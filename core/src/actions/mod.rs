@@ -376,7 +376,9 @@ impl Shared {
         refuse_settings(&acc.store, message_id)?;
         let had = acc.store.lock().unwrap().labels(message_id)?;
         #[cfg(feature = "dev-fixture")]
-        let done = if acc.mode() == MailAccess::None {
+        let done = if acc.mode() == MailAccess::None
+            && acc.store.lock().unwrap().message(message_id)?.is_some()
+        {
             let mut ops = crate::fixture::LocalOps { store: &acc.store };
             ops.set_label(message_id, label, on).await
         } else {
