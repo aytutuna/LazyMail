@@ -149,6 +149,21 @@
                     IsOpen="False"
                     HorizontalAlignment="Left"
                     BorderBrush="{ThemeResource AlazyLine}">
+                    <AppBarButton x:Name="ReplyButton" x:Uid="ReplyButton" Click="OnReply" ap:AutomationProperties.AutomationId="Reply">
+                        <AppBarButton.Icon>
+                            <FontIcon Glyph="&#xE97A;" />
+                        </AppBarButton.Icon>
+                    </AppBarButton>
+                    <AppBarButton x:Name="ReplyAllButton" x:Uid="ReplyAllButton" Click="OnReplyAll" ap:AutomationProperties.AutomationId="ReplyAll">
+                        <AppBarButton.Icon>
+                            <FontIcon Glyph="&#xE8C2;" />
+                        </AppBarButton.Icon>
+                    </AppBarButton>
+                    <AppBarButton x:Name="ForwardButton" x:Uid="ForwardButton" Click="OnForward" ap:AutomationProperties.AutomationId="Forward">
+                        <AppBarButton.Icon>
+                            <FontIcon Glyph="&#xE72A;" />
+                        </AppBarButton.Icon>
+                    </AppBarButton>
                     <AppBarButton x:Name="ArchiveButton" x:Uid="ArchiveButton" Click="OnArchive" ap:AutomationProperties.AutomationId="Archive">
                         <AppBarButton.Icon>
                             <FontIcon Glyph="&#xE7B8;" />

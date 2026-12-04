@@ -22,13 +22,15 @@ sealed class ThreadWindow : Window
 
     readonly OneShotTimer statusClear = new();
 
-    public ThreadWindow(CoreHost host, MailRow row, string role, Func<MailRow, string, IReadOnlyList<uniffi.lazymail_core.MessageSummary>, Task> seen)
+    public ThreadWindow(CoreHost host, LocalSettings settings, MailRow row, string role, Func<MailRow, string, IReadOnlyList<uniffi.lazymail_core.MessageSummary>, Task> seen)
     {
         Title = row.Subject.Length > 0 ? row.Subject : Strings.Get("AppName");
         var view = new ThreadView(host, this);
         view.LinkRequested += async link =>
         {
             if (link.Kind == LinkKind.Web) await LinkPrompt.AskAndOpen(view.XamlRoot, link.Uri!);
+            else if (link.Kind == LinkKind.Compose)
+                ComposeWindow.Open(host, settings, ComposeRequest.FromLink(row.AccountId, MailtoLink.Parse(link.Uri!)));
         };
         view.Seen += async (shown, shownRole, messages) =>
         {
@@ -49,13 +51,20 @@ sealed class ThreadWindow : Window
             status.Text = text;
             statusClear.Start(TimeSpan.FromSeconds(10), () => status.Text = "");
         };
+        var answers = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(18, 8, 12, 0) };
+        answers.Children.Add(AnswerButton("ThreadReply", "Reply", ComposeRequest.Reply(row.AccountId, row.MessageId)));
+        answers.Children.Add(AnswerButton("ThreadReplyAll", "ReplyAll", ComposeRequest.Reply(row.AccountId, row.MessageId, all: true)));
+        answers.Children.Add(AnswerButton("ThreadForward", "Forward", ComposeRequest.Forward(row.AccountId, row.MessageId)));
+        // Answering is to what the list shows: a draft is opened for writing from the list, not here.
+        if (role == "drafts") answers.Visibility = Visibility.Collapsed;
         var layout = new Grid
         {
             Background = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["AlazyPane"],
-            RowDefinitions = { new RowDefinition(), new RowDefinition { Height = GridLength.Auto } },
-            Children = { view, status },
+            RowDefinitions = { new RowDefinition { Height = GridLength.Auto }, new RowDefinition(), new RowDefinition { Height = GridLength.Auto } },
+            Children = { answers, view, status },
         };
-        Grid.SetRow(status, 1);
+        Grid.SetRow(view, 1);
+        Grid.SetRow(status, 2);
         Content = layout;
         // The web views are closed with the window, not left to the garbage collector.
         open.Add(this);
@@ -69,5 +78,13 @@ sealed class ThreadWindow : Window
         AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(900 * scale), (int)(700 * scale)));
         Activate();
         _ = view.Open(row, role);
+
+        Button AnswerButton(string label, string id, ComposeRequest request)
+        {
+            var button = new Button { Content = Strings.Get(label), Style = (Style)Application.Current.Resources["AlazyQuietButton"] };
+            AutomationProperties.SetAutomationId(button, id);
+            button.Click += (_, _) => ComposeWindow.Open(host, settings, request);
+            return button;
+        }
     }
 }

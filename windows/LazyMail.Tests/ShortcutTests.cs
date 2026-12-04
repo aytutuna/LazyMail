@@ -14,6 +14,10 @@ public class ShortcutTests
     [InlineData(VirtualKey.Delete, MailCommand.Delete)]
     [InlineData(VirtualKey.S, MailCommand.Flag)]
     [InlineData(VirtualKey.Z, MailCommand.Undo)]
+    [InlineData(VirtualKey.R, MailCommand.Reply)]
+    [InlineData(VirtualKey.A, MailCommand.ReplyAll)]
+    [InlineData(VirtualKey.F, MailCommand.Forward)]
+    [InlineData(VirtualKey.C, MailCommand.Compose)]
     public void MapsTheSingleKeys(VirtualKey key, MailCommand expected) =>
         Assert.Equal(expected, new Shortcuts().Press(key, shift: false));
 

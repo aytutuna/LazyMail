@@ -257,6 +257,12 @@
   <data name="MessageList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Conversations</value></data>
   <data name="EmptyList.Text" xml:space="preserve"><value>Nothing here.</value></data>
   <data name="Actions.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Message actions</value></data>
+  <data name="ReplyButton.Label" xml:space="preserve"><value>Reply</value></data>
+  <data name="ReplyAllButton.Label" xml:space="preserve"><value>Reply all</value></data>
+  <data name="ForwardButton.Label" xml:space="preserve"><value>Forward</value></data>
+  <data name="ThreadReply" xml:space="preserve"><value>Reply</value></data>
+  <data name="ThreadReplyAll" xml:space="preserve"><value>Reply all</value></data>
+  <data name="ThreadForward" xml:space="preserve"><value>Forward</value></data>
   <data name="ArchiveButton.Label" xml:space="preserve"><value>Archive</value></data>
   <data name="DeleteButton.Label" xml:space="preserve"><value>Delete</value></data>
   <data name="MoveMessageButton.Label" xml:space="preserve"><value>Move</value></data>
@@ -266,7 +272,7 @@
   <data name="ConversationsToggle.Label" xml:space="preserve"><value>Show conversations</value></data>
   <data name="DeleteForeverButton.Label" xml:space="preserve"><value>Delete forever</value></data>
   <data name="EmptyTrashButton.Label" xml:space="preserve"><value>Empty Trash</value></data>
-  <data name="ShortcutHint.Text" xml:space="preserve"><value>e Archive   # Delete   j / k Next, previous   z Undo</value></data>
+  <data name="ShortcutHint.Text" xml:space="preserve"><value>r Reply   a Reply all   f Forward   e Archive   # Delete   z Undo</value></data>
   <data name="MailboxInbox" xml:space="preserve"><value>Inbox</value></data>
   <data name="MailboxSent" xml:space="preserve"><value>Sent</value></data>
   <data name="MailboxDrafts" xml:space="preserve"><value>Drafts</value></data>

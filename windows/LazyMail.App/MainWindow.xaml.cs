@@ -122,7 +122,7 @@ public sealed partial class MainWindow : Window
     void OnOpenOutbox(object sender, RoutedEventArgs e) => OutboxWindow.Show(Host, settings);
 
     // Which account the message is from is picked in the window; the first one is the start.
-    async void NewMail()
+    internal async void NewMail()
     {
         var accounts = await Host.Read(core => core.Accounts());
         if (accounts.Length > 0) ComposeWindow.Open(Host, settings, ComposeRequest.NewMail(accounts[0].Id));

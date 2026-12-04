@@ -29,6 +29,8 @@ public sealed partial class InboxPage : Page
     readonly OneShotTimer refresh = new();
     readonly OneShotTimer statusClear = new();
     CoreHost host = null!;
+    LocalSettings settings = null!;
+    MainWindow window = null!;
     InboxSource source = null!;
     MailActions actions = null!;
     Pager<MailRow> pager = null!;
@@ -72,6 +74,8 @@ public sealed partial class InboxPage : Page
     {
         var args = (PageArgs)e.Parameter;
         host = args.Host;
+        settings = args.Settings;
+        window = args.Window;
         navigated = true;
         source = new InboxSource(host);
         actions = args.Window.Actions;
@@ -306,7 +310,8 @@ public sealed partial class InboxPage : Page
     async void OnLink(LinkDecision link)
     {
         if (link.Kind == LinkKind.Web) await LinkPrompt.AskAndOpen(XamlRoot, link.Uri!);
-        // TODO: LinkKind.Compose opens a new message once compose exists.
+        else if (link.Kind == LinkKind.Compose && open is { } row)
+            ComposeWindow.Open(host, settings, ComposeRequest.FromLink(row.AccountId, MailtoLink.Parse(link.Uri!)));
     }
 
     void OnMailbox(object sender, SelectionChangedEventArgs e)
@@ -356,6 +361,7 @@ public sealed partial class InboxPage : Page
         foreach (var b in new AppBarButton[] { ArchiveButton, DeleteButton, MoveButton, ReadButton, FlagButton, PopOutButton, DeleteForeverButton })
             b.IsEnabled = has;
         ArchiveButton.IsEnabled = has && role == "inbox";
+        foreach (var b in new AppBarButton[] { ReplyButton, ReplyAllButton, ForwardButton }) b.IsEnabled = has && role != "drafts";
         ReadButton.Label = Strings.Get(open?.Unread > 0 ? "ReadButtonRead" : "ReadButtonUnread");
     }
 
@@ -564,13 +570,56 @@ public sealed partial class InboxPage : Page
         if (open is { } row) PopOut(row);
     }
 
+    void OnReply(object sender, RoutedEventArgs e) => Answer(ComposeKind.Reply);
+
+    void OnReplyAll(object sender, RoutedEventArgs e) => Answer(ComposeKind.ReplyAll);
+
+    void OnForward(object sender, RoutedEventArgs e) => Answer(ComposeKind.Forward);
+
+    // The answer is to the newest message of the open row.
+    void Answer(ComposeKind kind)
+    {
+        if (open is not { } row || role == "drafts") return;
+        var request = kind == ComposeKind.Forward
+            ? ComposeRequest.Forward(row.AccountId, row.MessageId)
+            : ComposeRequest.Reply(row.AccountId, row.MessageId, kind == ComposeKind.ReplyAll);
+        ComposeWindow.Open(host, settings, request);
+    }
+
+    // A saved draft goes back to the compose window instead of the reading window.
+    async Task OpenDraft(MailRow row)
+    {
+        try
+        {
+            var drafts = await host.Read(core => core.Drafts(row.AccountId));
+            if (drafts.FirstOrDefault(d => d.Summary.Id == row.MessageId) is { } draft)
+                ComposeWindow.Open(host, settings, ComposeRequest.Reopen(row.AccountId, draft));
+            else
+                Say(Strings.Get("ActionFailed"));
+        }
+        catch (Exception)
+        {
+            Say(Strings.Get("ActionFailed"));
+        }
+    }
+
     // A double tap on empty space in the list opens nothing.
     void OnRowDoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
         if (e.OriginalSource is FrameworkElement { DataContext: MailRow row }) PopOut(row);
     }
 
-    void PopOut(MailRow row) => new ThreadWindow(host, row, role, async (shown, shownRole, messages) =>
+    async void PopOut(MailRow row)
+    {
+        if (role == "drafts")
+        {
+            await OpenDraft(row);
+            return;
+        }
+        OpenThread(row);
+    }
+
+    void OpenThread(MailRow row) => new ThreadWindow(host, settings, row, role, async (shown, shownRole, messages) =>
     {
         await actions.SetSeen(shown, shownRole, messages);
         await Refresh();
@@ -627,7 +676,8 @@ public sealed partial class InboxPage : Page
             case MailCommand.NextRow: Move(1); break;
             case MailCommand.PreviousRow: Move(-1); break;
             case MailCommand.Open:
-                if (open is not null) thread.FocusFirst();
+                if (open is { } row && role == "drafts") await OpenDraft(row);
+                else if (open is not null) thread.FocusFirst();
                 break;
             case MailCommand.Back: List.Focus(FocusState.Keyboard); break;
             case MailCommand.Archive: await Archive(); break;
@@ -636,6 +686,10 @@ public sealed partial class InboxPage : Page
             case MailCommand.MarkRead: if (open is { Unread: > 0 }) OnToggleRead(this, new RoutedEventArgs()); break;
             case MailCommand.MarkUnread: if (open is { Unread: 0 }) OnToggleRead(this, new RoutedEventArgs()); break;
             case MailCommand.Undo: await Undo(); break;
+            case MailCommand.Reply: Answer(ComposeKind.Reply); break;
+            case MailCommand.ReplyAll: Answer(ComposeKind.ReplyAll); break;
+            case MailCommand.Forward: Answer(ComposeKind.Forward); break;
+            case MailCommand.Compose: window.NewMail(); break;
             case MailCommand.GoInbox: SetRole("inbox"); break;
             case MailCommand.GoSent: SetRole("sent"); break;
             case MailCommand.GoDrafts: SetRole("drafts"); break;
