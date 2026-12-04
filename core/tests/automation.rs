@@ -641,7 +641,10 @@ fn the_demo_account_undoes_a_rule_a_label_and_a_sender_archive() {
     assert_eq!(own.len(), 1);
     assert_eq!(own[0].action, lazymail_core::ActionKind::ArchiveSender);
     assert_eq!(own[0].count, offer.count);
-    assert_eq!(core.rules_undo_rows(id.clone()).unwrap().len(), rows.len() - 1);
+    assert_eq!(
+        core.rules_undo_rows(id.clone()).unwrap().len(),
+        rows.len() - 1
+    );
     assert_eq!(
         core.action_undo(id.clone(), own[0].entry_id).unwrap(),
         lazymail_core::UndoResult::Restored
