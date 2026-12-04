@@ -12,6 +12,7 @@ sealed class TrayIcon : IDisposable
 
     const uint CallbackMessage = 0x8001;
     const uint WmCommand = 0x0111;
+    const uint WmNull = 0x0000;
     const uint WmContextMenu = 0x007B;
     const uint NinSelect = 0x0400;
     const uint NinKeySelect = 0x0401;
@@ -99,6 +100,9 @@ sealed class TrayIcon : IDisposable
 
     [DllImport("user32.dll")]
     static extern int TrackPopupMenu(IntPtr menu, uint flags, int x, int y, int reserved, IntPtr window, IntPtr rect);
+
+    [DllImport("user32.dll")]
+    static extern bool PostMessageW(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
     [DllImport("user32.dll")]
     static extern bool DestroyMenu(IntPtr menu);
@@ -218,6 +222,7 @@ sealed class TrayIcon : IDisposable
         SetForegroundWindow(window);
         var chosen = TrackPopupMenu(popup, TpmReturnCmd | TpmRightButton, x, y, 0, window, IntPtr.Zero);
         DestroyMenu(popup);
+        PostMessageW(window, WmNull, IntPtr.Zero, IntPtr.Zero);
         if (chosen != 0) run(chosen);
     }
 
@@ -256,7 +261,7 @@ sealed class TrayIcon : IDisposable
         {
             Icon = true,
             Color = CreateBitmap(size, size, 1, 32, pixels),
-            Mask = CreateBitmap(size, size, 1, 1, null),
+            Mask = CreateBitmap(size, size, 1, 1, new byte[size * size / 8]),
         };
         var handle = CreateIconIndirect(ref info);
         DeleteObject(info.Color);
