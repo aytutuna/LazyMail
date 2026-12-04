@@ -78,7 +78,8 @@ try {
     $compose = $null
     $deadline = (Get-Date).AddSeconds(60)
     while (-not $compose -and (Get-Date) -lt $deadline) {
-        if ($process.HasExited) { $why = if (Test-Path $crash) { Get-Content $crash -Raw } else { 'no crash note' }
+        if ($process.HasExited) { $why = if (Test-Path $crash) { (Get-Content $crash -Raw -ErrorAction SilentlyContinue) } else { 'no crash note' }
+            if ($why.Length -gt 7000) { $why = $why.Substring($why.Length - 7000) }
             throw "the app exited with code $($process.ExitCode) after New mail: $why" }
         Invoke-It $button
         $try = (Get-Date).AddSeconds(8)
