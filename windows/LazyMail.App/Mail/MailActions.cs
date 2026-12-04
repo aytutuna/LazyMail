@@ -13,6 +13,10 @@ sealed class PartialActionException(int done, int total, Exception inner) : Exce
 
 sealed record TrashFolder(string AccountId, string Address, long FolderId, string Name, uint Count);
 
+// The addresses that could not be emptied, and the folders left alone because they held more than
+// the person was told, with the count they hold now.
+sealed record EmptyResult(List<string> Failed, List<TrashFolder> Grown);
+
 sealed class MailActions(CoreHost host)
 {
     // What the last action wrote to the core's Undo list, so Undo puts back all of it and only it.
@@ -45,17 +49,20 @@ sealed class MailActions(CoreHost host)
         var number = undo.Begin();
         var messages = await InView(row, role);
         var written = new List<long>();
-        var ran = false;
+        var acted = 0;
         // The writes of one account run one after another; the entries are the ones this call added.
         try
         {
             await host.Write(row.AccountId, core =>
             {
-                ran = true;
                 HashSet<long> before = undoable ? Entries(core, row.AccountId) : [];
                 try
                 {
-                    foreach (var m in messages) act(core, m.Id);
+                    foreach (var m in messages)
+                    {
+                        act(core, m.Id);
+                        acted++;
+                    }
                 }
                 finally
                 {
@@ -70,8 +77,7 @@ sealed class MailActions(CoreHost host)
         }
         finally
         {
-            // An action that wrote nothing, or never started, leaves the earlier action's Undo as it was.
-            if (ran && (written.Count > 0 || !undoable)) undo.Record(number, row.AccountId, written);
+            undo.Finish(number, row.AccountId, written, undoable, acted);
         }
     }
 
@@ -148,44 +154,34 @@ sealed class MailActions(CoreHost host)
         return found;
     });
 
-    // Empties the folders the person was shown, each account on its own, and returns the
-    // addresses of the accounts that could not be emptied.
-    public async Task<List<string>> EmptyTrash(IEnumerable<TrashFolder> folders)
+    // Empties the folders the person was shown, each account on its own. A folder that holds
+    // more than they were told is left alone and comes back in the result to be asked about again.
+    public async Task<EmptyResult> EmptyTrash(IEnumerable<TrashFolder> folders)
     {
         var failed = new List<string>();
+        var grown = new List<TrashFolder>();
         foreach (var trash in folders)
         {
             try
             {
-                var gone = await host.Write(trash.AccountId, core =>
+                var (gone, now) = await host.Write(trash.AccountId, core =>
                 {
+                    var holds = core.Folders(trash.AccountId).FirstOrDefault(f => f.Id == trash.FolderId)?.Total ?? 0;
+                    if (holds > trash.Count) return (new List<long>(), holds);
                     // The entries whose mail is in this Trash go with it; an earlier archive or move stays.
-                    var inTrash = new List<long>();
-                    foreach (var r in core.ActionUndoRows(trash.AccountId))
-                        if (Folder(core, trash.AccountId, r.MessageId) == trash.FolderId) inTrash.Add(r.EntryId);
+                    var inTrash = core.ActionUndoRowsInFolder(trash.AccountId, trash.FolderId).Select(r => r.EntryId).ToList();
                     core.EmptyFolder(trash.AccountId, trash.FolderId, true);
-                    return inTrash;
+                    return (inTrash, 0u);
                 });
-                undo.Forget(trash.AccountId, gone);
+                if (now > 0) grown.Add(trash with { Count = now });
+                else undo.Forget(trash.AccountId, gone);
             }
             catch (Exception)
             {
                 failed.Add(trash.Address);
             }
         }
-        return failed;
-    }
-
-    static long? Folder(Core core, string accountId, long messageId)
-    {
-        try
-        {
-            return core.Message(accountId, messageId).Summary.FolderId;
-        }
-        catch (CoreException.NotFound)
-        {
-            return null;
-        }
+        return new EmptyResult(failed, grown);
     }
 
     // Puts the last action back. The core answers Busy while a rules or Organize run holds the

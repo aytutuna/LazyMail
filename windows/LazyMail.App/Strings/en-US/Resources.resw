@@ -292,6 +292,7 @@
   <data name="StatusDeleted" xml:space="preserve"><value>Deleted for good</value></data>
   <data name="StatusTrashEmptied" xml:space="preserve"><value>Trash emptied</value></data>
   <data name="StatusTrashNotEmptied" xml:space="preserve"><value>The Trash of {0} could not be emptied.</value></data>
+  <data name="StatusNoTrash" xml:space="preserve"><value>There is no Trash to empty</value></data>
   <data name="StatusNothingToUndo" xml:space="preserve"><value>Nothing to undo</value></data>
   <data name="StatusFlagged" xml:space="preserve"><value>Flagged</value></data>
   <data name="StatusUnflagged" xml:space="preserve"><value>Flag removed</value></data>
@@ -303,6 +304,7 @@
   <data name="ForeverDelete" xml:space="preserve"><value>Delete forever</value></data>
   <data name="EmptyTrashTitle" xml:space="preserve"><value>Empty Trash?</value></data>
   <data name="EmptyTrashBody" xml:space="preserve"><value>These folders are emptied and their messages deleted for good. This cannot be undone.</value></data>
+  <data name="EmptyTrashGrewBody" xml:space="preserve"><value>More mail reached the Trash since you were asked. These folders are emptied and their messages deleted for good. This cannot be undone.</value></data>
   <data name="EmptyTrashLine" xml:space="preserve"><value>{0}: {1}, {2} messages</value></data>
   <data name="EmptyTrashDo" xml:space="preserve"><value>Empty Trash</value></data>
   <data name="MessageHeaderName" xml:space="preserve"><value>{0}: {1}</value></data>

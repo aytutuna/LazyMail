@@ -107,6 +107,28 @@ public class UndoStackTests
     }
 
     [Fact]
+    public async Task AnActionThatDidNothingLeavesTheOneBeforeAlone()
+    {
+        var stack = new UndoStack();
+        var reverts = new Reverts();
+        stack.Record(stack.Begin(), "a", [1]);
+        stack.Finish(stack.Begin(), "a", [], undoable: false, acted: 0);
+        stack.Finish(stack.Begin(), "a", [], undoable: true, acted: 0);
+        Assert.Equal(UndoOutcome.Done, await stack.Undo(reverts.Revert));
+        Assert.Equal([("a", 1L)], reverts.Done);
+    }
+
+    [Fact]
+    public async Task ADeleteThatWroteSomethingForgetsTheOneBefore()
+    {
+        var stack = new UndoStack();
+        var reverts = new Reverts();
+        stack.Record(stack.Begin(), "a", [1]);
+        stack.Finish(stack.Begin(), "a", [], undoable: false, acted: 2);
+        Assert.Equal(UndoOutcome.Nothing, await stack.Undo(reverts.Revert));
+    }
+
+    [Fact]
     public async Task AnActionRecordedDuringAnUndoIsNotForgotten()
     {
         var stack = new UndoStack();

@@ -34,6 +34,13 @@ sealed class UndoStack
         last = list.Count > 0 ? new Batch(accountId, list) : null;
     }
 
+    // Records what an action did once it is over. An action that wrote nothing, or never got to
+    // change anything, leaves the earlier action's Undo as it was.
+    public void Finish(int number, string accountId, IReadOnlyCollection<long> written, bool undoable, int acted)
+    {
+        if (written.Count > 0 || (!undoable && acted > 0)) Record(number, accountId, written);
+    }
+
     // An entry whose revert failed left a new one for what is still to put back.
     public void Replace(string accountId, long old, long next)
     {
