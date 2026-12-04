@@ -20,6 +20,12 @@
     <Compile Include="..\LazyMail.App\Mail\AutomationScheduler.cs" />
     <Compile Include="..\LazyMail.App\Mail\EngineNotice.cs" />
     <Compile Include="..\LazyMail.App\Mail\OrganizeFlow.cs" />
+    <Compile Include="..\LazyMail.App\Mail\MailAddresses.cs" />
+    <Compile Include="..\LazyMail.App\Mail\ComposeRequest.cs" />
+    <Compile Include="..\LazyMail.App\Mail\ComposeReply.cs" />
+    <Compile Include="..\LazyMail.App\Mail\ComposeChecks.cs" />
+    <Compile Include="..\LazyMail.App\Mail\ComposeBridge.cs" />
+    <Compile Include="..\LazyMail.App\Mail\ComposeOutgoing.cs" />
     <Compile Include="..\LazyMail.App\Generated\*.cs" />
     <None Include="..\LazyMail.App\Theme\Colors.xaml" Link="Colors.xaml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
