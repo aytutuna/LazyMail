@@ -130,7 +130,14 @@ static class Fixture
                 core.EmitDemoEvent(new CoreEvent.FolderSynced(accountId, folder, new SyncSummary(0, 0, 0)));
         }));
         // Mail reaches the Trash while the Empty Trash question is open.
-        var trash = Tool("Grow the Trash", "FixtureGrowTrash", () => host.Read(core => core.GrowDemoTrash(accountId, 2)));
+        // The button says when the mail is in, so a test knows the count it will be asked about.
+        var trash = new Button { Content = "Grow the Trash" };
+        AutomationProperties.SetAutomationId(trash, "FixtureGrowTrash");
+        trash.Click += async (_, _) =>
+        {
+            await host.Read(core => core.GrowDemoTrash(accountId, 2));
+            trash.Content = "Trash grown";
+        };
         new Window { Title = "Fixture tools", Content = new StackPanel { Children = { seed, count, inbox, signIn, downloading, downloaded, trash } } }.Activate();
     }
 }

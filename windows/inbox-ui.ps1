@@ -388,6 +388,7 @@ try {
     Invoke-Id $window 'EmptyTrash'
     Wait-Until { Dialog-Button $window 'Empty Trash?' 'Empty Trash' } 'the first Empty Trash question' 30 | Out-Null
     Invoke-Id $tools 'FixtureGrowTrash'
+    Wait-Until { $grown = By-Id $tools 'FixtureGrowTrash'; if ($grown -and $grown.Current.Name -eq 'Trash grown') { $true } } 'the new mail to reach the Trash' 30 | Out-Null
     (Dialog-Button $window 'Empty Trash?' 'Empty Trash').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     Wait-Until {
         foreach ($text in $window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text))) {
