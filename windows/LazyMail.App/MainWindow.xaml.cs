@@ -15,10 +15,13 @@ public sealed partial class MainWindow : Window
     SettingsWindow? settingsWindow;
 
     internal CoreHost Host { get; }
+    // Kept here, not on the Inbox page, so Undo survives a visit to another page.
+    internal MailActions Actions { get; }
 
     internal MainWindow(CoreHost host, LocalSettings settings)
     {
         Host = host;
+        Actions = new MailActions(host);
         this.settings = settings;
         InitializeComponent();
         Title = Strings.Get("AppName");
@@ -84,7 +87,7 @@ public sealed partial class MainWindow : Window
             "Organize" => typeof(OrganizePage),
             _ => null,
         };
-        if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page, new PageArgs(Host, settings));
+        if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page, new PageArgs(Host, settings, this));
     }
 
     // Up and Down move between the rail entries and select the one reached, as the navigation pane did.

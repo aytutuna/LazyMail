@@ -74,9 +74,8 @@ public sealed partial class InboxPage : Page
         host = args.Host;
         navigated = true;
         source = new InboxSource(host);
-        actions = new MailActions(host);
-        var window = App.Running!.Main!;
-        thread = new ThreadView(host, window);
+        actions = args.Window.Actions;
+        thread = new ThreadView(host, args.Window);
         thread.LinkRequested += OnLink;
         thread.Seen += OnSeen;
         thread.Status += s => Say(s);
