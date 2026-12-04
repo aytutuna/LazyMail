@@ -1,4 +1,4 @@
-# Starts the app and checks the window title, that the window is per-monitor v2 DPI aware, the core version from Cargo.toml, that the Inbox page
+# Starts the app and checks the window title, that a clean start opens the first run, that the window is per-monitor v2 DPI aware, the core version from Cargo.toml, that the Inbox page
 # opens with no message selected, that the Settings window opens from the gear and from Ctrl+, with
 # every section, and that a second launch hands over to the first instead of opening
 # another process. Then takes the device key away and checks that the app stops with a message and
@@ -178,6 +178,16 @@ try {
         $dpi = Get-WindowDpi $process.MainWindowHandle
         Write-Host "the window is $($dpi.Awareness) aware at $($dpi.Dpi) dpi"
         if ($dpi.Awareness -ne 'per-monitor-v2') { throw "the window is $($dpi.Awareness) aware, not per-monitor-v2" }
+
+        # A clean data folder opens on the welcome step of the first run.
+        $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+        $deadline = (Get-Date).AddSeconds($Seconds)
+        do {
+            Start-Sleep -Milliseconds 300
+            $step = Find-ById $window 'SectionTitle'
+        } while ((-not $step -or $step.Current.Name -ne 'Welcome to Alazy') -and (Get-Date) -lt $deadline)
+        if (-not $step -or $step.Current.Name -ne 'Welcome to Alazy') { throw 'a clean start did not open the first run at its welcome step' }
+        Write-Host 'a clean start opens the first run at its welcome step'
 
         $none = Open-Inbox $process $Seconds
         if (-not $none) { throw 'the Inbox page did not open with no message selected' }
