@@ -290,6 +290,7 @@
   <data name="StatusArchived" xml:space="preserve"><value>Archived</value></data>
   <data name="StatusTrashed" xml:space="preserve"><value>Moved to Trash</value></data>
   <data name="StatusDeleted" xml:space="preserve"><value>Deleted for good</value></data>
+  <data name="StatusTrashLeft" xml:space="preserve"><value>More mail reached the Trash, so these were left alone: {0}</value></data>
   <data name="StatusTrashEmptied" xml:space="preserve"><value>Trash emptied</value></data>
   <data name="StatusTrashNotEmptied" xml:space="preserve"><value>The Trash of {0} could not be emptied.</value></data>
   <data name="StatusNoTrash" xml:space="preserve"><value>There is no Trash to empty</value></data>

@@ -484,15 +484,18 @@ public sealed partial class InboxPage : Page
                 var body = intro + string.Concat(folders.Select(f => "\n" + string.Format(Strings.Get("EmptyTrashLine"), f.Address, f.Name, f.Count)));
                 if (!await Confirm(Strings.Get("EmptyTrashTitle"), body, Strings.Get("EmptyTrashDo"))) break;
                 var result = await actions.EmptyTrash(folders);
-                emptied = true;
+                if (result.Grown.Count < folders.Count) emptied = true;
                 failed.AddRange(result.Failed);
                 folders = result.Grown;
                 intro = Strings.Get("EmptyTrashGrewBody");
             }
             if (!emptied) return;
-            Say(failed.Count == 0
-                ? Strings.Get("StatusTrashEmptied")
-                : string.Format(Strings.Get("StatusTrashNotEmptied"), string.Join(", ", failed)));
+            if (folders.Count > 0)
+                Say(string.Format(Strings.Get("StatusTrashLeft"), string.Join(", ", folders.Select(f => f.Address))));
+            else
+                Say(failed.Count == 0
+                    ? Strings.Get("StatusTrashEmptied")
+                    : string.Format(Strings.Get("StatusTrashNotEmptied"), string.Join(", ", failed)));
         }
         catch (Exception)
         {
