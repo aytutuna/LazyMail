@@ -245,6 +245,48 @@ impl Shared {
         Ok(count)
     }
 
+    /// Adds `count` deleted messages to the demo account's Trash, as mail arriving there while
+    /// a person reads the Empty Trash question would. Returns the Trash's new total.
+    pub(crate) fn grow_demo_trash(&self, account_id: &str, count: u32) -> Result<u32> {
+        let acc = self.account(account_id)?;
+        if acc.mode() != lazymail_accounts::MailAccess::None {
+            return Err(invalid("the demo mailbox is in a local account"));
+        }
+        let own = acc.account.lock().unwrap().address.clone();
+        let now = self.now();
+        let store = acc.store.lock().unwrap();
+        let trash = store.upsert_folder("Trash", Some("trash"))?.id;
+        let base = store.last_arrival()? as usize + 1000;
+        for i in base..base + count as usize {
+            store.insert_message(&NewMessage {
+                folder_id: trash,
+                uid: Some(i as u32),
+                message_id: Some(format!("<trash-{i}@demo.invalid>")),
+                subject: format!("Thrown away {i}"),
+                from_name: "Sam".into(),
+                from_addr: "sam@friends.example.test".into(),
+                to: own.clone(),
+                date: now,
+                size: 2000,
+                flags: Flags {
+                    seen: true,
+                    ..Flags::default()
+                },
+                body_text: Some(
+                    "Deleted while the question was open.
+"
+                    .into(),
+                ),
+                ..NewMessage::default()
+            })?;
+        }
+        Ok(store
+            .folder_counts()?
+            .into_iter()
+            .find(|(id, _)| *id == trash)
+            .map_or(0, |(_, c)| c.total))
+    }
+
     fn fill_demo_store(&self, acc: &AccountRt, count: usize) -> Result<()> {
         let own = acc.account.lock().unwrap().address.clone();
         let now = self.now();
@@ -394,6 +436,17 @@ impl Core {
         self.run(self.shared.seed_demo_mailbox(&account_id, count))
     }
 
+    /// Adds deleted messages to the demo account's Trash and returns its new total.
+    pub fn grow_demo_trash(&self, account_id: String, count: u32) -> Result<u32, CoreError> {
+        self.run(async { self.shared.grow_demo_trash(&account_id, count) })
+    }
+
+    /// Reports `event` to the listener as the core would, so a UI test can show a banner or a
+    /// download without a server.
+    pub fn emit_demo_event(&self, event: CoreEvent) {
+        self.shared.events.emit(event);
+    }
+
     /// Makes `settings_state` report `state` whatever the demo account's sync is really doing,
     /// so a UI test can reach the key states that need a second device. `None` goes back to the
     /// real state. Nothing is written to the settings folder.
@@ -466,6 +519,39 @@ mod tests {
             .account
             .id;
         (core, id)
+    }
+
+    #[test]
+    fn the_demo_trash_grows_and_events_reach_the_listener() {
+        let dir = tempfile::tempdir().unwrap();
+        let (core, id) = core(dir.path(), "laptop");
+        core.seed_demo_mailbox(id.clone(), 40).unwrap();
+        let held = |core: &Core| {
+            let folders = core.folders(id.clone()).unwrap();
+            folders
+                .iter()
+                .find(|f| f.role.as_deref() == Some("trash"))
+                .unwrap()
+                .total
+        };
+        let before = held(&core);
+        assert_eq!(core.grow_demo_trash(id.clone(), 3).unwrap(), before + 3);
+        assert_eq!(held(&core), before + 3);
+
+        struct Seen(std::sync::mpsc::Sender<CoreEvent>);
+        impl crate::callbacks::EventListener for Seen {
+            fn on_event(&self, event: CoreEvent) {
+                let _ = self.0.send(event);
+            }
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        core.set_listener(Some(Box::new(Seen(tx))));
+        core.emit_demo_event(CoreEvent::NeedsSignIn {
+            account_id: id,
+            reason: "the password was refused".into(),
+        });
+        let got = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        assert!(matches!(got, CoreEvent::NeedsSignIn { .. }));
     }
 
     #[test]
