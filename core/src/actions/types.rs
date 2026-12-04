@@ -10,6 +10,8 @@ pub enum ActionKind {
     LabelAdd,
     /// The person took a label off a message.
     LabelRemove,
+    /// The person archived all the mail from one sender at once.
+    ArchiveSender,
 }
 
 /// One entry of the Undo list that the person's own actions made.
@@ -18,6 +20,8 @@ pub struct ActionUndoRow {
     pub entry_id: i64,
     pub action: ActionKind,
     pub message_id: i64,
+    /// How many messages this entry puts back; more than one for a sender archive.
+    pub count: u32,
     pub created: i64,
     pub expires: i64,
 }

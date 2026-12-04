@@ -636,4 +636,51 @@ fn the_demo_account_undoes_a_rule_a_label_and_a_sender_archive() {
     let done = core.archive_sender(id.clone(), first.from_addr).unwrap();
     assert_eq!(done.moved, offer.count);
     assert_eq!(in_folder(&core, &id, "inbox"), inbox - offer.count as usize);
+
+    let own = core.action_undo_rows(id.clone()).unwrap();
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0].action, lazymail_core::ActionKind::ArchiveSender);
+    assert_eq!(own[0].count, offer.count);
+    assert_eq!(core.rules_undo_rows(id.clone()).unwrap().len(), rows.len() - 1);
+    assert_eq!(
+        core.action_undo(id.clone(), own[0].entry_id).unwrap(),
+        lazymail_core::UndoResult::Restored
+    );
+    assert_eq!(in_folder(&core, &id, "inbox"), inbox);
+    assert!(core.action_undo_rows(id).unwrap().is_empty());
+}
+
+#[test]
+fn undo_last_takes_back_a_label_when_that_was_the_latest_change() {
+    let dir = TempDir::new().unwrap();
+    let time = Time::now();
+    let (core, id) = demo(&dir, &time, 60);
+    let inbox_id = core
+        .folders(id.clone())
+        .unwrap()
+        .into_iter()
+        .find(|f| f.role.as_deref() == Some("inbox"))
+        .unwrap()
+        .id;
+    let msgs = core
+        .messages(id.clone(), MailView::Folder { id: inbox_id }, 0, 5000)
+        .unwrap();
+    let archive = core
+        .folders(id.clone())
+        .unwrap()
+        .into_iter()
+        .find(|f| f.role.as_deref() == Some("archive"))
+        .unwrap()
+        .id;
+    core.move_message(id.clone(), msgs[0].id, archive).unwrap();
+    time.advance_secs(5);
+    core.edit_label(id.clone(), msgs[1].id, "Trips".into(), true)
+        .unwrap();
+    assert_eq!(
+        core.undo_last(id.clone()).unwrap(),
+        Some(lazymail_core::UndoResult::Restored)
+    );
+    let left = core.action_undo_rows(id).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].action, lazymail_core::ActionKind::Move);
 }

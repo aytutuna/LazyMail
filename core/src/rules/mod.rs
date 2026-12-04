@@ -12,6 +12,7 @@ use lazymail_imap::Server;
 use lazymail_rules::{
     plan_server, run_new_mail, Context, Effect, GraphOps, ImapOps, Journal, Lease, ManageSieve,
     Rule, RuleSet, RunOn, ServerKind, Transport, Written, MANAGESIEVE_PORT, SETTING_KEY,
+    UNDO_GMAIL_MOVE, UNDO_GRAPH_MOVE, UNDO_IMAP_MOVE,
 };
 use lazymail_smtp::Address;
 
@@ -712,7 +713,7 @@ impl Shared {
         })
     }
 
-    /// Moves the sender's Inbox mail to Archive, except flagged mail; each move can be undone.
+    /// Moves the sender's Inbox mail to Archive, except flagged mail; one Undo entry puts them all back.
     pub(crate) async fn archive_sender(
         &self,
         account_id: &str,
@@ -727,6 +728,17 @@ impl Shared {
             gmail,
         ))?;
         let now = self.now();
+        let (last_entry, was_in) = {
+            let s = acc.store.lock().unwrap();
+            let last = s.undo_entries(now)?.iter().map(|e| e.id).max().unwrap_or(0);
+            let mut was_in = Vec::new();
+            for id in &plan.messages {
+                if let Some(m) = s.message(*id)? {
+                    was_in.push((*id, m.folder_id));
+                }
+            }
+            (last, was_in)
+        };
         #[cfg(feature = "dev-fixture")]
         let report = if acc.mode() == MailAccess::None {
             let mut ops = crate::fixture::LocalOps { store: &acc.store };
@@ -740,6 +752,44 @@ impl Shared {
         let report = on_server!(self, acc, ImapOps, GraphOps, |ops| {
             lazymail_rules::archive(&plan, &mut ops, now).await
         });
+        // Every move wrote its own entry; the person sees one archive, so they become one.
+        let mut parts = Vec::new();
+        {
+            let s = acc.store.lock().unwrap();
+            for e in s.undo_entries(now)?.into_iter().rev() {
+                let move_kind = [UNDO_GRAPH_MOVE, UNDO_GMAIL_MOVE, UNDO_IMAP_MOVE];
+                if e.id > last_entry && move_kind.contains(&e.kind.as_str()) {
+                    if let Ok(payload) = serde_json::from_slice::<serde_json::Value>(&e.payload) {
+                        let message_id = payload["message_id"].as_i64().unwrap_or(0);
+                        s.take_undo(e.id, now)?;
+                        parts.push((message_id, e.kind, payload));
+                    }
+                }
+            }
+        }
+        // The demo account's moves leave no entry of their own.
+        #[cfg(feature = "dev-fixture")]
+        if acc.mode() == MailAccess::None {
+            for (id, from) in &was_in {
+                if !report.failed.iter().any(|(f, _)| f == id) {
+                    let undo = lazymail_rules::GraphMoveUndo {
+                        message_id: *id,
+                        from_folder: *from,
+                        to_folder: plan.folder_id,
+                    };
+                    parts.push((
+                        *id,
+                        UNDO_GRAPH_MOVE.to_string(),
+                        serde_json::to_value(undo).expect("plain data serializes"),
+                    ));
+                }
+            }
+        }
+        #[cfg(not(feature = "dev-fixture"))]
+        let _ = was_in;
+        if !parts.is_empty() {
+            self.push_sender_archive(&acc, parts)?;
+        }
         Ok(ArchiveResult {
             moved: report.moved as u32,
             failed: report

@@ -159,6 +159,7 @@ async fn undoing_a_gmail_trash_moves_the_message_back_and_gives_it_its_labels_ag
             kind: UNDO_IMAP_MOVE.into(),
             payload: serde_json::to_value(undo).unwrap(),
             labels: vec!["\\Inbox".into(), "Receipts".into()],
+            more: Vec::new(),
         },
     );
 
@@ -207,6 +208,7 @@ async fn undoing_a_gmail_archive_puts_the_inbox_label_back() {
             })
             .unwrap(),
             labels: Vec::new(),
+            more: Vec::new(),
         },
     );
 
@@ -248,7 +250,7 @@ fn an_account_without_a_server_puts_a_move_back_unless_the_message_moved_again()
 
     store.lock().unwrap().move_message(id, trash, None).unwrap();
     let moved_to_trash = entry(all, trash);
-    let done = local_revert(&store, &moved_to_trash, 101).unwrap();
+    let done = local_revert(&store, &moved_to_trash, &[], 101).unwrap();
     assert_eq!(done, Reverted::Restored);
     assert_eq!(
         store
@@ -263,7 +265,7 @@ fn an_account_without_a_server_puts_a_move_back_unless_the_message_moved_again()
 
     // The message is in All Mail now, not where this entry says it went.
     let stale = entry(all, trash);
-    let done = local_revert(&store, &stale, 101).unwrap();
+    let done = local_revert(&store, &stale, &[], 101).unwrap();
     assert!(matches!(done, Reverted::Skipped(_)), "{done:?}");
     assert_eq!(
         store
@@ -630,8 +632,6 @@ fn undoing_a_label_edit_puts_the_label_back_the_way_it_was() {
     let rows = r.core.action_undo_rows("g1".into()).unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].action, ActionKind::LabelRemove);
-    // The shortcut is for moves; it leaves label edits to the list.
-    assert_eq!(r.core.undo_last("g1".into()).unwrap(), None);
 
     let replay = r.play(&label_script("+", "Receipts"));
     assert_eq!(
