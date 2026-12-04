@@ -13,27 +13,27 @@ public class AlertsTests
         return new Alerts(_ => Task.FromResult<string?>(Address), defaults, () => Task.FromResult(synced));
     }
 
-    static CoreEvent Synced(uint added) => new CoreEvent.NewMail("id", added);
+    static CoreEvent NewMail(uint added) => new CoreEvent.NewMail("id", added);
 
     static Dictionary<string, string> Notifying(string value) => new() { [SyncedKeys.NotifyAccount(Address)] = value };
 
     [Fact]
     public async Task NewMailInAnAccountThatNotifiesIsAnnounced()
     {
-        var alert = await Make(Notifying(Notify.All)).For(Synced(3));
+        var alert = await Make(Notifying(Notify.All)).For(NewMail(3));
         Assert.Equal(new Alert.NewMail(Address, 3), alert);
     }
 
     [Fact]
     public async Task AQuietAccountAnnouncesNothing()
     {
-        Assert.Null(await Make(Notifying(Notify.None)).For(Synced(3)));
+        Assert.Null(await Make(Notifying(Notify.None)).For(NewMail(3)));
     }
 
     [Fact]
     public async Task AnAccountWithNoValueYetIsQuiet()
     {
-        Assert.Null(await Make(null).For(Synced(3)));
+        Assert.Null(await Make(null).For(NewMail(3)));
     }
 
     [Fact]
@@ -46,7 +46,7 @@ public class AlertsTests
     [Fact]
     public async Task NothingAddedIsNothingToSay()
     {
-        Assert.Null(await Make(Notifying(Notify.All)).For(Synced(0)));
+        Assert.Null(await Make(Notifying(Notify.All)).For(NewMail(0)));
     }
 
     [Fact]
