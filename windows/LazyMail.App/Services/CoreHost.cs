@@ -42,7 +42,6 @@ sealed class CoreHost : IDisposable
         Notify = new(local, SyncedValues, (k, v) => SetIfUnset(writes, core.Setting, core.SetSetting, k, v));
         Alerts = new(
             async id => (await Read(c => c.Accounts())).FirstOrDefault(a => a.Id == id)?.Address,
-            async (id, folder) => (await Read(c => c.Folders(id))).Any(f => f.Name == folder && f.Role == "inbox"),
             Notify,
             SyncedValues);
     }

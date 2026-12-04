@@ -6,14 +6,14 @@ public class AlertsTests
 {
     const string Address = "a@x.com";
 
-    static Alerts Make(Dictionary<string, string>? synced, bool inbox = true)
+    static Alerts Make(Dictionary<string, string>? synced)
     {
         var file = Path.Combine(Path.GetTempPath(), "alazy-alerts-" + Guid.NewGuid() + ".json");
         var defaults = new NotifyDefaults(new LocalSettings(file), () => Task.FromResult(synced), (_, _) => Task.CompletedTask);
-        return new Alerts(_ => Task.FromResult<string?>(Address), (_, _) => Task.FromResult(inbox), defaults, () => Task.FromResult(synced));
+        return new Alerts(_ => Task.FromResult<string?>(Address), defaults, () => Task.FromResult(synced));
     }
 
-    static CoreEvent Synced(uint added) => new CoreEvent.FolderSynced("id", "INBOX", new SyncSummary(added, 0, 0));
+    static CoreEvent Synced(uint added) => new CoreEvent.NewMail("id", added);
 
     static Dictionary<string, string> Notifying(string value) => new() { [SyncedKeys.NotifyAccount(Address)] = value };
 
@@ -37,9 +37,10 @@ public class AlertsTests
     }
 
     [Fact]
-    public async Task OnlyTheInboxCounts()
+    public async Task AFolderSyncSaysNothingOnItsOwn()
     {
-        Assert.Null(await Make(Notifying(Notify.All), inbox: false).For(Synced(3)));
+        var folder = new CoreEvent.FolderSynced("id", "INBOX", new SyncSummary(3, 0, 0));
+        Assert.Null(await Make(Notifying(Notify.All)).For(folder));
     }
 
     [Fact]

@@ -13,7 +13,6 @@ abstract record Alert
 // asked to be told about.
 sealed class Alerts(
     Func<string, Task<string?>> addressOf,
-    Func<string, string, Task<bool>> isInbox,
     NotifyDefaults notify,
     Func<Task<Dictionary<string, string>?>> synced)
 {
@@ -29,12 +28,12 @@ sealed class Alerts(
     {
         switch (e)
         {
-            case CoreEvent.FolderSynced s when await isInbox(s.AccountId, s.Folder):
+            case CoreEvent.NewMail n:
                 bool first;
-                lock (quiet) first = quiet.Remove(s.AccountId);
-                if (first || s.Summary.Added == 0 || await addressOf(s.AccountId) is not { } address) return null;
+                lock (quiet) first = quiet.Remove(n.AccountId);
+                if (first || n.Count == 0 || await addressOf(n.AccountId) is not { } address) return null;
                 var effective = notify.Effective(SyncedKeys.NotifyAccount(address), await synced());
-                return Notify.Parse(effective) == Notify.All ? new Alert.NewMail(address, s.Summary.Added) : null;
+                return Notify.Parse(effective) == Notify.All ? new Alert.NewMail(address, n.Count) : null;
             case CoreEvent.RuleNotice r:
                 var on = SettingValue.Bool((await synced())?.GetValueOrDefault(SyncedKeys.NotifyRules), true);
                 return on ? new Alert.RuleMatched(r.RuleName, r.From, r.Subject) : null;
