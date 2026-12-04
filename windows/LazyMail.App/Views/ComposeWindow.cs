@@ -475,6 +475,11 @@ sealed class ComposeWindow : Window
         catch (TimeoutException)
         {
         }
+        catch (Exception e)
+        {
+            // A fault in the core's own code, not an answer from it; the person still hears that nothing was saved.
+            status.Text = string.Format(Strings.Get("ComposeSaveFailed"), e.GetType().Name + ": " + e.Message);
+        }
         finally
         {
             saving = false;
@@ -546,6 +551,10 @@ sealed class ComposeWindow : Window
         }
         catch (TimeoutException)
         {
+        }
+        catch (Exception e)
+        {
+            status.Text = string.Format(Strings.Get("ComposeSendFailed"), e.GetType().Name + ": " + e.Message);
         }
         finally
         {
