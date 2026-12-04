@@ -19,10 +19,17 @@ sealed class UndoStack
 
     Batch? last;
     int running;
+    int started;
+    int recorded;
+
+    // Numbers an action as it starts, so a slow one finishing late cannot replace a newer one's record.
+    public int Begin() => Interlocked.Increment(ref started);
 
     // What the latest action wrote; an action that cannot be undone records none, which forgets the one before.
-    public void Record(string accountId, IEnumerable<long> entries)
+    public void Record(int number, string accountId, IEnumerable<long> entries)
     {
+        if (number < recorded) return;
+        recorded = number;
         var list = entries.OrderBy(id => id).ToList();
         last = list.Count > 0 ? new Batch(accountId, list) : null;
     }

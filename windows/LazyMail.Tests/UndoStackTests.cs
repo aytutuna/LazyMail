@@ -25,9 +25,22 @@ public class UndoStackTests
     {
         var stack = new UndoStack();
         var reverts = new Reverts();
-        stack.Record("a", [7, 5, 6]);
+        stack.Record(stack.Begin(), "a", [7, 5, 6]);
         Assert.Equal(UndoOutcome.Done, await stack.Undo(reverts.Revert));
         Assert.Equal([("a", 7L), ("a", 6L), ("a", 5L)], reverts.Done);
+    }
+
+    [Fact]
+    public async Task AnOlderActionRecordedLateDoesNotReplaceTheNewerOne()
+    {
+        var stack = new UndoStack();
+        var reverts = new Reverts();
+        var older = stack.Begin();
+        var newer = stack.Begin();
+        stack.Record(newer, "b", [9]);
+        stack.Record(older, "a", [3]);
+        Assert.Equal(UndoOutcome.Done, await stack.Undo(reverts.Revert));
+        Assert.Equal([("b", 9L)], reverts.Done);
     }
 
     [Fact]
@@ -35,8 +48,8 @@ public class UndoStackTests
     {
         var stack = new UndoStack();
         var reverts = new Reverts();
-        stack.Record("a", [1]);
-        stack.Record("a", [2]);
+        stack.Record(stack.Begin(), "a", [1]);
+        stack.Record(stack.Begin(), "a", [2]);
         Assert.Equal(UndoOutcome.Done, await stack.Undo(reverts.Revert));
         Assert.Equal(UndoOutcome.Nothing, await stack.Undo(reverts.Revert));
         Assert.Equal([("a", 2L)], reverts.Done);
@@ -47,7 +60,7 @@ public class UndoStackTests
     {
         var stack = new UndoStack();
         var reverts = new Reverts { Hold = new TaskCompletionSource() };
-        stack.Record("a", [4]);
+        stack.Record(stack.Begin(), "a", [4]);
         var first = stack.Undo(reverts.Revert);
         Assert.Equal(UndoOutcome.Running, await stack.Undo(reverts.Revert));
         Assert.Equal(UndoOutcome.Running, await stack.Undo(reverts.Revert));
@@ -62,7 +75,7 @@ public class UndoStackTests
     {
         var stack = new UndoStack();
         var reverts = new Reverts { FailOn = 5 };
-        stack.Record("a", [5, 6]);
+        stack.Record(stack.Begin(), "a", [5, 6]);
         await Assert.ThrowsAsync<InvalidOperationException>(() => stack.Undo(reverts.Revert));
         Assert.Equal([("a", 6L)], reverts.Done);
         reverts.FailOn = null;
@@ -75,7 +88,7 @@ public class UndoStackTests
     {
         var stack = new UndoStack();
         var reverts = new Reverts { FailOn = 5 };
-        stack.Record("a", [5]);
+        stack.Record(stack.Begin(), "a", [5]);
         await Assert.ThrowsAsync<InvalidOperationException>(() => stack.Undo(reverts.Revert));
         stack.Replace("a", 5, 9);
         Assert.Equal(UndoOutcome.Done, await stack.Undo(reverts.Revert));
@@ -87,8 +100,8 @@ public class UndoStackTests
     {
         var stack = new UndoStack();
         var reverts = new Reverts();
-        stack.Record("a", [1]);
-        stack.Record("a", []);
+        stack.Record(stack.Begin(), "a", [1]);
+        stack.Record(stack.Begin(), "a", []);
         Assert.Equal(UndoOutcome.Nothing, await stack.Undo(reverts.Revert));
         Assert.Empty(reverts.Done);
     }
@@ -98,9 +111,9 @@ public class UndoStackTests
     {
         var stack = new UndoStack();
         var reverts = new Reverts { Hold = new TaskCompletionSource() };
-        stack.Record("a", [1]);
+        stack.Record(stack.Begin(), "a", [1]);
         var running = stack.Undo(reverts.Revert);
-        stack.Record("a", [2]);
+        stack.Record(stack.Begin(), "a", [2]);
         reverts.Hold.SetResult();
         await running;
         reverts.Hold = null;
@@ -113,7 +126,7 @@ public class UndoStackTests
     {
         var stack = new UndoStack();
         var reverts = new Reverts { Gone = { 1, 2 } };
-        stack.Record("a", [1, 2]);
+        stack.Record(stack.Begin(), "a", [1, 2]);
         Assert.Equal(UndoOutcome.Nothing, await stack.Undo(reverts.Revert));
         Assert.Empty(reverts.Done);
         Assert.Equal(UndoOutcome.Nothing, await stack.Undo(reverts.Revert));
@@ -124,7 +137,7 @@ public class UndoStackTests
     {
         var stack = new UndoStack();
         var reverts = new Reverts();
-        stack.Record("a", [1, 2, 3]);
+        stack.Record(stack.Begin(), "a", [1, 2, 3]);
         stack.Forget("a", [2, 3]);
         Assert.Equal(UndoOutcome.Done, await stack.Undo(reverts.Revert));
         Assert.Equal([("a", 1L)], reverts.Done);
@@ -135,7 +148,7 @@ public class UndoStackTests
     {
         var stack = new UndoStack();
         var reverts = new Reverts();
-        stack.Record("a", [1]);
+        stack.Record(stack.Begin(), "a", [1]);
         stack.Forget("b", [1]);
         stack.Forget("a", [1]);
         Assert.Equal(UndoOutcome.Nothing, await stack.Undo(reverts.Revert));

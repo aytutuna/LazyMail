@@ -17,7 +17,7 @@ sealed class MailActions(CoreHost host)
 {
     // What the last action wrote to the core's Undo list, so Undo puts back all of it and only it.
     readonly UndoStack undo = new();
-    Task pending = Task.CompletedTask;
+    readonly List<Task> pending = [];
 
     Task<List<MessageSummary>> InView(MailRow row, string role) => RowMessages.In(host, row, role, everyCopy: true);
 
@@ -29,10 +29,20 @@ sealed class MailActions(CoreHost host)
 
     public Task Move(MailRow row, string role, long folderId) => Each(row, role, (c, id) => c.MoveMessage(row.AccountId, id, folderId), undoable: true);
 
-    Task Each(MailRow row, string role, Action<Core, long> act, bool undoable) => pending = Do(row, role, act, undoable);
+    Task Each(MailRow row, string role, Action<Core, long> act, bool undoable)
+    {
+        var task = Do(row, role, act, undoable);
+        lock (pending) pending.Add(task);
+        _ = task.ContinueWith(t =>
+        {
+            lock (pending) pending.Remove(t);
+        }, TaskScheduler.Default);
+        return task;
+    }
 
     async Task Do(MailRow row, string role, Action<Core, long> act, bool undoable)
     {
+        var number = undo.Begin();
         var messages = await InView(row, role);
         var written = new List<long>();
         var ran = false;
@@ -60,8 +70,8 @@ sealed class MailActions(CoreHost host)
         }
         finally
         {
-            // A write that never started leaves the earlier action's Undo as it was.
-            if (ran) undo.Record(row.AccountId, written);
+            // An action that wrote nothing, or never started, leaves the earlier action's Undo as it was.
+            if (ran && (written.Count > 0 || !undoable)) undo.Record(number, row.AccountId, written);
         }
     }
 
@@ -183,9 +193,11 @@ sealed class MailActions(CoreHost host)
     public async Task<UndoOutcome> Undo()
     {
         // The action's writes finish before its entries are counted; its caller reports a failure.
+        Task[] running;
+        lock (pending) running = [.. pending];
         try
         {
-            await pending;
+            await Task.WhenAll(running);
         }
         catch (Exception)
         {
