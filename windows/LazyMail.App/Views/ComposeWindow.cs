@@ -219,6 +219,11 @@ sealed class ComposeWindow : Window
         try
         {
             await Fill();
+            if (request.Kind != ComposeKind.Draft && await host.SyncedValues() is { } values && values.GetValueOrDefault(SyncedKeys.WriteFormat) == "plain")
+            {
+                plain.IsChecked = true;
+                await SwitchFormat(EditorFormat.Plain);
+            }
         }
         catch (CoreException e)
         {
