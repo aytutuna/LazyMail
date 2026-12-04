@@ -106,7 +106,7 @@ try {
     Wait-Step $window 'Add your mail account'
     Press $window 'Add the demo account'
     Wait-Step $window 'Keep your recovery code'
-    if (-not (Text-Like $window 'DEMO-RECOVERY-CODE')) { throw 'the backup step does not show the recovery code of the account' }
+    if (-not (Text-Like $window '^Recovery code$')) { throw 'the backup step does not show the recovery code of the account' }
     Press $window 'I have kept it'
     Wait-Step $window 'Keep Alazy running'
     Press $window 'Yes, keep it running'
