@@ -313,8 +313,9 @@ impl<'i> DeclarationParser<'i> for Hidden {
             "width" | "height" => match value {
                 Tok(Token::Number { value, .. }) => *value == 0.0,
                 Tok(Token::Dimension { value, unit, .. }) => {
-                    unit.eq_ignore_ascii_case("px") && (0.0..=1.0).contains(value)
+                    *value == 0.0 || unit.eq_ignore_ascii_case("px") && (0.0..=1.0).contains(value)
                 }
+                Tok(Token::Percentage { unit_value, .. }) => *unit_value == 0.0,
                 _ => false,
             },
             _ => false,

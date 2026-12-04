@@ -2329,6 +2329,8 @@ fn tracking_pixels_are_dropped_counted_and_never_listed() {
         "<img src=\"https://t.example/a.gif\" width=\"0\">",
         "<img src=\"https://t.example/a.gif\" height=\"1px\">",
         "<img src=\"https://t.example/a.gif\" style=\"width:1px;height:auto\">",
+        "<img src=\"https://t.example/a.gif\" style=\"width:0em\">",
+        "<img src=\"https://t.example/a.gif\" style=\"height:0%\">",
         "<img src=\"https://t.example/a.gif\" style=\"HEIGHT: 0 !important\">",
         "<img src=\"https://t.example/a.gif\" style=\"display:none\">",
         "<img src=\"https://t.example/a.gif\" style=\"visibility:hidden\">",
