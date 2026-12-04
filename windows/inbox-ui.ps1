@@ -253,26 +253,6 @@ try {
     Press-Dialog $window 'Empty Trash?' 'Cancel'
     Start-Sleep -Seconds 1
     Check ((List-Items $window).Count -gt 0) 'cancelling Empty Trash keeps the Trash as it was'
-    # More mail reaches the Trash while the question is open: nothing is deleted, and the question comes again with the new count.
-    Invoke-Id $window 'EmptyTrash'
-    $first = Wait-Until {
-        foreach ($text in $window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text))) {
-            if ($text.Current.Name -match 'me@demo\.test: Trash, (\d+) messages') { return [int]$Matches[1] }
-        }
-    } 'the first Empty Trash question' 30
-    $tools = Tools-Window
-    Invoke-Id $tools 'FixtureGrowTrash'
-    (Dialog-Button $window 'Empty Trash?' 'Empty Trash').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-    $again = $first + 2
-    Wait-Until {
-        foreach ($text in $window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text))) {
-            if ($text.Current.Name -match "me@demo\.test: Trash, $again messages") { return $true }
-        }
-    } 'the Empty Trash question asked again with the new count' 30 | Out-Null
-    Check $true 'a Trash that grew while the question was open is asked about again'
-    Press-Dialog $window 'Empty Trash?' 'Cancel'
-    Start-Sleep -Seconds 1
-    Check ((List-Items $window).Count -gt 0) 'nothing was emptied while the count was not agreed'
     Invoke-Id $window 'EmptyTrash'
     Press-Dialog $window 'Empty Trash?' 'Empty Trash'
     Wait-Until { (List-Items $window).Count -eq 0 } 'the Trash to be empty' 30 | Out-Null
@@ -400,6 +380,27 @@ try {
     Invoke-Id $tools 'FixtureDownloaded'
     Wait-Until { -not (By-Id $window 'DownloadStatus') } 'the download status to go' 30 | Out-Null
     Check $true 'the download status goes when the folders are in'
+
+    # More mail reaches the Trash while the question is open: nothing is deleted, and the question
+    # comes again with the new count. This is last because the new mail moves the demo's numbering.
+    Select-It (Wait-Until { Pane-Item $window '^Trash' } 'the Trash entry' 15)
+    Wait-Until { (By-Id $window 'ListTitle').Current.Name -eq 'Trash' } 'the Trash to open' 30 | Out-Null
+    Invoke-Id $window 'EmptyTrash'
+    Wait-Until { Dialog-Button $window 'Empty Trash?' 'Empty Trash' } 'the first Empty Trash question' 30 | Out-Null
+    Invoke-Id $tools 'FixtureGrowTrash'
+    (Dialog-Button $window 'Empty Trash?' 'Empty Trash').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until {
+        foreach ($text in $window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text))) {
+            if ($text.Current.Name -match 'me@demo\.test: Trash, 2 messages') { return $true }
+        }
+    } 'the Empty Trash question asked again with the new count' 30 | Out-Null
+    Check $true 'a Trash that grew while the question was open is asked about again'
+    Press-Dialog $window 'Empty Trash?' 'Cancel'
+    Select-It (Wait-Until { Pane-Item $window '^Inbox' } 'the Inbox entry' 15)
+    Wait-Until { (By-Id $window 'ListTitle').Current.Name -eq 'Inbox' } 'the Inbox to open' 30 | Out-Null
+    Select-It (Wait-Until { Pane-Item $window '^Trash' } 'the Trash entry' 15)
+    Wait-Until { (List-Items $window).Count -eq 2 } 'the two new messages in the Trash' 30 | Out-Null
+    Check $true 'nothing was emptied while the count was not agreed'
 
     Write-Host 'all inbox checks passed'
 } finally {
