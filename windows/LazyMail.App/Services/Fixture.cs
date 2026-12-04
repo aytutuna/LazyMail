@@ -67,8 +67,16 @@ static class Fixture
         await Time("search", c => c.Search(account, new SearchRequest(Text: "update", From: null, To: null, Subject: null, FolderId: null, Label: null, After: null, Before: null, HasAttachment: false, Unread: false, Flagged: false, Limit: 50, Offset: 0)));
         var newest = first[0].Thread;
         var messages = await Time("conversation messages", c => c.ThreadMessages(account, newest.ThreadId));
-        // What the page runs when a row is chosen: the view of the role, then the conversation.
-        await Time("open a conversation as the page does", c => c.RoleView(account, "inbox") is null ? [] : c.ThreadMessages(account, newest.ThreadId));
+        // What the page runs when a row is chosen: the view of the role, the conversation, then
+        // the open message and its cleaned HTML.
+        await Time("open a conversation as the page does", c =>
+        {
+            if (c.RoleView(account, "inbox") is null) return 0;
+            var thread = c.ThreadMessages(account, newest.ThreadId);
+            c.Message(account, thread[^1].Id);
+            c.MessageHtml(account, thread[^1].Id);
+            return thread.Length;
+        });
         await Time("one message", c => c.Message(account, messages[^1].Id));
         await Time("cleaned HTML of one message", c => c.MessageHtml(account, messages[^1].Id));
         await Time("views", c => c.Views(account));
@@ -76,7 +84,7 @@ static class Fixture
         if (trashed.Length > 0)
         {
             var inTrash = trashed[0].Thread;
-            await Time("open a Trash conversation", c => c.ThreadMessages(account, inTrash.ThreadId));
+            await Time("open a Trash conversation", c => c.RoleView(account, "trash") is { } trash ? c.ViewThreadMessages(account, trash, inTrash.ThreadId) : []);
         }
         File.WriteAllLines(file, lines);
     }
