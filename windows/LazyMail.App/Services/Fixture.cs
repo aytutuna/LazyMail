@@ -89,6 +89,14 @@ static class Fixture
         File.WriteAllLines(file, lines);
     }
 
+    static Button Tool(string text, string id, Func<Task> run)
+    {
+        var button = new Button { Content = text };
+        AutomationProperties.SetAutomationId(button, id);
+        button.Click += async (_, _) => await run();
+        return button;
+    }
+
     public static void ShowTools(CoreHost host, string accountId)
     {
         if (Text(Environment.GetCommandLineArgs(), "--fixture") is null) return;
@@ -109,7 +117,21 @@ static class Fixture
             });
             inbox.Text = $"Inbox: {n}";
         };
-        new Window { Title = "Fixture tools", Content = new StackPanel { Children = { seed, count, inbox } } }.Activate();
+        // Raise what a real sync would, for the banner and the download status.
+        var signIn = Tool("Needs sign in", "FixtureNeedsSignIn", () => host.Read(core => core.EmitDemoEvent(new CoreEvent.NeedsSignIn(accountId, "The password was refused."))));
+        var downloading = Tool("Start download", "FixtureDownload", () => host.Read(core =>
+        {
+            core.EmitDemoEvent(new CoreEvent.Progress(accountId, "INBOX", SyncPhase.Headers, 1200, 4000, 35, 120));
+            core.EmitDemoEvent(new CoreEvent.Progress(accountId, "Sent", SyncPhase.Headers, 3, 9, 0.5, null));
+        }));
+        var downloaded = Tool("Finish download", "FixtureDownloaded", () => host.Read(core =>
+        {
+            foreach (var folder in new[] { "INBOX", "Sent" })
+                core.EmitDemoEvent(new CoreEvent.FolderSynced(accountId, folder, new SyncSummary(0, 0, 0)));
+        }));
+        // Mail reaches the Trash while the Empty Trash question is open.
+        var trash = Tool("Grow the Trash", "FixtureGrowTrash", () => host.Read(core => core.GrowDemoTrash(accountId, 2)));
+        new Window { Title = "Fixture tools", Content = new StackPanel { Children = { seed, count, inbox, signIn, downloading, downloaded, trash } } }.Activate();
     }
 }
 #endif

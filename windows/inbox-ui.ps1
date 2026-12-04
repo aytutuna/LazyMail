@@ -46,6 +46,24 @@ function Item-Like($window, [string] $pattern) {
 
 function Select-It($element) { $element.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select() }
 
+# A line of the folders pane, found by the start of its name.
+function Pane-Item($window, [string] $pattern) {
+    $pane = By-Id $window 'FolderPane'
+    if (-not $pane) { return }
+    foreach ($item in $pane.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::ListItem))) {
+        if ($item.Current.Name -match $pattern) { return $item }
+    }
+}
+
+function Set-Text($element, [string] $text) { $element.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text) }
+
+function Tools-Window {
+    Wait-Until {
+        $both = New-Object Windows.Automation.AndCondition((Condition $AE::ProcessIdProperty $process.Id), (Condition $AE::NameProperty 'Fixture tools'))
+        $AE::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, $both)
+    } 'the fixture tools window' 30
+}
+
 # A command that does not fit the bar moves into its "..." menu; the menu is opened when the control is not in the bar.
 function Find-Command($window, [string] $id) {
     $button = By-Id $window $id
@@ -198,9 +216,7 @@ try {
     Invoke-Id $window 'Delete'
     Wait-Until { -not (Item-Like $window (Row-Pattern $subject)) } 'the deleted conversation to leave the list' 30 | Out-Null
     Check $true 'delete takes the conversation out of the Inbox'
-    $box = By-Id $window 'Mailbox'
-    $box.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-    $trash = Wait-Until { $window.FindFirst($Descendants, (New-Object Windows.Automation.AndCondition((Condition $AE::NameProperty 'Trash'), (Condition $AE::ControlTypeProperty $ControlType::ListItem)))) } 'the Trash entry' 15
+    $trash = Wait-Until { Pane-Item $window '^Trash' } 'the Trash entry of the folders pane' 15
     Select-It $trash
     Wait-Until { Item-Like $window (Row-Pattern $subject) } 'the conversation in the Trash' 30 | Out-Null
     Check $true 'the deleted conversation is in the Trash'
@@ -237,14 +253,33 @@ try {
     Press-Dialog $window 'Empty Trash?' 'Cancel'
     Start-Sleep -Seconds 1
     Check ((List-Items $window).Count -gt 0) 'cancelling Empty Trash keeps the Trash as it was'
+    # More mail reaches the Trash while the question is open: nothing is deleted, and the question comes again with the new count.
+    Invoke-Id $window 'EmptyTrash'
+    $first = Wait-Until {
+        foreach ($text in $window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text))) {
+            if ($text.Current.Name -match 'me@demo\.test: Trash, (\d+) messages') { return [int]$Matches[1] }
+        }
+    } 'the first Empty Trash question' 30
+    $tools = Tools-Window
+    Invoke-Id $tools 'FixtureGrowTrash'
+    (Dialog-Button $window 'Empty Trash?' 'Empty Trash').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $again = $first + 2
+    Wait-Until {
+        foreach ($text in $window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text))) {
+            if ($text.Current.Name -match "me@demo\.test: Trash, $again messages") { return $true }
+        }
+    } 'the Empty Trash question asked again with the new count' 30 | Out-Null
+    Check $true 'a Trash that grew while the question was open is asked about again'
+    Press-Dialog $window 'Empty Trash?' 'Cancel'
+    Start-Sleep -Seconds 1
+    Check ((List-Items $window).Count -gt 0) 'nothing was emptied while the count was not agreed'
     Invoke-Id $window 'EmptyTrash'
     Press-Dialog $window 'Empty Trash?' 'Empty Trash'
     Wait-Until { (List-Items $window).Count -eq 0 } 'the Trash to be empty' 30 | Out-Null
     Check $true 'confirming Empty Trash empties the Trash'
 
     # Back in the Inbox, a conversation with a file offers it for saving.
-    $box.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
-    $inbox = Wait-Until { $window.FindFirst($Descendants, (New-Object Windows.Automation.AndCondition((Condition $AE::NameProperty 'Inbox'), (Condition $AE::ControlTypeProperty $ControlType::ListItem)))) } 'the Inbox entry' 15
+    $inbox = Wait-Until { Pane-Item $window '^Inbox' } 'the Inbox entry of the folders pane' 15
     Select-It $inbox
     Wait-Until { (List-Items $window).Count -ge 5 } 'the Inbox again' 30 | Out-Null
     # A conversation shows the person's own reply from Sent as well as what the Inbox holds.
@@ -287,10 +322,7 @@ try {
     $alone = Wait-Until { Item-Like $window 'This is message 58 of the demo' } 'a conversation of one message'
     Select-It $alone
     Wait-Until { (& $headers) -eq 1 } 'the one message line' 30 | Out-Null
-    $tools = Wait-Until {
-        $both = New-Object Windows.Automation.AndCondition((Condition $AE::ProcessIdProperty $process.Id), (Condition $AE::NameProperty 'Fixture tools'))
-        $AE::RootElement.FindFirst([Windows.Automation.TreeScope]::Children, $both)
-    } 'the fixture tools window' 30
+    $tools = Tools-Window
     Invoke-Id $tools 'FixtureSeedMore'
     Wait-Until { Item-Like $window '\(2\), .*This is message 58 of the demo' } 'the row to count the reply' 30 | Out-Null
     Wait-Until { (& $headers) -eq 2 } 'the reply to appear in the open conversation' 30 | Out-Null
@@ -315,6 +347,60 @@ try {
     $hits = 0
     while ($pictures.Pending()) { $pictures.AcceptTcpClient().Close(); $hits++ }
     Check ($hits -eq 0) 'no picture was requested from the web'
+    # The pane shows what is unread beside each mailbox.
+    $counted = Wait-Until { Pane-Item $window '^Inbox, \d+ unread' } 'the Inbox line of the folders pane to carry its unread count' 30
+    Check ($null -ne $counted) "the folders pane shows the unread count ($($counted.Current.Name))"
+
+    # A folder is made, shows in the pane and opens, is renamed, and goes when deleted.
+    Invoke-Id $window 'NewFolder'
+    Wait-Until { By-Id $window 'FolderName' } 'the new folder box' 30 | Out-Null
+    Set-Text (By-Id $window 'FolderName') 'Test box'
+    Press-Dialog $window 'New folder' 'Create'
+    $made = Wait-Until { Pane-Item $window '^Test box$' } 'the new folder in the pane' 30
+    Check ($null -ne $made) 'a new folder shows in the folders pane'
+    Wait-Until { $title = By-Id $window 'ListTitle'; if ($title -and $title.Current.Name -eq 'Test box') { $true } } 'the new folder to open' 30 | Out-Null
+    Check $true 'the new folder opens, empty'
+    Invoke-Id $window 'RenameFolder'
+    Wait-Until { By-Id $window 'FolderName' } 'the rename box' 30 | Out-Null
+    Set-Text (By-Id $window 'FolderName') 'Test box two'
+    Press-Dialog $window 'Rename folder' 'Rename'
+    Wait-Until { Pane-Item $window '^Test box two$' } 'the renamed folder in the pane' 30 | Out-Null
+    Check ($null -eq (Pane-Item $window '^Test box$')) 'a renamed folder carries its new name'
+    Select-It (Pane-Item $window '^Test box two$')
+    Invoke-Id $window 'DeleteFolder'
+    Wait-Until { -not (Pane-Item $window '^Test box two$') } 'the deleted folder to leave the pane' 30 | Out-Null
+    Check $true 'a deleted folder leaves the folders pane'
+
+    # Search finds a word of the seeded mail, and Escape goes back to the Inbox.
+    $search = By-Id $window 'SearchBox'
+    $search.SetFocus()
+    Set-Text $search 'Corner'
+    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
+    Wait-Until { (List-Items $window).Count -ge 1 -and (By-Id $window 'ListTitle').Current.Name -eq 'Search: Corner' } 'the search hits' 30 | Out-Null
+    Check ($null -ne (Item-Like $window 'Corner Shop')) 'a search finds the seeded word'
+    $search.SetFocus()
+    [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+    Wait-Until { (By-Id $window 'ListTitle').Current.Name -eq 'Inbox' } 'the search to end on Escape' 30 | Out-Null
+    Check $true 'Escape leaves the search for the Inbox'
+
+    # An account that needs a sign-in gets a banner with a button, and it goes once mail syncs.
+    $tools = Tools-Window
+    Invoke-Id $tools 'FixtureNeedsSignIn'
+    $banner = Wait-Until { By-Id $window 'SignInBanner' } 'the sign-in banner' 30
+    Check ($banner.Current.Name -match 'me@demo\.test needs you to sign in') "the banner names the account ($($banner.Current.Name))"
+    Check ($null -ne (By-Id $window 'SignInButton')) 'the banner has a sign-in button'
+    Invoke-Id $tools 'FixtureSeedMore'
+    Wait-Until { -not (By-Id $window 'SignInBanner') } 'the banner to go once mail syncs' 30 | Out-Null
+    Check $true 'the banner goes when the account syncs again'
+
+    # The first download shows each folder, the Inbox first, with its rate and the time left.
+    Invoke-Id $tools 'FixtureDownload'
+    $line = Wait-Until { By-Id $window 'DownloadFolder' } 'the download line' 30
+    Check ($line.Current.Name -match '^Inbox: 1\D?200 of 4\D?000, 35 a second, about 2 minutes left$') "the download shows the Inbox first with rate and time left ($($line.Current.Name))"
+    Invoke-Id $tools 'FixtureDownloaded'
+    Wait-Until { -not (By-Id $window 'DownloadStatus') } 'the download status to go' 30 | Out-Null
+    Check $true 'the download status goes when the folders are in'
+
     Write-Host 'all inbox checks passed'
 } finally {
     $pictures.Stop()
