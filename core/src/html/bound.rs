@@ -878,10 +878,17 @@ fn whole_declarations(style: &str) -> usize {
     end
 }
 
+/// A width or height of 1 pixel or less, read as HTML reads a dimension: the leading number
+/// counts and whatever follows it is ignored, except that a percentage is not a pixel size.
 fn tiny(size: &str) -> bool {
-    let size = size.trim().to_ascii_lowercase();
-    let size = size.strip_suffix("px").unwrap_or(&size);
-    size.trim()
-        .parse::<f32>()
-        .is_ok_and(|n| (0.0..=1.0).contains(&n))
+    let size = size.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let digits = size.bytes().take_while(u8::is_ascii_digit).count();
+    let mut end = digits;
+    if size[end..].starts_with('.') {
+        end += 1 + size[end + 1..].bytes().take_while(u8::is_ascii_digit).count();
+    }
+    if (digits == 0 && end <= 1) || size[end..].starts_with('%') {
+        return false;
+    }
+    size[..end].parse::<f32>().is_ok_and(|n| n <= 1.0)
 }
