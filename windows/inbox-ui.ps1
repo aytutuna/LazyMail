@@ -315,6 +315,18 @@ try {
     $hits = 0
     while ($pictures.Pending()) { $pictures.AcceptTcpClient().Close(); $hits++ }
     Check ($hits -eq 0) 'no picture was requested from the web'
+    # Reply and Forward open compose for the open conversation, with the subject filled in. This
+    # is last because the compose windows take the keyboard.
+    $answered = Wait-Until { Item-Like $window 'This is message 58 of the demo' } 'the conversation to answer' 30
+    Select-It $answered
+    Wait-Until { By-Id $window 'ThreadView' } 'the conversation view' 30 | Out-Null
+    $named = { param($prefix) $AE::RootElement.FindAll([Windows.Automation.TreeScope]::Children, (Condition $AE::ProcessIdProperty $process.Id)) | Where-Object { $_.Current.Name -like "$prefix*" } | Select-Object -First 1 }
+    Invoke-Id $window 'Reply'
+    Wait-Until { & $named 'Re: ' } 'the reply window' 30 | Out-Null
+    Check $true 'Reply opens a compose window with the subject of the conversation'
+    Invoke-Id $window 'Forward'
+    Wait-Until { & $named 'Fwd: ' } 'the forward window' 30 | Out-Null
+    Check $true 'Forward opens a compose window'
     Write-Host 'all inbox checks passed'
 } finally {
     $pictures.Stop()
