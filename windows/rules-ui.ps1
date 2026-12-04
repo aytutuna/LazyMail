@@ -62,6 +62,8 @@ function Press-Id($window, [string] $id) {
 
 function Text-Of($window, [string] $id) { (By-Id $window $id).Current.Name }
 
+$real = $env:LOCALAPPDATA
+
 function Start-Fixture([string] $engine) {
     $local = Join-Path ([IO.Path]::GetTempPath()) ("alazy-organize-" + [guid]::NewGuid())
     New-Item -ItemType Directory $local | Out-Null
@@ -204,3 +206,5 @@ try {
 } finally {
     Stop-Fixture $run
 }
+$env:LOCALAPPDATA = $real
+exit 0
