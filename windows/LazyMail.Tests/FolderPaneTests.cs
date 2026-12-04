@@ -1,0 +1,99 @@
+using uniffi.lazymail_core;
+using CoreView = uniffi.lazymail_core.MailView;
+
+namespace LazyMail.Tests;
+
+public class FolderPaneTests
+{
+    static AccountInfo Account(string id, string address, ProviderKind provider = ProviderKind.Other) =>
+        new(id, address, "", provider, MailAccessKind.Imap, new AccountStatus.SignedIn(), false);
+
+    static ViewInfo Inbox(uint unread = 0) => new(new CoreView.Inbox(), "Inbox", "inbox", unread, 10);
+
+    static ViewInfo Folder(long id, string name, string? role = null, uint unread = 0) => new(new CoreView.Folder(id), name, role, unread, 5);
+
+    static ViewInfo Label(string label, string name, string? role = null) => new(new CoreView.Label(label), name, role, 0, 3);
+
+    static string[] Names(PaneLayout layout) => layout.Entries.Select(e => e.Text).ToArray();
+
+    [Fact]
+    public void OneAccountListsItsMailboxesThenItsOwnFolders()
+    {
+        var layout = FolderPane.Build([(Account("a", "me@x.test"), [Inbox(4), Folder(1, "Sent", "sent"), Folder(2, "Trash", "trash"), Folder(3, "Clients"), Folder(4, "Clients/Acme")])]);
+        Assert.Equal(["Inbox", "Sent", "Trash", "Folders and labels", "Clients", "Acme"], Names(layout));
+        Assert.Equal(4u, layout.Entries[0].Unread);
+        Assert.Equal(Place.OfRole("inbox"), layout.Entries[0].Place);
+        var acme = layout.Entries[^1];
+        Assert.Equal(1, acme.Depth);
+        Assert.Equal("Clients/Acme", acme.Name);
+        Assert.Equal(new Place("", "a", new CoreView.Folder(4)), acme.Place);
+    }
+
+    [Fact]
+    public void ARoleNoAccountHoldsIsLeftOut()
+    {
+        var layout = FolderPane.Build([(Account("a", "me@x.test"), [Inbox()])]);
+        Assert.Equal(["Inbox"], Names(layout));
+    }
+
+    [Fact]
+    public void GmailArchivesIntoAllMail()
+    {
+        var gmail = Account("g", "me@gmail.test", ProviderKind.Gmail);
+        var layout = FolderPane.Build([(gmail, [Inbox(2), Label("\\Sent", "Sent", "sent"), Folder(7, "All Mail", "all"), Folder(8, "Trash", "trash"), Label("Receipts", "Receipts")])]);
+        Assert.Equal("all", layout.ArchiveRole);
+        Assert.Equal(["Inbox", "Sent", "All Mail", "Trash", "Folders and labels", "Receipts"], Names(layout));
+        Assert.Equal(Place.OfRole("all"), layout.Entries[2].Place);
+    }
+
+    [Fact]
+    public void AnArchiveFolderBeatsAllMail()
+    {
+        var layout = FolderPane.Build([(Account("a", "me@x.test"), [Inbox(), Folder(1, "Archive", "archive"), Folder(2, "All Mail", "all")])]);
+        Assert.Equal("archive", layout.ArchiveRole);
+        Assert.Equal(["Inbox", "Archive", "Folders and labels", "All Mail"], Names(layout));
+    }
+
+    [Fact]
+    public void SeveralAccountsAddTheirUnreadCountsAndListEachOne()
+    {
+        var one = Account("a", "one@x.test");
+        var two = Account("b", "two@x.test");
+        var layout = FolderPane.Build([(one, [Inbox(3), Folder(1, "Sent", "sent")]), (two, [Inbox(4), Folder(5, "Work")])]);
+        Assert.Equal(["All accounts", "Inbox", "Sent", "one@x.test", "Inbox", "Sent", "two@x.test", "Inbox", "Work"], Names(layout));
+        Assert.Equal(7u, layout.Entries[1].Unread);
+        Assert.True(layout.Entries[0].IsHeader);
+        // The same name in two places is told apart by the account.
+        Assert.Equal("Inbox", layout.Entries[1].ToString().Split(',')[0]);
+        Assert.Equal("Inbox (two@x.test), 4 unread", layout.Entries[7].ToString());
+        Assert.Equal(new Place("inbox", "b", new CoreView.Inbox()), layout.Entries[7].Place);
+    }
+
+    [Fact]
+    public void TheTitleFollowsThePlace()
+    {
+        var layout = FolderPane.Build([(Account("a", "me@x.test"), [Inbox(), Folder(3, "Clients")])]);
+        Assert.Equal("Clients", layout.TitleOf(new Place("", "a", new CoreView.Folder(3))));
+        Assert.Equal("Search: invoice", layout.TitleOf(Place.Hits("invoice")));
+    }
+
+    [Fact]
+    public void OnlyTheOwnFoldersAndLabelsCanBeChanged()
+    {
+        Assert.True(FolderPane.IsEditable(Folder(1, "Clients")));
+        Assert.False(FolderPane.IsEditable(Folder(2, "Trash", "trash")));
+        Assert.False(FolderPane.IsEditable(Inbox()));
+        Assert.True(FolderPane.IsEditable(Label("Receipts", "Receipts")));
+        Assert.False(FolderPane.IsEditable(Label("\\Starred", "Starred")));
+    }
+
+    [Fact]
+    public void ASearchIsNotAViewAndABinHoldsDeletedMail()
+    {
+        Assert.True(Place.Hits("a").IsSearch);
+        Assert.False(Place.OfRole("inbox").IsSearch);
+        Assert.True(Place.OfRole("trash").Bin);
+        Assert.True(new Place("junk", "a", new CoreView.Folder(9)).Bin);
+        Assert.False(new Place("", "a", new CoreView.Folder(9)).Bin);
+    }
+}

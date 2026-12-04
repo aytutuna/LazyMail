@@ -17,6 +17,9 @@
     <Compile Include="..\LazyMail.App\Controls\MailPage.cs" />
     <Compile Include="..\LazyMail.App\Mail\AttachmentFile.cs" />
     <Compile Include="..\LazyMail.App\Mail\MailRow.cs" />
+    <Compile Include="..\LazyMail.App\Mail\Place.cs" />
+    <Compile Include="..\LazyMail.App\Mail\FolderPane.cs" />
+    <Compile Include="..\LazyMail.App\Mail\DownloadStatus.cs" />
     <Compile Include="..\LazyMail.App\Mail\Pager.cs" />
     <Compile Include="..\LazyMail.App\Mail\Shortcuts.cs" />
     <Compile Include="..\LazyMail.App\Mail\TrashReport.cs" />

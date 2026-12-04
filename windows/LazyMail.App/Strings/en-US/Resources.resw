@@ -253,7 +253,6 @@
   <data name="MailLinks" xml:space="preserve"><value>Links ({0})</value></data>
   <data name="MailLinkMismatch" xml:space="preserve"><value>The text shown names a different site than the address</value></data>
   <data name="MailViewFailed" xml:space="preserve"><value>This message cannot be shown. Close Alazy and start it again.</value></data>
-  <data name="Mailbox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Mailbox</value></data>
   <data name="MessageList.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Conversations</value></data>
   <data name="EmptyList.Text" xml:space="preserve"><value>Nothing here.</value></data>
   <data name="Actions.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Message actions</value></data>
@@ -267,6 +266,46 @@
   <data name="DeleteForeverButton.Label" xml:space="preserve"><value>Delete forever</value></data>
   <data name="EmptyTrashButton.Label" xml:space="preserve"><value>Empty Trash</value></data>
   <data name="ShortcutHint.Text" xml:space="preserve"><value>e Archive   # Delete   j / k Next, previous   z Undo</value></data>
+  <data name="FolderPane.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Folders</value></data>
+  <data name="PaneToggle.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Folders</value></data>
+  <data name="NewFolderButton.Content" xml:space="preserve"><value>New folder</value></data>
+  <data name="RenameFolderButton.Content" xml:space="preserve"><value>Rename</value></data>
+  <data name="RenameFolderButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Rename folder</value></data>
+  <data name="DeleteFolderButton.Content" xml:space="preserve"><value>Delete</value></data>
+  <data name="DeleteFolderButton.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Delete folder</value></data>
+  <data name="SearchBox.PlaceholderText" xml:space="preserve"><value>Search mail</value></data>
+  <data name="SearchBox.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Search mail</value></data>
+  <data name="PaneAllAccounts" xml:space="preserve"><value>All accounts</value></data>
+  <data name="PaneFolders" xml:space="preserve"><value>Folders and labels</value></data>
+  <data name="MailboxAll" xml:space="preserve"><value>All Mail</value></data>
+  <data name="SearchTitle" xml:space="preserve"><value>Search: {0}</value></data>
+  <data name="NewFolderTitle" xml:space="preserve"><value>New folder</value></data>
+  <data name="FolderName" xml:space="preserve"><value>Name</value></data>
+  <data name="FolderAccount" xml:space="preserve"><value>Account</value></data>
+  <data name="FolderNameHint" xml:space="preserve"><value>Use a / to make a folder inside another.</value></data>
+  <data name="FolderCreate" xml:space="preserve"><value>Create</value></data>
+  <data name="FolderRename" xml:space="preserve"><value>Rename</value></data>
+  <data name="FolderDelete" xml:space="preserve"><value>Delete</value></data>
+  <data name="RenameFolderTitle" xml:space="preserve"><value>Rename folder</value></data>
+  <data name="DeleteFolderTitle" xml:space="preserve"><value>Delete {0}?</value></data>
+  <data name="DeleteFolderBody" xml:space="preserve"><value>{0} holds {1} messages. Deleting it deletes them too.</value></data>
+  <data name="DeleteLabelBody" xml:space="preserve"><value>{0} is on {1} messages. Deleting it takes the label off them; the mail stays.</value></data>
+  <data name="DeleteFolderMore" xml:space="preserve"><value>{0} holds mail or folders that this computer has not seen. Deleting it deletes them too.</value></data>
+  <data name="StatusFolderMade" xml:space="preserve"><value>Made {0}</value></data>
+  <data name="StatusFolderRenamed" xml:space="preserve"><value>Renamed</value></data>
+  <data name="StatusFolderDeleted" xml:space="preserve"><value>Deleted</value></data>
+  <data name="StatusLabelled" xml:space="preserve"><value>Moved to {0}</value></data>
+  <data name="DownloadTitle" xml:space="preserve"><value>Downloading mail</value></data>
+  <data name="DownloadFolder" xml:space="preserve"><value>{0}: {1:N0} of {2:N0}</value></data>
+  <data name="DownloadRate" xml:space="preserve"><value>{0:N0} a second</value></data>
+  <data name="DownloadLeftSoon" xml:space="preserve"><value>less than a minute left</value></data>
+  <data name="DownloadLeftMinutes" xml:space="preserve"><value>about {0} minutes left</value></data>
+  <data name="DownloadLeftHours" xml:space="preserve"><value>about {0} h {1} min left</value></data>
+  <data name="DownloadLimited" xml:space="preserve"><value>{0}: the provider limits how fast mail downloads. It carries on at {1}.</value></data>
+  <data name="SignInTitle" xml:space="preserve"><value>Sign in needed</value></data>
+  <data name="SignInMessage" xml:space="preserve"><value>{0} needs you to sign in. {1}</value></data>
+  <data name="SignInButton" xml:space="preserve"><value>Sign in</value></data>
+  <data name="SignInButtonFor" xml:space="preserve"><value>Sign in to {0}</value></data>
   <data name="MailboxInbox" xml:space="preserve"><value>Inbox</value></data>
   <data name="MailboxSent" xml:space="preserve"><value>Sent</value></data>
   <data name="MailboxDrafts" xml:space="preserve"><value>Drafts</value></data>
