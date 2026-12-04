@@ -38,7 +38,7 @@ pub use server::{
     ServerPlan, Written,
 };
 pub use sieve::SCRIPT_NAME;
-pub use undo::{revert, DraftUndo, FlagsUndo, LabelUndo, Reverted};
+pub use undo::{revert, DraftUndo, FlagsUndo, LabelUndo, Reverted, LABEL, LABEL_RESTORE};
 pub use unsubscribe::{
     perform, plan as plan_unsubscribe, Done, HttpPost, MailtoContext, Method, Post, UnsubscribePlan,
 };

@@ -6,6 +6,10 @@ pub enum ActionKind {
     Move,
     Archive,
     Trash,
+    /// The person put a label on a message.
+    LabelAdd,
+    /// The person took a label off a message.
+    LabelRemove,
 }
 
 /// One entry of the Undo list that the person's own actions made.

@@ -606,6 +606,84 @@ fn a_gmail_label_goes_on_through_the_server_and_the_store() {
     assert_eq!(r.labels(id), vec!["Receipts".to_string()]);
 }
 
+fn label_script(sign: &str, label: &str) -> String {
+    format!(
+        "{}{}C: <tag> UID STORE 38 {sign}X-GM-LABELS (\"{label}\")\n\
+         S: <tag> OK Success\n{LOGOUT}",
+        login(),
+        select("[Gmail]/All Mail", 5),
+    )
+}
+
+#[test]
+fn undoing_a_label_edit_puts_the_label_back_the_way_it_was() {
+    let mut r = rig();
+    let (id, _, _) = message(&r.acc.store, &["Receipts"]);
+
+    // Taking a label off leaves an entry, and undo puts it on again.
+    let replay = r.play(&label_script("-", "Receipts"));
+    r.core
+        .edit_label("g1".into(), id, "Receipts".into(), false)
+        .unwrap();
+    replay.finish().unwrap();
+    assert!(r.labels(id).is_empty());
+    let rows = r.core.action_undo_rows("g1".into()).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].action, ActionKind::LabelRemove);
+    // The shortcut is for moves; it leaves label edits to the list.
+    assert_eq!(r.core.undo_last("g1".into()).unwrap(), None);
+
+    let replay = r.play(&label_script("+", "Receipts"));
+    assert_eq!(
+        r.core.action_undo("g1".into(), rows[0].entry_id).unwrap(),
+        UndoResult::Restored
+    );
+    replay.finish().unwrap();
+    assert_eq!(r.labels(id), vec!["Receipts".to_string()]);
+
+    // Adding one, then undoing, takes it off.
+    let replay = r.play(&label_script("+", "Work"));
+    r.core
+        .edit_label("g1".into(), id, "Work".into(), true)
+        .unwrap();
+    replay.finish().unwrap();
+    let rows = r.core.action_undo_rows("g1".into()).unwrap();
+    assert_eq!(rows[0].action, ActionKind::LabelAdd);
+    let replay = r.play(&label_script("-", "Work"));
+    assert_eq!(
+        r.core.action_undo("g1".into(), rows[0].entry_id).unwrap(),
+        UndoResult::Restored
+    );
+    replay.finish().unwrap();
+    assert_eq!(r.labels(id), vec!["Receipts".to_string()]);
+}
+
+#[test]
+fn undoing_a_label_edit_leaves_a_message_that_changed_since() {
+    let mut r = rig();
+    let (id, _, _) = message(&r.acc.store, &["Receipts"]);
+    let replay = r.play(&label_script("-", "Receipts"));
+    r.core
+        .edit_label("g1".into(), id, "Receipts".into(), false)
+        .unwrap();
+    replay.finish().unwrap();
+    // The label came back some other way before the undo.
+    r.acc
+        .store
+        .lock()
+        .unwrap()
+        .set_labels(id, &["Receipts".to_string()])
+        .unwrap();
+    let rows = r.core.action_undo_rows("g1".into()).unwrap();
+    let replay = r.play(&format!("{}{LOGOUT}", login()));
+    assert!(matches!(
+        r.core.action_undo("g1".into(), rows[0].entry_id).unwrap(),
+        UndoResult::Skipped { .. }
+    ));
+    replay.finish().unwrap();
+    assert!(r.core.action_undo_rows("g1".into()).unwrap().is_empty());
+}
+
 /// A message of Alazy's own settings, as the sync leaves it in the store.
 fn settings_message(store: &Mutex<Store>, folder: &str, labels: &[&str]) -> i64 {
     let s = store.lock().unwrap();

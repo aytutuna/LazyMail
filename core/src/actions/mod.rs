@@ -10,8 +10,8 @@ use std::sync::Mutex;
 use lazymail_accounts::MailAccess;
 use lazymail_imap::{Connection, SETTINGS_FOLDER};
 use lazymail_rules::{
-    revert, GmailMoveUndo, GraphMoveUndo, GraphOps, ImapOps, MailOps, Reverted, INBOX_LABEL,
-    UNDO_GMAIL_MOVE, UNDO_GRAPH_MOVE, UNDO_IMAP_MOVE,
+    revert, GmailMoveUndo, GraphMoveUndo, GraphOps, ImapOps, LabelUndo, MailOps, Reverted,
+    INBOX_LABEL, LABEL, LABEL_RESTORE, UNDO_GMAIL_MOVE, UNDO_GRAPH_MOVE, UNDO_IMAP_MOVE,
 };
 use lazymail_store::{Folder, Store, UndoEntry};
 use serde::{Deserialize, Serialize};
@@ -374,10 +374,26 @@ impl Shared {
         }
         let acc = self.account(account_id)?;
         refuse_settings(&acc.store, message_id)?;
+        let had = acc.store.lock().unwrap().labels(message_id)?;
         let done = on_server!(self, acc, ImapOps, GraphOps, |ops| ops
             .set_label(message_id, label, on)
             .await);
-        done.map_err(|e| self.rules_error(e))
+        done.map_err(|e| self.rules_error(e))?;
+        if had.iter().any(|l| l == label) != on {
+            let undo = serde_json::to_value(LabelUndo {
+                rule: String::new(),
+                message_id,
+                label: label.to_string(),
+            })
+            .expect("plain data serializes");
+            let (what, kind) = if on {
+                (ActionKind::LabelAdd, LABEL)
+            } else {
+                (ActionKind::LabelRemove, LABEL_RESTORE)
+            };
+            self.push_action(&acc, what, message_id, kind, undo, Vec::new())?;
+        }
+        Ok(())
     }
 
     // Folders
@@ -626,7 +642,11 @@ impl Shared {
     }
 
     pub(crate) async fn undo_last(&self, account_id: &str) -> Result<Option<UndoResult>> {
-        let Some(row) = self.action_undo_rows(account_id)?.into_iter().next() else {
+        let latest = self
+            .action_undo_rows(account_id)?
+            .into_iter()
+            .find(|r| !matches!(r.action, ActionKind::LabelAdd | ActionKind::LabelRemove));
+        let Some(row) = latest else {
             return Ok(None);
         };
         self.action_undo(account_id, row.entry_id).await.map(Some)
