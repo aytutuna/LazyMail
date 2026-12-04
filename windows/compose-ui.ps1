@@ -108,7 +108,7 @@ try {
     Write-Host "editor holds: $html"
     if ($html -notmatch 'visible words') { throw 'the pasted words never reached the editor' }
     if ($html -notmatch 'a link') { throw 'the pasted link text is missing' }
-    foreach ($bad in '<script', 'alert', '<style', 'color: red', 'tracker.example', '<img') {
+    foreach ($bad in '<script', 'alert', '<style', 'color: red', 'tracker.example', 'src=') {
         if ($html.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "the pasted '$bad' reached the editor: $html" }
     }
 
