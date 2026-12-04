@@ -692,12 +692,14 @@ fn unsubscribing_archiving_and_the_digest_work_through_the_facade() {
     assert_eq!((moved.moved, moved.failed.len()), (2, 0), "{moved:?}");
     core.sync_now(id.clone()).unwrap();
     assert_eq!(in_folder(&core, &id, "Archive").len(), 2);
-    // Archiving is the rules' work: its moves are in their Undo list, not the organizer's.
+    // A sender archive is one Undo entry of the person's own, not the organizer's or a rule's.
     assert!(core.organize_undo_rows(id.clone()).unwrap().is_empty());
-    let undo = core.rules_undo_rows(id.clone()).unwrap();
-    assert_eq!(undo.len(), 2);
+    assert!(core.rules_undo_rows(id.clone()).unwrap().is_empty());
+    let undo = core.action_undo_rows(id.clone()).unwrap();
+    assert_eq!(undo.len(), 1);
+    assert_eq!(undo[0].count, 2);
     assert_eq!(
-        core.rules_undo(id.clone(), undo[0].entry_id).unwrap(),
+        core.action_undo(id.clone(), undo[0].entry_id).unwrap(),
         UndoResult::Restored
     );
     // The account does not allow the engine, so the newsletter is listed without a summary and
