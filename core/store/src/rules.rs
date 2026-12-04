@@ -48,6 +48,21 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// How many messages in the scope arrived after `arrival`, up to `upto`, and are still unread.
+    pub fn unseen_between(&self, scope: &Scope, arrival: i64, upto: i64) -> Result<u32> {
+        let (clause, mut args) = scope.clause();
+        args.push(Value::Integer(arrival));
+        args.push(Value::Integer(upto));
+        Ok(self.conn.query_row(
+            &format!(
+                "SELECT count(*) FROM messages m WHERE {clause} AND (m.flags & 1) = 0
+                 AND m.arrival > ? AND m.arrival <= ?"
+            ),
+            params_from_iter(args),
+            |r| r.get(0),
+        )?)
+    }
+
     /// The date of the newest message in the scope, 0 for none.
     pub fn newest_date(&self, scope: &Scope) -> Result<i64> {
         let (clause, args) = scope.clause();

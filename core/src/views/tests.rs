@@ -833,6 +833,22 @@ fn mail_that_comes_with_the_first_download_is_not_announced() {
 }
 
 #[test]
+fn mail_already_read_elsewhere_is_not_announced() {
+    let (_dir, core) = core_with(Provider::Fastmail);
+    let rx = new_mail_counts(&core);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let acc = core.shared.account("a1").unwrap();
+    finish_download(&core, inbox);
+    put(&core, inbox, mail("<1>", 10, true));
+    put(&core, inbox, mail("<2>", 20, false));
+    core.shared.announce_inbox(&acc);
+    assert_eq!(announced(&rx), Some(1));
+    put(&core, inbox, mail("<3>", 30, true));
+    core.shared.announce_inbox(&acc);
+    assert_eq!(announced(&rx), None);
+}
+
+#[test]
 fn a_download_cut_short_and_resumed_by_a_new_run_announces_nothing() {
     let (dir, core) = core_with(Provider::Fastmail);
     let inbox = folder(&core, "INBOX", "inbox");

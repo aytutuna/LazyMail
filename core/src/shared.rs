@@ -394,11 +394,12 @@ impl Shared {
             let Ok(scope) = store.inbox_scope(gmail) else {
                 return;
             };
-            let Ok(found) = store.messages_after(&scope, *mark, 100_000) else {
+            // Mail already read on another device is not worth an alert.
+            let Ok(count) = store.unseen_between(&scope, *mark, last) else {
                 return;
             };
             *mark = last;
-            found.iter().filter(|(_, arrival)| *arrival <= last).count() as u32
+            count
         };
         if count > 0 {
             self.events.emit(CoreEvent::NewMail {
