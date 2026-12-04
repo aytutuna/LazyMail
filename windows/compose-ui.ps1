@@ -84,6 +84,15 @@ function Field($window, [string] $id) {
     $found
 }
 
+# What the text boxes of a window hold, for a failure message.
+function Edit-Values($window) {
+    $edits = $window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Edit))
+    (@(foreach ($e in $edits) {
+        $p = $null
+        if ($e.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$p)) { "$($e.Current.AutomationId)='$($p.Current.Value)'" }
+    }) -join ', ')
+}
+
 function Value-Of($window, [string] $id) {
     (By-Id $window $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
 }
@@ -144,7 +153,8 @@ try {
         $saved = Wait-Until { $t = (Status-Of $compose); if ($t) { $t } } 'a note about the autosaved draft' 40
     } catch {
         $texts = $compose.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text)) | ForEach-Object { "$($_.Current.AutomationId)=$($_.Current.Name)" }
-        throw "$($_.Exception.Message); the texts in the window: $($texts -join ' | ')"
+        $values = Edit-Values $compose
+        throw "$($_.Exception.Message); the texts in the window: $($texts -join ' | '); the boxes: $values; the app's note: $(Crash-Note)"
     }
     Write-Host "status: $saved"
     if ($saved -notmatch '^Draft saved at') { throw "the draft was not saved: $saved" }
