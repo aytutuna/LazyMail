@@ -308,13 +308,6 @@ impl<F: Folder> Replica<F> {
         self.conflict = false;
     }
 
-    /// Drops a key that turned out not to be the person's, and what was read with it.
-    pub(crate) fn forget_key(&mut self) {
-        self.drop_key();
-        self.seen.clear();
-        self.entries.clear();
-    }
-
     /// Drops the key and what the folder said under it, but keeps this device's own settings.
     pub(crate) fn drop_key(&mut self) {
         self.key = None;

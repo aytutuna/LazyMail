@@ -142,6 +142,11 @@ impl<F: Folder> Replica<F> {
         self.seen.insert(id, meta);
     }
 
+    /// Whether this device has a request out that nobody has answered for good yet.
+    pub fn is_joining(&self) -> bool {
+        self.join.pending.is_some()
+    }
+
     /// New device: asks the person's devices to let it in. Call `pull` until
     /// `join_offers` lists a device, then `finish_join` with the code that
     /// device shows, once it has approved.
@@ -452,7 +457,9 @@ impl<F: Folder> Replica<F> {
         // code, since anyone with the mailbox can write there. This only
         // catches a key that has already been replaced.
         if self.rejoin {
-            self.forget_key();
+            let request_id = self.join.pending.as_ref().expect("checked above").request_id.clone();
+            self.drop_key();
+            self.seen.retain(|id, _| *id == request_id);
             return Err(Error::UntrustedKey);
         }
         let p = self.join.pending.take().expect("checked above");
