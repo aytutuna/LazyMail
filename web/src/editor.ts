@@ -1,4 +1,4 @@
-import { listen, MAX_TEXT, send, type Format, type ToPage } from "./host.ts";
+import { listen, MAX_TEXT, send, sendFiles, type Format, type ToPage } from "./host.ts";
 import { escapeAttr, escapeHtml } from "./markup.ts";
 import { linkTarget } from "./links.ts";
 import { appendQuote, buildQuote, buildQuotePlain, ownText, restoreQuoteBoxes, stripActive, trimTrailingLines, unwrapQuoteBoxes } from "./quote.ts";
@@ -129,6 +129,10 @@ function start(root: HTMLElement): void {
   body.addEventListener("drop", (e) => {
     if (draggingInside) return;
     e.preventDefault();
+    if (e.dataTransfer && e.dataTransfer.files.length > 0) {
+      sendFiles({ type: "drop-files" }, e.dataTransfer.files);
+      return;
+    }
     const at = document.caretRangeFromPoint(e.clientX, e.clientY);
     const sel = getSelection();
     if (at && sel && body.contains(at.startContainer)) {

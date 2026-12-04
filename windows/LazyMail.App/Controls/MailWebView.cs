@@ -40,6 +40,9 @@ sealed class MailWebView : UserControl
     public event Action<string>? MessageReceived;
     public event Action? PageLoaded;
 
+    // Files dropped on the page, by path: the page cannot read them, but WebView2 hands the host the files.
+    public event Action<IReadOnlyList<string>>? FilesDropped;
+
     public async Task Start(string folder)
     {
         if (started) return;
@@ -67,6 +70,8 @@ sealed class MailWebView : UserControl
         web.WebMessageReceived += (_, e) =>
         {
             if (!policy.AcceptsMessage(e.Source)) return;
+            var files = e.AdditionalObjects.OfType<CoreWebView2File>().Select(f => f.Path).ToList();
+            if (files.Count > 0) FilesDropped?.Invoke(files);
             MessageReceived?.Invoke(e.WebMessageAsJson);
         };
         web.NavigationCompleted += (_, _) => PageLoaded?.Invoke();

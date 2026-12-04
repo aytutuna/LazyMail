@@ -22,6 +22,7 @@ export type ToHost =
   | { type: "content"; id: string; format: Format; html: string; text: string; typed: string }
   | { type: "paste-html"; html: string }
   | { type: "paste-image" }
+  | { type: "drop-files" }
   | { type: "changed" };
 
 export const MAX_TEXT = 16 * 1024 * 1024;
@@ -128,6 +129,8 @@ export function parseToHost(data: unknown): Parsed<ToHost> {
     }
     case "paste-image":
       return { ok: true, msg: { type: "paste-image" } };
+    case "drop-files":
+      return { ok: true, msg: { type: "drop-files" } };
     case "changed":
       return { ok: true, msg: { type: "changed" } };
     default:
@@ -150,6 +153,7 @@ function asObject(data: unknown): Obj | null {
 
 type WebView = {
   postMessage(message: unknown): void;
+  postMessageWithAdditionalObjects(message: unknown, objects: ArrayLike<unknown>): void;
   addEventListener(type: "message", listener: (e: { data: unknown }) => void): void;
 };
 
@@ -159,6 +163,11 @@ function webview(): WebView | undefined {
 
 export function send(msg: ToHost): void {
   webview()?.postMessage(msg);
+}
+
+// Dropped files cannot be read here, so the host gets the files themselves and takes their paths.
+export function sendFiles(msg: ToHost, files: FileList): void {
+  webview()?.postMessageWithAdditionalObjects(msg, files);
 }
 
 // Messages that are unknown or fail validation are dropped.
