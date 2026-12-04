@@ -48,6 +48,12 @@ static class Toasts
     public static void Show(string title, string text)
     {
         if (!ready) return;
-        AppNotificationManager.Default.Show(new AppNotificationBuilder().AddText(title).AddText(text).BuildNotification());
+        try
+        {
+            AppNotificationManager.Default.Show(new AppNotificationBuilder().AddText(title).AddText(text).BuildNotification());
+        }
+        catch (COMException)
+        {
+        }
     }
 }
