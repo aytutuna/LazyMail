@@ -22,7 +22,7 @@ sealed class ThreadWindow : Window
 
     readonly OneShotTimer statusClear = new();
 
-    public ThreadWindow(CoreHost host, MailRow row, string role, Func<MailRow, string, IReadOnlyList<uniffi.lazymail_core.MessageSummary>, Task> seen)
+    public ThreadWindow(CoreHost host, MailRow row, Place place, Func<MailRow, Place, IReadOnlyList<uniffi.lazymail_core.MessageSummary>, Task> seen)
     {
         Title = row.Subject.Length > 0 ? row.Subject : Strings.Get("AppName");
         var view = new ThreadView(host, this);
@@ -30,11 +30,11 @@ sealed class ThreadWindow : Window
         {
             if (link.Kind == LinkKind.Web) await LinkPrompt.AskAndOpen(view.XamlRoot, link.Uri!);
         };
-        view.Seen += async (shown, shownRole, messages) =>
+        view.Seen += async (shown, shownIn, messages) =>
         {
             try
             {
-                await seen(shown, shownRole, messages);
+                await seen(shown, shownIn, messages);
             }
             catch (Exception)
             {
@@ -68,6 +68,6 @@ sealed class ThreadWindow : Window
         var scale = GetDpiForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)) / 96.0;
         AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(900 * scale), (int)(700 * scale)));
         Activate();
-        _ = view.Open(row, role);
+        _ = view.Open(row, place);
     }
 }

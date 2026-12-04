@@ -1,4 +1,5 @@
 using uniffi.lazymail_core;
+using CoreView = uniffi.lazymail_core.MailView;
 
 namespace LazyMail;
 
@@ -23,19 +24,28 @@ sealed class MailActions(CoreHost host)
     readonly UndoStack undo = new();
     readonly List<Task> pending = [];
 
-    Task<List<MessageSummary>> InView(MailRow row, string role) => RowMessages.In(host, row, role, everyCopy: true);
+    Task<List<MessageSummary>> InView(MailRow row, Place place) => RowMessages.In(host, row, place, everyCopy: true);
 
-    public Task Archive(MailRow row, string role) => Each(row, role, (c, id) => c.ArchiveMessage(row.AccountId, id), undoable: true);
+    public Task Archive(MailRow row, Place place) => Each(row, place, (c, id) => c.ArchiveMessage(row.AccountId, id), undoable: true);
 
-    public Task Trash(MailRow row, string role) => Each(row, role, (c, id) => c.TrashMessage(row.AccountId, id), undoable: true);
+    public Task Trash(MailRow row, Place place) => Each(row, place, (c, id) => c.TrashMessage(row.AccountId, id), undoable: true);
 
-    public Task DeleteForever(MailRow row, string role) => Each(row, role, (c, id) => c.DeleteForever(row.AccountId, id), undoable: false);
+    public Task DeleteForever(MailRow row, Place place) => Each(row, place, (c, id) => c.DeleteForever(row.AccountId, id), undoable: false);
 
-    public Task Move(MailRow row, string role, long folderId) => Each(row, role, (c, id) => c.MoveMessage(row.AccountId, id, folderId), undoable: true);
+    public Task Move(MailRow row, Place place, long folderId) => Each(row, place, (c, id) => c.MoveMessage(row.AccountId, id, folderId), undoable: true);
 
-    Task Each(MailRow row, string role, Action<Core, long> act, bool undoable)
+    // A Gmail message has no folder to move to: the label goes on, and the place it was in goes off,
+    // which for the Inbox is archiving. Only the archive can be undone.
+    public Task MoveToLabel(MailRow row, Place place, string label) => Each(row, place, (c, id) =>
     {
-        var task = Do(row, role, act, undoable);
+        c.EditLabel(row.AccountId, id, label, true);
+        if (place.Role == "inbox") c.ArchiveMessage(row.AccountId, id);
+        else if (place.View is CoreView.Label { Name: { } from } && !from.StartsWith('\\')) c.EditLabel(row.AccountId, id, from, false);
+    }, undoable: place.Role == "inbox");
+
+    Task Each(MailRow row, Place place, Action<Core, long> act, bool undoable)
+    {
+        var task = Do(row, place, act, undoable);
         lock (pending) pending.Add(task);
         _ = task.ContinueWith(t =>
         {
@@ -44,10 +54,10 @@ sealed class MailActions(CoreHost host)
         return task;
     }
 
-    async Task Do(MailRow row, string role, Action<Core, long> act, bool undoable)
+    async Task Do(MailRow row, Place place, Action<Core, long> act, bool undoable)
     {
         var number = undo.Begin();
-        var messages = await InView(row, role);
+        var messages = await InView(row, place);
         var written = new List<long>();
         var acted = 0;
         // The writes of one account run one after another; the entries are the ones this call added.
@@ -83,9 +93,9 @@ sealed class MailActions(CoreHost host)
 
     static HashSet<long> Entries(Core core, string accountId) => core.ActionUndoRows(accountId).Select(r => r.EntryId).ToHashSet();
 
-    public async Task MarkRead(MailRow row, string role, bool read)
+    public async Task MarkRead(MailRow row, Place place, bool read)
     {
-        var messages = await InView(row, role);
+        var messages = await InView(row, place);
         // Marking unread marks the newest message, which is the one the list shows as new, in each
         // place the view holds it.
         var targets = read ? messages : Newest(messages);
@@ -101,9 +111,9 @@ sealed class MailActions(CoreHost host)
     }
 
     // Returns whether the conversation is flagged afterwards.
-    public async Task<bool> Flag(MailRow row, string role)
+    public async Task<bool> Flag(MailRow row, Place place)
     {
-        var newest = Newest(await InView(row, role));
+        var newest = Newest(await InView(row, place));
         return await host.Write(row.AccountId, core =>
         {
             var current = newest.Select(m => (m.Id, core.Message(row.AccountId, m.Id).Summary.Flags)).ToList();
@@ -126,9 +136,9 @@ sealed class MailActions(CoreHost host)
 
     // The shown messages count as read, and so does every copy of them in the list's view, since
     // the list counts unread over the copies.
-    public async Task SetSeen(MailRow row, string role, IEnumerable<MessageSummary> shown)
+    public async Task SetSeen(MailRow row, Place place, IEnumerable<MessageSummary> shown)
     {
-        var ids = shown.Select(m => m.Id).Concat((await InView(row, role)).Select(m => m.Id)).Distinct().ToList();
+        var ids = shown.Select(m => m.Id).Concat((await InView(row, place)).Select(m => m.Id)).Distinct().ToList();
         await host.Write(row.AccountId, core =>
         {
             foreach (var id in ids)
@@ -147,7 +157,7 @@ sealed class MailActions(CoreHost host)
         var found = new List<TrashFolder>();
         foreach (var account in c.Accounts())
         {
-            if (c.RoleView(account.Id, "trash") is not uniffi.lazymail_core.MailView.Folder trash) continue;
+            if (c.RoleView(account.Id, "trash") is not CoreView.Folder trash) continue;
             if (c.Folders(account.Id).FirstOrDefault(f => f.Id == trash.Id) is { } folder)
                 found.Add(new TrashFolder(account.Id, account.Address, folder.Id, folder.Name, folder.Total));
         }

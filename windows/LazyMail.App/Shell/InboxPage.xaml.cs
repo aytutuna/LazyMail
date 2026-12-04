@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -15,25 +16,25 @@ public sealed partial class InboxPage : Page
     const int LoadAhead = 12;
     const int PageSize = 50;
 
-    static readonly (string Role, string Name)[] Mailboxes =
-    [
-        ("inbox", "MailboxInbox"),
-        ("sent", "MailboxSent"),
-        ("drafts", "MailboxDrafts"),
-        ("archive", "MailboxArchive"),
-        ("trash", "MailboxTrash"),
-        ("junk", "MailboxJunk"),
-    ];
+    // Under this width the folders pane starts hidden; the button beside the title shows it.
+    const double WidePage = 900;
 
     readonly Shortcuts shortcuts = new();
     readonly OneShotTimer refresh = new();
     readonly OneShotTimer statusClear = new();
+    readonly OneShotTimer paneRefresh = new();
+    readonly ObservableCollection<PaneEntry> paneItems = [];
+    readonly DownloadStatus download = new();
     CoreHost host = null!;
     InboxSource source = null!;
     MailActions actions = null!;
+    MainWindow window = null!;
     Pager<MailRow> pager = null!;
     ThreadView thread = null!;
-    string role = "inbox";
+    Place place = Place.OfRole("inbox");
+    PaneLayout layout = new([], "archive");
+    // The pane is being filled or its choice set here, so the choice is not a click.
+    bool paneQuiet;
     MailRow? open;
     bool quiet;
     // The conversations setting is being written here; its change event is our own.
@@ -51,17 +52,25 @@ public sealed partial class InboxPage : Page
         InitializeComponent();
         KeyDown += OnKey;
         CharacterReceived += OnCharacter;
-        foreach (var (boxRole, name) in Mailboxes) Mailbox.Items.Add(new ComboBoxItem { Content = Strings.Get(name), Tag = boxRole });
-        Mailbox.SelectedIndex = 0;
+        Pane.ItemsSource = paneItems;
+        SizeChanged += OnPageSize;
         ReadButton.Label = Strings.Get("ReadButtonUnread");
         UpdateTitle();
     }
 
     internal static Visibility IsUnread(int unread) => unread > 0 ? Visibility.Visible : Visibility.Collapsed;
 
+    internal static Visibility IsUnread(uint unread) => unread > 0 ? Visibility.Visible : Visibility.Collapsed;
+
     internal static Visibility IsFlagged(bool flagged) => flagged ? Visibility.Visible : Visibility.Collapsed;
 
     internal static Visibility IsMany(int count) => count > 1 ? Visibility.Visible : Visibility.Collapsed;
+
+    internal static Thickness Indent(int depth) => new(depth * 14, 0, 0, 0);
+
+    internal static Windows.UI.Text.FontWeight PaneWeight(bool header) => header ? FontWeights.SemiBold : FontWeights.Normal;
+
+    internal static double PaneOpacity(bool header) => header ? 0.7 : 1;
 
     internal static Windows.UI.Text.FontWeight Weight(int unread) => unread > 0 ? FontWeights.SemiBold : FontWeights.Normal;
 
@@ -74,7 +83,9 @@ public sealed partial class InboxPage : Page
         host = args.Host;
         navigated = true;
         source = new InboxSource(host);
+        source.Place = place;
         actions = args.Window.Actions;
+        window = args.Window;
         thread = new ThreadView(host, args.Window);
         thread.LinkRequested += OnLink;
         thread.Seen += OnSeen;
@@ -96,7 +107,8 @@ public sealed partial class InboxPage : Page
         ConversationsToggle.IsChecked = !source.Single;
         host.Event += OnCore;
         ready = true;
-        await Reload();
+        ShowBanners();
+        await Task.WhenAll(Reload(), RefreshPane(), CheckSignIn());
     }
 
     protected override void OnNavigatedFrom(NavigationEventArgs e)
@@ -106,6 +118,7 @@ public sealed partial class InboxPage : Page
         host.Event -= OnCore;
         refresh.Stop();
         statusClear.Stop();
+        paneRefresh.Stop();
         if (thread is null) return;
         thread.Clear();
         MailHost.Children.Remove(thread);
@@ -127,6 +140,7 @@ public sealed partial class InboxPage : Page
             quiet = false;
         }
         AfterLoad();
+        UpdateTitle();
         await UpdateCount();
         if (stale && acting == 0)
         {
@@ -152,11 +166,12 @@ public sealed partial class InboxPage : Page
 
     async Task UpdateCount()
     {
-        var wanted = role;
+        PaneChanged();
+        var wanted = place;
         try
         {
-            var unread = await host.Read(c => c.Accounts().Sum(a => c.RoleView(a.Id, wanted) is { } view ? c.ViewUnread(a.Id, view) : 0u));
-            if (wanted == role) UnreadCount.Text = unread > 0 ? string.Format(Strings.Get("ListUnread"), unread) : "";
+            var unread = wanted.IsSearch ? 0 : await host.Read(c => c.Accounts().Sum(a => wanted.ViewIn(c, a.Id) is { } view ? c.ViewUnread(a.Id, view) : 0u));
+            if (wanted == place) UnreadCount.Text = unread > 0 ? string.Format(Strings.Get("ListUnread"), unread) : "";
         }
         catch (Exception)
         {
@@ -164,20 +179,26 @@ public sealed partial class InboxPage : Page
         }
     }
 
-    void UpdateTitle() => ListTitle.Text = Strings.Get(Mailboxes.First(m => m.Role == role).Name);
+    void UpdateTitle() => ListTitle.Text = layout.TitleOf(place);
 
     void OnCore(CoreEvent e)
     {
-        if (e is CoreEvent.FolderSynced) refresh.Start(TimeSpan.FromMilliseconds(400), async () => await Refresh());
+        if (e is CoreEvent.FolderSynced)
+        {
+            refresh.Start(TimeSpan.FromMilliseconds(400), async () => await Refresh());
+            PaneChanged();
+        }
         if (e is CoreEvent.SettingsChanged) _ = FollowSettings();
+        if (e is CoreEvent.NeedsSignIn or CoreEvent.FolderSynced) ShowBanners();
+        if (download.Apply(e)) ShowDownload();
     }
 
     // Settings > Mail may have switched conversations on or off, here or on another device.
     async Task FollowSettings()
     {
         var conversations = MailPrefs.Conversations(await host.SyncedValues());
-        if (!ready || writing || conversations == !source.Single) return;
-        source.Single = !conversations;
+        if (!ready || writing || conversations == (ConversationsToggle.IsChecked == true)) return;
+        source.Single = place.IsSearch || !conversations;
         ConversationsToggle.IsChecked = conversations;
         ShowNone();
         await Reload();
@@ -240,7 +261,7 @@ public sealed partial class InboxPage : Page
             quiet = false;
         }
         AfterLoad();
-        if (news is not null) await thread.Open(news, role);
+        if (news is not null) await thread.Open(news, place);
         // A sync that changed nothing in the list leaves the count as it was.
         if (news is not null || !listed.SequenceEqual(pager.Items)) await UpdateCount();
     }
@@ -286,15 +307,16 @@ public sealed partial class InboxPage : Page
         NoMessage.Visibility = Visibility.Collapsed;
         thread.Visibility = Visibility.Visible;
         UpdateButtons();
-        await thread.Open(row, role);
+        await thread.Open(row, place);
     }
 
     // Messages read in the thread count as read in the list.
-    async void OnSeen(MailRow row, string seenRole, IReadOnlyList<MessageSummary> messages)
+    async void OnSeen(MailRow row, Place seenIn, IReadOnlyList<MessageSummary> messages)
     {
         try
         {
-            await actions.SetSeen(row, seenRole, messages);
+            await actions.SetSeen(row, seenIn, messages);
+            PaneChanged();
             await Refresh();
         }
         catch (Exception)
@@ -309,28 +331,72 @@ public sealed partial class InboxPage : Page
         // TODO: LinkKind.Compose opens a new message once compose exists.
     }
 
-    void OnMailbox(object sender, SelectionChangedEventArgs e)
+    void OnPaneSelected(object sender, SelectionChangedEventArgs e)
     {
-        if (!ready || Mailbox.SelectedItem is not ComboBoxItem { Tag: string chosen } || chosen == role) return;
-        SetRole(chosen);
+        var entry = Pane.SelectedItem as PaneEntry;
+        UpdateFolderButtons(entry);
+        if (paneQuiet || !ready || entry?.Place is not { } chosen || chosen == place) return;
+        SetPlace(chosen);
     }
 
-    async void SetRole(string next)
+    // Headers cannot be chosen.
+    void OnPaneContainer(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
-        role = next;
-        source.Role = next;
-        var at = Array.FindIndex(Mailboxes, m => m.Role == next);
-        if (Mailbox.SelectedIndex != at) Mailbox.SelectedIndex = at;
+        if (args.Item is PaneEntry entry) args.ItemContainer.IsEnabled = !entry.IsHeader;
+    }
+
+    async void SetPlace(Place next)
+    {
+        place = next;
+        source.Place = next;
+        source.Single = ConversationsToggle.IsChecked != true;
+        if (!next.IsSearch && SearchBox.Text.Length > 0) SearchBox.Text = "";
+        SelectInPane();
         UpdateTitle();
-        EmptyTrashButton.Visibility = next == "trash" ? Visibility.Visible : Visibility.Collapsed;
+        EmptyTrashButton.Visibility = next.Role == "trash" ? Visibility.Visible : Visibility.Collapsed;
         ShowNone();
         await Reload();
     }
 
+    void SelectInPane()
+    {
+        paneQuiet = true;
+        try
+        {
+            Pane.SelectedItem = paneItems.FirstOrDefault(e => e.Place == place);
+        }
+        finally
+        {
+            paneQuiet = false;
+        }
+    }
+
+    void OnPaneToggle(object sender, RoutedEventArgs e) => ShowPane(PaneToggle.IsChecked == true);
+
+    void ShowPane(bool shown)
+    {
+        PaneToggle.IsChecked = shown;
+        PaneCard.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        PaneColumn.Width = shown ? new GridLength(210) : new GridLength(0);
+    }
+
+    // The pane is shown on a wide page and hidden on a narrow one, until the person chooses.
+    bool wide = true;
+    bool paneSet;
+
+    void OnPageSize(object sender, SizeChangedEventArgs e)
+    {
+        var nowWide = e.NewSize.Width >= WidePage;
+        if (paneSet && nowWide == wide) return;
+        paneSet = true;
+        wide = nowWide;
+        ShowPane(nowWide);
+    }
+
     async void OnConversations(object sender, RoutedEventArgs e)
     {
-        source.Single = ConversationsToggle.IsChecked != true;
-        var value = SettingValue.Text(!source.Single);
+        source.Single = place.IsSearch || ConversationsToggle.IsChecked != true;
+        var value = SettingValue.Text(ConversationsToggle.IsChecked == true);
         // Without a sync account the choice holds for this run only.
         writing = true;
         try
@@ -355,7 +421,7 @@ public sealed partial class InboxPage : Page
         var has = open is not null;
         foreach (var b in new AppBarButton[] { ArchiveButton, DeleteButton, MoveButton, ReadButton, FlagButton, PopOutButton, DeleteForeverButton })
             b.IsEnabled = has;
-        ArchiveButton.IsEnabled = has && role == "inbox";
+        ArchiveButton.IsEnabled = has && place.Role == "inbox";
         ReadButton.Label = Strings.Get(open?.Unread > 0 ? "ReadButtonRead" : "ReadButtonUnread");
     }
 
@@ -364,20 +430,21 @@ public sealed partial class InboxPage : Page
     {
         MoveMenu.Items.Clear();
         if (open is not { } row) return;
-        var from = role;
+        var from = place;
         try
         {
             var targets = await source.MoveTargets(row.AccountId, from);
             if (open != row) return;
-            foreach (var (name, folderId) in targets)
+            foreach (var target in targets)
             {
-                var item = new MenuFlyoutItem { Text = name };
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, name);
+                var item = new MenuFlyoutItem { Text = target.Name };
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(item, target.Name);
                 item.Click += async (_, _) =>
                 {
                     // A menu left open while another conversation was chosen must not move the old one.
                     if (open is not { } current || current.Key != row.Key || current.AccountId != row.AccountId) return;
-                    await Act(row, Strings.Get("StatusMoved"), r => actions.Move(r, from, folderId));
+                    if (target.Label is { } label) await Act(row, string.Format(Strings.Get("StatusLabelled"), target.Name), r => actions.MoveToLabel(r, from, label));
+                    else await Act(row, Strings.Get("StatusMoved"), r => actions.Move(r, from, target.FolderId));
                 };
                 MoveMenu.Items.Add(item);
             }
@@ -442,7 +509,7 @@ public sealed partial class InboxPage : Page
 
     async Task Archive()
     {
-        if (open is { } row && role == "inbox") await Act(row, Strings.Get("StatusArchived"), r => actions.Archive(r, role));
+        if (open is { } row && place.Role == "inbox") await Act(row, Strings.Get("StatusArchived"), r => actions.Archive(r, place));
     }
 
     async void OnDelete(object sender, RoutedEventArgs e) => await Delete();
@@ -451,8 +518,8 @@ public sealed partial class InboxPage : Page
     async Task Delete()
     {
         if (open is not { } row) return;
-        if (role == "trash") await Forever(row);
-        else await Act(row, Strings.Get("StatusTrashed"), r => actions.Trash(r, role));
+        if (place.Role == "trash") await Forever(row);
+        else await Act(row, Strings.Get("StatusTrashed"), r => actions.Trash(r, place));
     }
 
     async void OnDeleteForever(object sender, RoutedEventArgs e)
@@ -463,7 +530,7 @@ public sealed partial class InboxPage : Page
     async Task Forever(MailRow row)
     {
         if (await Confirm(Strings.Get("ForeverTitle"), Strings.Get(row.Single ? "ForeverBody" : "ForeverBodyThread"), Strings.Get("ForeverDelete")))
-            await Act(row, Strings.Get("StatusDeleted"), r => actions.DeleteForever(r, role));
+            await Act(row, Strings.Get("StatusDeleted"), r => actions.DeleteForever(r, place));
     }
 
     async void OnEmptyTrash(object sender, RoutedEventArgs e)
@@ -504,7 +571,7 @@ public sealed partial class InboxPage : Page
         if (open is not { } row) return;
         await Quietly(async () =>
         {
-            await actions.MarkRead(row, role, row.Unread > 0);
+            await actions.MarkRead(row, place, row.Unread > 0);
             await Refresh();
         });
         UpdateButtons();
@@ -515,7 +582,7 @@ public sealed partial class InboxPage : Page
         if (open is not { } row) return;
         await Quietly(async () =>
         {
-            Say(Strings.Get(await actions.Flag(row, role) ? "StatusFlagged" : "StatusUnflagged"));
+            Say(Strings.Get(await actions.Flag(row, place) ? "StatusFlagged" : "StatusUnflagged"));
             await Refresh();
         });
     }
@@ -570,9 +637,9 @@ public sealed partial class InboxPage : Page
         if (e.OriginalSource is FrameworkElement { DataContext: MailRow row }) PopOut(row);
     }
 
-    void PopOut(MailRow row) => new ThreadWindow(host, row, role, async (shown, shownRole, messages) =>
+    void PopOut(MailRow row) => new ThreadWindow(host, row, place, async (shown, shownIn, messages) =>
     {
-        await actions.SetSeen(shown, shownRole, messages);
+        await actions.SetSeen(shown, shownIn, messages);
         await Refresh();
     }).Activate();
 
@@ -636,10 +703,11 @@ public sealed partial class InboxPage : Page
             case MailCommand.MarkRead: if (open is { Unread: > 0 }) OnToggleRead(this, new RoutedEventArgs()); break;
             case MailCommand.MarkUnread: if (open is { Unread: 0 }) OnToggleRead(this, new RoutedEventArgs()); break;
             case MailCommand.Undo: await Undo(); break;
-            case MailCommand.GoInbox: SetRole("inbox"); break;
-            case MailCommand.GoSent: SetRole("sent"); break;
-            case MailCommand.GoDrafts: SetRole("drafts"); break;
-            case MailCommand.GoArchive: SetRole("archive"); break;
+            case MailCommand.GoInbox: SetPlace(Place.OfRole("inbox")); break;
+            case MailCommand.GoSent: SetPlace(Place.OfRole("sent")); break;
+            case MailCommand.GoDrafts: SetPlace(Place.OfRole("drafts")); break;
+            case MailCommand.GoArchive: SetPlace(Place.OfRole(layout.ArchiveRole)); break;
+            case MailCommand.Search: SearchBox.Focus(FocusState.Keyboard); break;
         }
     }
 

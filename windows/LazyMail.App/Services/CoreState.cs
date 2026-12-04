@@ -18,6 +18,10 @@ sealed class CoreState
             case CoreEvent.NeedsSignIn n:
                 needsSignIn[n.AccountId] = n.Reason;
                 break;
+            // Mail that syncs says the account is signed in.
+            case CoreEvent.FolderSynced s:
+                needsSignIn.Remove(s.AccountId);
+                break;
             case CoreEvent.AiSignedOut:
                 AiSignedOut = true;
                 break;

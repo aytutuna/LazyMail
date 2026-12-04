@@ -33,13 +33,13 @@ sealed class ThreadView : UserControl
     public event Action<LinkDecision>? LinkRequested;
 
     // The conversation has been shown long enough to count as read: its messages that were unread.
-    public event Action<MailRow, string, IReadOnlyList<MessageSummary>>? Seen;
+    public event Action<MailRow, Place, IReadOnlyList<MessageSummary>>? Seen;
 
     public event Action<string>? Status;
 
     // Shows the conversation of a row as the list's view holds it, or only its message when the
     // list is of single messages.
-    public async Task Open(MailRow row, string role)
+    public async Task Open(MailRow row, Place place)
     {
         Clear();
         var mine = ++opened;
@@ -48,7 +48,7 @@ sealed class ThreadView : UserControl
         List<MessageSummary> messages;
         try
         {
-            messages = await RowMessages.In(host, row, role);
+            messages = await RowMessages.In(host, row, place);
         }
         catch (Exception)
         {
@@ -61,7 +61,7 @@ sealed class ThreadView : UserControl
         {
             var item = new MessageItem(host, row.AccountId, m, owner);
             item.LinkRequested += d => LinkRequested?.Invoke(d);
-            item.Seen += () => MarkRead(row, role);
+            item.Seen += () => MarkRead(row, place);
             item.Status += s => Status?.Invoke(s);
             items.Add(item);
             column.Children.Add(item);
@@ -74,11 +74,11 @@ sealed class ThreadView : UserControl
     }
 
     // Every message of the conversation that was unread counts as read, as the list shows it.
-    void MarkRead(MailRow row, string role)
+    void MarkRead(MailRow row, Place place)
     {
         var unread = items.Where(i => i.Unread).ToList();
         foreach (var item in unread) item.SetRead();
-        if (unread.Count > 0) Seen?.Invoke(row, role, unread.Select(i => i.Summary).ToList());
+        if (unread.Count > 0) Seen?.Invoke(row, place, unread.Select(i => i.Summary).ToList());
     }
 
     // Leaves nothing behind: each message gives its web view back.

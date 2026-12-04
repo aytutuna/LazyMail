@@ -4,38 +4,126 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:LazyMail"
     xmlns:ap="using:Microsoft.UI.Xaml.Automation">
-    <Grid ColumnSpacing="10">
+    <Grid RowSpacing="8">
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto" />
+        <RowDefinition Height="*" />
+      </Grid.RowDefinitions>
+      <StackPanel x:Name="Banners" Spacing="6" />
+      <Grid Grid.Row="1" ColumnSpacing="10">
         <Grid.ColumnDefinitions>
+            <ColumnDefinition x:Name="PaneColumn" Width="210" />
             <ColumnDefinition Width="380" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
 
-        <Border Style="{StaticResource AlazyCard}">
+        <Border x:Name="PaneCard" Style="{StaticResource AlazyCard}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <ListView
+                    x:Name="Pane"
+                    x:Uid="FolderPane"
+                    SelectionMode="Single"
+                    IsItemClickEnabled="False"
+                    ap:AutomationProperties.AutomationId="FolderPane"
+                    SelectionChanged="OnPaneSelected"
+                    ContainerContentChanging="OnPaneContainer">
+                    <ListView.ItemContainerStyle>
+                        <Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}">
+                            <Setter Property="MinHeight" Value="32" />
+                            <Setter Property="Padding" Value="0" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                        </Style>
+                    </ListView.ItemContainerStyle>
+                    <ListView.ItemTemplate>
+                        <DataTemplate x:DataType="local:PaneEntry">
+                            <Grid Padding="12,4,12,4" ColumnSpacing="6" Margin="{x:Bind local:InboxPage.Indent(Depth)}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    Text="{x:Bind Text}"
+                                    FontSize="14"
+                                    FontWeight="{x:Bind local:InboxPage.PaneWeight(IsHeader)}"
+                                    TextTrimming="CharacterEllipsis"
+                                    Opacity="{x:Bind local:InboxPage.PaneOpacity(IsHeader)}" />
+                                <TextBlock
+                                    Grid.Column="1"
+                                    Text="{x:Bind Unread}"
+                                    Style="{StaticResource AlazyCaption}"
+                                    Visibility="{x:Bind local:InboxPage.IsUnread(Unread)}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+                <StackPanel Grid.Row="1" Padding="10,6,10,6" Spacing="4" BorderBrush="{ThemeResource AlazyLine}" BorderThickness="0,1,0,0">
+                    <Button x:Name="NewFolderButton" x:Uid="NewFolderButton" Click="OnNewFolder" HorizontalAlignment="Stretch" ap:AutomationProperties.AutomationId="NewFolder" />
+                    <Grid ColumnSpacing="4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="RenameFolderButton" x:Uid="RenameFolderButton" Click="OnRenameFolder" IsEnabled="False" HorizontalAlignment="Stretch" ap:AutomationProperties.AutomationId="RenameFolder" />
+                        <Button x:Name="DeleteFolderButton" x:Uid="DeleteFolderButton" Grid.Column="1" Click="OnDeleteFolder" IsEnabled="False" HorizontalAlignment="Stretch" ap:AutomationProperties.AutomationId="DeleteFolder" />
+                    </Grid>
+                </StackPanel>
+                <StackPanel
+                    x:Name="DownloadBox"
+                    Grid.Row="2"
+                    Padding="12,6,12,8"
+                    Spacing="2"
+                    Visibility="Collapsed"
+                    BorderBrush="{ThemeResource AlazyLine}"
+                    BorderThickness="0,1,0,0" />
+            </Grid>
+        </Border>
+
+        <Border Grid.Column="1" Style="{StaticResource AlazyCard}">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <Grid Padding="18,14,14,10" ColumnSpacing="8" BorderBrush="{ThemeResource AlazyLine}" BorderThickness="0,0,0,1">
+                <Grid Padding="10,12,14,10" RowSpacing="8" ColumnSpacing="8" BorderBrush="{ThemeResource AlazyLine}" BorderThickness="0,0,0,1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock x:Name="ListTitle" Style="{StaticResource AlazyTitle}" VerticalAlignment="Center" ap:AutomationProperties.AutomationId="ListTitle" />
+                    <ToggleButton
+                        x:Name="PaneToggle"
+                        x:Uid="PaneToggle"
+                        Padding="8,6,8,6"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Click="OnPaneToggle"
+                        ap:AutomationProperties.AutomationId="PaneToggle">
+                        <FontIcon Glyph="&#xE700;" FontSize="16" />
+                    </ToggleButton>
+                    <TextBlock x:Name="ListTitle" Grid.Column="1" Style="{StaticResource AlazyTitle}" VerticalAlignment="Center" ap:AutomationProperties.AutomationId="ListTitle" />
                     <TextBlock
                         x:Name="UnreadCount"
-                        Grid.Column="1"
+                        Grid.Column="2"
                         Style="{StaticResource AlazyCaption}"
                         VerticalAlignment="Center"
                         ap:AutomationProperties.AutomationId="UnreadCount" />
-                    <ComboBox
-                        x:Name="Mailbox"
-                        x:Uid="Mailbox"
-                        Grid.Column="2"
-                        MinWidth="110"
-                        ap:AutomationProperties.AutomationId="Mailbox"
-                        SelectionChanged="OnMailbox" />
+                    <TextBox
+                        x:Name="SearchBox"
+                        x:Uid="SearchBox"
+                        Grid.Row="1"
+                        Grid.ColumnSpan="3"
+                        Margin="8,0,0,0"
+                        ap:AutomationProperties.AutomationId="SearchBox"
+                        KeyDown="OnSearchKey" />
                 </Grid>
                 <ListView
                     x:Name="List"
@@ -134,7 +222,7 @@
             </Grid>
         </Border>
 
-        <Border Grid.Column="1" Style="{StaticResource AlazyCard}">
+        <Border Grid.Column="2" Style="{StaticResource AlazyCard}">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -208,5 +296,6 @@
                 </Grid>
             </Grid>
         </Border>
+      </Grid>
     </Grid>
 </Page>

@@ -105,7 +105,7 @@ public sealed partial class MainWindow : Window
 
     void OnOpenSettings(object sender, RoutedEventArgs e) => OpenSettings();
 
-    void OpenSettings()
+    internal void OpenSettings(string? section = null)
     {
         if (settingsWindow is null)
         {
@@ -113,6 +113,7 @@ public sealed partial class MainWindow : Window
             settingsWindow.Closed += (_, _) => settingsWindow = null;
         }
         settingsWindow.Activate();
+        if (section is not null) settingsWindow.Select(section);
     }
 
     // Version 2 marks layouts saved by DPI-aware builds (ci/m4-dpi); sizes saved before were in other

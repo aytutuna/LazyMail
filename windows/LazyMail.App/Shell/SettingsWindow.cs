@@ -18,6 +18,8 @@ sealed class SettingsWindow : Window
         OpenPaneLength = 200,
     };
 
+    public void Select(string tag) => nav.SelectedItem = nav.MenuItems.OfType<NavigationViewItem>().First(i => (string)i.Tag == tag);
+
     public SettingsWindow(CoreHost host, LocalSettings local, Action openOrganize)
     {
         ctx = new SettingsContext(host, local, this, openOrganize);
