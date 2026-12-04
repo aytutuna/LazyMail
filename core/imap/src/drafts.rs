@@ -1,6 +1,6 @@
 use crate::conn::{quote, uid_set, Connection};
 use crate::error::{Error, Result};
-use crate::folders::{flagged_role, role_of};
+use crate::folders::role_folder_in;
 use lazymail_store::Flags;
 use mail_parser::MessageParser;
 
@@ -24,16 +24,9 @@ pub struct Removal {
 /// carries the \Draft label.
 impl Connection {
     async fn find_drafts_folder(&mut self) -> Result<Option<String>> {
-        // The same pick as the core's list of drafts: a folder the server flagged \Drafts before
-        // one only named like it, then the first by lower-cased name.
-        Ok(self
-            .list_folders()
-            .await?
-            .into_iter()
-            .filter(|f| !f.has("\\noselect") && !f.has("\\nonexistent"))
-            .filter(|f| role_of(f) == Some("drafts"))
-            .min_by_key(|f| (flagged_role(f).is_none(), f.name.to_lowercase()))
-            .map(|f| f.name))
+        // The folder the sync keeps as Drafts.
+        let list = self.list_folders().await?;
+        Ok(role_folder_in(&list, "drafts").map(|f| f.name))
     }
 
     /// Adds a draft to the Drafts folder, made when the account has none, and then removes the

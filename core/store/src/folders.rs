@@ -21,6 +21,15 @@ pub struct Folder {
     pub sync: SyncState,
 }
 
+/// How many levels down a folder sits, counted by the server's delimiter. A folder the listing
+/// gave no delimiter for is read with '/', which Gmail and Graph use.
+pub fn folder_depth(name: &str, delimiter: Option<&str>) -> usize {
+    match delimiter {
+        Some(d) if !d.is_empty() => name.matches(d).count(),
+        _ => name.matches('/').count(),
+    }
+}
+
 fn folder(r: &Row) -> rusqlite::Result<Folder> {
     Ok(Folder {
         id: r.get(0)?,
@@ -97,21 +106,39 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Records the delimiter the server's listing gave for the folder.
+    pub fn set_delimiter(&self, id: i64, delimiter: Option<&str>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE folders SET delimiter = ?2 WHERE id = ?1",
+            params![id, delimiter],
+        )?;
+        Ok(())
+    }
+
     /// The folder to use for a role: one the server flagged before one only named like it, then
     /// the least nested, then the first by lowercase name. A person's own "Clients/Trash" never
     /// stands in for the real one.
     pub fn role_folder(&self, role: &str) -> Result<Option<Folder>> {
         let flagged = self.special_use_folders()?;
+        let delimiters = self.delimiters()?;
         let mut folders: Vec<_> = self
             .folders()?
             .into_iter()
             .filter(|f| f.role.as_deref() == Some(role))
             .collect();
         folders.sort_by_cached_key(|f| {
-            let depth = f.name.matches(['/', '.']).count();
+            let depth = folder_depth(&f.name, delimiters.get(&f.id).map(String::as_str));
             (!flagged.contains(&f.id), depth, f.name.to_lowercase())
         });
         Ok(folders.into_iter().next())
+    }
+
+    fn delimiters(&self) -> Result<std::collections::HashMap<i64, String>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id, delimiter FROM folders WHERE delimiter IS NOT NULL")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn folders(&self) -> Result<Vec<Folder>> {

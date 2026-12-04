@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use lazymail_store::{Folder, Store};
+use lazymail_store::{folder_depth, Folder, Store};
 
 use crate::conn::{Connection, RemoteFolder};
 use crate::error::Result;
@@ -195,6 +195,11 @@ pub fn role_of(f: &RemoteFolder) -> Option<&'static str> {
             return Some(role);
         }
     }
+    // A folder of the person's own, such as "Clients/Trash", is not the Trash because of its
+    // name. Servers that keep everything under INBOX (INBOX.Trash) still count as top level.
+    if depth(f) > 0 && !under_inbox(f) {
+        return None;
+    }
     let last = match &f.delimiter {
         Some(d) if !d.is_empty() => f.name.rsplit(d.as_str()).next().unwrap_or(&f.name),
         _ => &f.name,
@@ -206,15 +211,20 @@ pub fn role_of(f: &RemoteFolder) -> Option<&'static str> {
         .map(|(role, _)| *role)
 }
 
+fn under_inbox(f: &RemoteFolder) -> bool {
+    let first = match &f.delimiter {
+        Some(d) if !d.is_empty() => f.name.split(d.as_str()).next().unwrap_or(&f.name),
+        _ => &f.name,
+    };
+    first.eq_ignore_ascii_case("inbox")
+}
+
 fn flagged(f: &RemoteFolder) -> bool {
     FLAGS.iter().any(|(flag, _)| f.has(flag))
 }
 
 fn depth(f: &RemoteFolder) -> usize {
-    match &f.delimiter {
-        Some(d) if !d.is_empty() => f.name.matches(d.as_str()).count(),
-        _ => 0,
-    }
+    folder_depth(&f.name, f.delimiter.as_deref())
 }
 
 /// Leaves each role on one folder: the one the server flags, else the least nested, else the
@@ -236,6 +246,21 @@ fn single_roles(wanted: &mut [(RemoteFolder, Option<&'static str>)]) {
             *role = None;
         }
     }
+}
+
+/// The folder in a listing that holds a role, picked as `refresh` picks it, so the sync, drafts
+/// and the Trash blobs agree on one folder.
+pub(crate) fn role_folder_in(list: &[RemoteFolder], role: &str) -> Option<RemoteFolder> {
+    let mut wanted: Vec<_> = list
+        .iter()
+        .filter(|f| !f.has("\\noselect") && !f.has("\\nonexistent"))
+        .map(|f| (f.clone(), role_of(f)))
+        .collect();
+    single_roles(&mut wanted);
+    wanted
+        .into_iter()
+        .find(|(_, r)| *r == Some(role))
+        .map(|(f, _)| f)
 }
 
 /// Gmail syncs only these, as All Mail holds every message and the labels say where it sits.
@@ -282,6 +307,7 @@ pub(crate) async fn refresh(conn: &mut Connection, store: &Mutex<Store>) -> Resu
             folder.role = None;
         }
         store.set_special_use(folder.id, flagged_role(f).is_some())?;
+        store.set_delimiter(folder.id, f.delimiter.as_deref())?;
         out.push(folder);
     }
     for old in store.folders()? {
@@ -329,7 +355,7 @@ mod tests {
             [None, Some("trash")]
         );
         // Gmail drops the roles a label took, so Clients/Trash is not synced at all.
-        let mut gmail: Vec<_> = [("[Gmail]/Trash", &["\trash"][..]), ("Clients/Trash", &[])]
+        let mut gmail: Vec<_> = [("[Gmail]/Trash", &["\\trash"][..]), ("Clients/Trash", &[])]
             .iter()
             .map(|(n, a)| {
                 let f = folder(n, a);
@@ -346,6 +372,38 @@ mod tests {
             roles(&[("Trash", &[]), ("INBOX/Deleted", &["\\trash"])]),
             [None, Some("trash")]
         );
+    }
+
+    #[test]
+    fn a_name_alone_makes_a_role_only_at_the_top_level() {
+        assert_eq!(role_of(&folder("Clients/Archive", &[])), None);
+        assert_eq!(role_of(&folder("Archive", &[])), Some("archive"));
+        // Servers that keep everything under INBOX nest their own folders there.
+        let mut under = folder("INBOX.Trash", &[]);
+        under.delimiter = Some(".".into());
+        assert_eq!(role_of(&under), Some("trash"));
+        // The delimiter decides what nests: a slash is part of the name here.
+        let mut dotted = folder("Old/Archive", &[]);
+        dotted.delimiter = Some(".".into());
+        assert_eq!(role_of(&dotted), None);
+        assert_eq!(
+            role_of(&folder("Clients/Archive", &["\\archive"])),
+            Some("archive")
+        );
+    }
+
+    #[test]
+    fn the_listing_and_the_sync_pick_the_same_folder() {
+        let list = [
+            folder("Clients/Drafts", &[]),
+            folder("Drafts", &[]),
+            folder("Zeta", &["\\drafts"]),
+            folder("Gone", &["\\drafts", "\\noselect"]),
+        ];
+        assert_eq!(role_folder_in(&list, "drafts").unwrap().name, "Zeta");
+        assert_eq!(role_folder_in(&list[..2], "drafts").unwrap().name, "Drafts");
+        assert!(role_folder_in(&list[..1], "drafts").is_none());
+        assert!(role_folder_in(&list, "trash").is_none());
     }
 
     #[test]

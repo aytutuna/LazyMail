@@ -25,7 +25,7 @@ use zeroize::Zeroizing;
 pub use ailog::AiLogRow;
 pub use cjk::html_text;
 pub use error::{Error, Result};
-pub use folders::{Folder, SyncState};
+pub use folders::{folder_depth, Folder, SyncState};
 pub use logs::{SettingChange, UndoEntry, UNDO_DAYS};
 pub use messages::{Attachment, Flags, Message, NewAttachment, NewMessage};
 pub use organize::{BatchCounts, Brief, OrganizeMove, Scope, SenderDecision, SenderGroup};

@@ -35,7 +35,7 @@ fn q(text: &str) -> SearchQuery {
 fn reopen_keeps_data_and_wrong_key_is_refused() {
     let dir = TempDir::new().unwrap();
     let (store, key, wrapper) = open(&dir);
-    assert_eq!(store.schema_version().unwrap(), 7);
+    assert_eq!(store.schema_version().unwrap(), 8);
     let f = store.upsert_folder("INBOX", Some("inbox")).unwrap();
     store
         .insert_message(&msg(f.id, "hello", "world", 1))
@@ -96,6 +96,7 @@ fn arrival_numbers_start_from_the_row_numbers_of_an_older_store() {
     conn.execute_batch(
         "DROP INDEX messages_arrival; DROP TRIGGER messages_arrival; DROP TABLE arrivals;
          ALTER TABLE messages DROP COLUMN arrival;
+         ALTER TABLE folders DROP COLUMN delimiter;
          ALTER TABLE folders DROP COLUMN special_use;
          CREATE TRIGGER rules_watermark_clamp AFTER DELETE ON messages BEGIN SELECT 1; END;
          PRAGMA user_version = 5;",
@@ -1669,7 +1670,7 @@ fn a_database_keyed_with_the_plain_pragma_opens() {
         .unwrap();
     drop(conn);
     let store = Store::open(dir.path(), &key, Arc::new(TestWrapper::new())).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 7);
+    assert_eq!(store.schema_version().unwrap(), 8);
 }
 
 #[test]
@@ -1699,6 +1700,22 @@ fn a_role_goes_to_the_flagged_folder_then_the_least_nested() {
     store.upsert_folder("Clients/Trash", Some("trash")).unwrap();
     assert_eq!(name(&store), "Trash");
     assert!(store.role_folder("sent").unwrap().is_none());
+}
+
+#[test]
+fn nesting_is_counted_by_the_delimiter_the_listing_gave() {
+    let dir = TempDir::new().unwrap();
+    let (store, _, _) = open(&dir);
+    // On a server that nests with '.', a slash is part of a name: "A/B" is top level there.
+    let dotted = store.upsert_folder("Old/Trash", Some("trash")).unwrap();
+    store.set_delimiter(dotted.id, Some(".")).unwrap();
+    let nested = store.upsert_folder("Clients.Trash", Some("trash")).unwrap();
+    store.set_delimiter(nested.id, Some(".")).unwrap();
+    assert_eq!(store.role_folder("trash").unwrap().unwrap().id, dotted.id);
+    // With no delimiter known a slash nests, as on Gmail and Graph.
+    store.set_delimiter(dotted.id, None).unwrap();
+    store.set_delimiter(nested.id, None).unwrap();
+    assert_eq!(store.role_folder("trash").unwrap().unwrap().id, nested.id);
 }
 
 #[test]
