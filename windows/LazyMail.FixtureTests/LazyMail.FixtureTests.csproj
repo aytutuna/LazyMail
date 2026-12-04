@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <Compile Include="..\LazyMail.App\Services\*.cs" />
+    <Compile Include="..\LazyMail.App\Mail\FirstRun.cs" />
     <Compile Include="$(FixtureBinding)\*.cs" />
     <Content Include="$(FixtureCoreDir)\lazymail_core.dll" Link="lazymail_core.dll" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

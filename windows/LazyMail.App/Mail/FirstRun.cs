@@ -1,0 +1,242 @@
+using uniffi.lazymail_core;
+
+namespace LazyMail;
+
+// The steps of section 23 that need the person's answers. Step 4, the Today page opening while
+// the download runs, is the move from Account or Join to Backup.
+public enum FirstRunStep
+{
+    Welcome,
+    Ai,
+    Account,
+    Join,
+    Backup,
+    Tray,
+    Crash,
+    Organize,
+    Done,
+}
+
+// Section 23 step 2. Only the first and the fourth hand mail to someone else, so only they need
+// the account allowed to use a hosted or cloud engine.
+public enum AiChoice
+{
+    Hosted,
+    Local,
+    Server,
+    Cloud,
+    Later,
+}
+
+// What starting the settings sync came to for the first account.
+abstract record AccountOutcome
+{
+    public sealed record Created(string RecoveryCode) : AccountOutcome;
+
+    public sealed record MustJoin : AccountOutcome;
+
+    public sealed record Failed(string Detail) : AccountOutcome;
+
+    // The account has no mailbox to keep settings in, so there is nothing to sync or back up.
+    public sealed record NoSync : AccountOutcome;
+
+    public static AccountOutcome Of(SettingsSetup? setup) => setup switch
+    {
+        SettingsSetup.Created c => new Created(c.RecoveryCode),
+        SettingsSetup.MustJoin => new MustJoin(),
+        SettingsSetup.Failed f => new Failed(f.Detail),
+        _ => new NoSync(),
+    };
+}
+
+// Where the person is in the first run. The window keeps one for the run of the app and the
+// screens move it along; `save` is called after every move so a restart carries on from there.
+sealed class FirstRunFlow
+{
+    readonly Action<FirstRunFlow> save;
+
+    FirstRunFlow(FirstRunStep step, AiChoice ai, Action<FirstRunFlow> save)
+    {
+        Step = step;
+        Ai = ai;
+        this.save = save;
+    }
+
+    public FirstRunStep Step { get; private set; }
+
+    // Hosted AI is the default of section 23; the choice is only recorded until an account exists.
+    public AiChoice Ai { get; private set; }
+
+    public string? AccountId { get; private set; }
+
+    // Kept in memory for the Backup step; a restart makes a new one.
+    public string? RecoveryCode { get; private set; }
+
+    // Set while the Account step shows what went wrong with the settings sync.
+    public string? FailedDetail { get; private set; }
+
+    public bool Active => Step != FirstRunStep.Done;
+
+    // Steps 1 to 3 fill the page; from step 4 on the Today page shows the rest.
+    public bool FillsPage => Step <= FirstRunStep.Join;
+
+    // `step` and `ai` are what was saved last time. Mail accounts without a saved step belong to a
+    // person who was never asked, so they are not asked now.
+    public static FirstRunFlow Open(string? step, string? ai, bool hasAccounts, Action<FirstRunFlow> save)
+    {
+        var choice = Enum.TryParse<AiChoice>(ai, out var parsed) ? parsed : AiChoice.Hosted;
+        if (!Enum.TryParse<FirstRunStep>(step, out var saved)) saved = hasAccounts ? FirstRunStep.Done : FirstRunStep.Welcome;
+        if (saved == FirstRunStep.Done) return new FirstRunFlow(saved, choice, save);
+        // An account made before the restart is not made again.
+        if (hasAccounts && saved is FirstRunStep.Welcome or FirstRunStep.Ai or FirstRunStep.Account) saved = FirstRunStep.Tray;
+        if (!hasAccounts && saved > FirstRunStep.Account) saved = FirstRunStep.Welcome;
+        return new FirstRunFlow(saved, choice, save);
+    }
+
+    public void Begin() => Move(FirstRunStep.Welcome, FirstRunStep.Ai);
+
+    public void Choose(AiChoice choice)
+    {
+        if (Step != FirstRunStep.Ai) return;
+        Ai = choice;
+        Move(FirstRunStep.Ai, FirstRunStep.Account);
+    }
+
+    // The account exists now, whatever its settings sync came to.
+    public void AccountAdded(string accountId, AccountOutcome outcome)
+    {
+        if (Step != FirstRunStep.Account) return;
+        AccountId = accountId;
+        Settle(outcome);
+    }
+
+    // Try again on a failed setup.
+    public void SetupRetried(AccountOutcome outcome)
+    {
+        if (Step == FirstRunStep.Account && AccountId is not null) Settle(outcome);
+    }
+
+    void Settle(AccountOutcome outcome)
+    {
+        FailedDetail = null;
+        switch (outcome)
+        {
+            case AccountOutcome.Created created:
+                RecoveryCode = created.RecoveryCode;
+                To(FirstRunStep.Backup);
+                break;
+            case AccountOutcome.MustJoin:
+                To(FirstRunStep.Join);
+                break;
+            case AccountOutcome.Failed failed:
+                FailedDetail = failed.Detail;
+                break;
+            default:
+                To(FirstRunStep.Tray);
+                break;
+        }
+    }
+
+    // The account works for mail without the settings sync; Devices shows what is missing.
+    public void ContinueWithoutSync()
+    {
+        if (Step is FirstRunStep.Account or FirstRunStep.Join) To(FirstRunStep.Tray);
+    }
+
+    public void Joined(bool backupPossible)
+    {
+        if (Step == FirstRunStep.Join) To(backupPossible ? FirstRunStep.Backup : FirstRunStep.Tray);
+    }
+
+    public void BackupDone()
+    {
+        RecoveryCode = null;
+        Move(FirstRunStep.Backup, FirstRunStep.Tray);
+    }
+
+    public void TrayAnswered() => Move(FirstRunStep.Tray, FirstRunStep.Crash);
+
+    // Organize needs an engine, so a person who chose Later is not offered it.
+    public void CrashAnswered() => Move(FirstRunStep.Crash, Ai == AiChoice.Later ? FirstRunStep.Done : FirstRunStep.Organize);
+
+    public void Finished() => Move(FirstRunStep.Organize, FirstRunStep.Done);
+
+    // The calls that wait for an account: hosted and cloud engines may read mail only once the
+    // person has chosen one of them and an account exists.
+    public async Task ApplyAfterAccount(Func<string, bool, Task> allowCloud)
+    {
+        if (AccountId is null || Ai is not (AiChoice.Hosted or AiChoice.Cloud)) return;
+        await allowCloud(AccountId, true);
+    }
+
+    void Move(FirstRunStep from, FirstRunStep to)
+    {
+        if (Step == from) To(to);
+    }
+
+    void To(FirstRunStep step)
+    {
+        Step = step;
+        save(this);
+    }
+}
+
+// What section 23 step 5 offers: the code made with the settings, or a new one for the devices
+// the person was shown.
+sealed class BackupOffer(Func<Task<DeviceInfo[]>> list, Func<string[], Task<string>> reissue)
+{
+    // What the core says when the folder holds other devices than the ones it was given.
+    const string DevicesChangedText = "not the ones that were shown";
+
+    public Task<DeviceInfo[]> Devices() => list();
+
+    // Devices with a record in the settings folder are the ones the core accepts as the keep list.
+    public static string[] Keep(IEnumerable<DeviceInfo> shown) => shown.Where(d => d.HasRecord).Select(d => d.Id).ToArray();
+
+    // Devices the new key would leave out because they have no record.
+    public static int WouldLose(IEnumerable<DeviceInfo> shown) => shown.Count(d => !d.HasRecord);
+
+    // The new code, or the devices as they are now when one joined or left since `shown` was read; the
+    // person sees that list before anything is reissued.
+    public async Task<(string? Code, DeviceInfo[]? Changed)> Reissue(DeviceInfo[] shown)
+    {
+        try
+        {
+            return (await reissue(Keep(shown)), null);
+        }
+        catch (CoreException.Sync e) when (e.detail.Contains(DevicesChangedText, StringComparison.Ordinal))
+        {
+            return (null, await list());
+        }
+    }
+}
+
+// Whether the first download is over, from the core's events: every folder that reported progress has
+// since been reported synced.
+sealed class DownloadWatch
+{
+    readonly HashSet<string> running = [];
+    bool anySynced;
+
+    public bool Finished => anySynced && running.Count == 0;
+
+    // The newest line of progress, for the Organize step to show while it waits.
+    public (uint Done, uint Total)? Latest { get; private set; }
+
+    public void Apply(CoreEvent e)
+    {
+        switch (e)
+        {
+            case CoreEvent.Progress p:
+                running.Add(Key(p.AccountId, p.Folder));
+                Latest = (p.Done, p.Total);
+                break;
+            case CoreEvent.FolderSynced s:
+                running.Remove(Key(s.AccountId, s.Folder));
+                anySynced = true;
+                break;
+        }
+    }
+
+    static string Key(string account, string folder) => account + "\n" + folder;
+}

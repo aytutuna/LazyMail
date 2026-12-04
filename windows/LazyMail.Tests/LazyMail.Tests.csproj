@@ -25,6 +25,8 @@
     <Compile Include="..\LazyMail.App\Theme\Accents.cs" />
     <Compile Include="..\LazyMail.App\Mail\AutomationScheduler.cs" />
     <Compile Include="..\LazyMail.App\Mail\EngineNotice.cs" />
+    <Compile Include="..\LazyMail.App\Mail\FirstRun.cs" />
+    <Compile Include="..\LazyMail.App\Mail\TodayCards.cs" />
     <Compile Include="..\LazyMail.App\Mail\OrganizeFlow.cs" />
     <Compile Include="..\LazyMail.App\Generated\*.cs" />
     <None Include="..\LazyMail.App\Strings\en-US\Resources.resw" Link="Resources.resw" CopyToOutputDirectory="PreserveNewest" />
