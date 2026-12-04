@@ -26,6 +26,10 @@ sealed class AboutSection(SettingsContext ctx) : SettingsSection(ctx, "SettingsA
         into.Children.Add(Link(ReportMail.To, $"mailto:{ReportMail.To}"));
         into.Children.Add(Link("alazy.ai", Website));
         into.Children.Add(Link(Strings.Get("AboutPrivacy"), PrivacyPage));
+        var notices = new HyperlinkButton { Content = Strings.Get("AboutNotices"), Padding = new Thickness(0) };
+        AutomationProperties.SetName(notices, notices.Content.ToString());
+        notices.Click += async (_, _) => await OpenNotices();
+        into.Children.Add(notices);
         into.Children.Add(Heading("AboutReport"));
         into.Children.Add(Note(Strings.Get("AboutReportBody")));
         into.Children.Add(Act("AboutReportButton", Report));
@@ -37,6 +41,12 @@ sealed class AboutSection(SettingsContext ctx) : SettingsSection(ctx, "SettingsA
         var link = new HyperlinkButton { Content = text, NavigateUri = new Uri(address), Padding = new Thickness(0) };
         AutomationProperties.SetName(link, text);
         return link;
+    }
+
+    static async Task OpenNotices()
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "THIRD-PARTY-NOTICES.txt");
+        if (File.Exists(file)) await Launcher.LaunchFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(file));
     }
 
     // The log is shown as it will be sent, so the person reads it before anything leaves this PC.
