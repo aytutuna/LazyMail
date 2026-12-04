@@ -80,7 +80,7 @@
                             Width="300"
                             ap:AutomationProperties.AutomationId="RulesArchiveSender" />
                         <Button
-                            x:Uid="ArchiveButton"
+                            x:Uid="ArchiveSenderButton"
                             ap:AutomationProperties.AutomationId="RulesArchive"
                             Click="OnArchive" />
                     </StackPanel>

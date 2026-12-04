@@ -571,7 +571,7 @@
   <data name="ArchiveIntro.Text" xml:space="preserve"><value>Moves all the Inbox mail from one sender to Archive. Flagged mail stays. You can undo it.</value></data>
   <data name="ArchiveSender.PlaceholderText" xml:space="preserve"><value>sender@example.com</value></data>
   <data name="ArchiveSender.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Sender to archive</value></data>
-  <data name="ArchiveButton.Content" xml:space="preserve"><value>Archive their mail</value></data>
+  <data name="ArchiveSenderButton.Content" xml:space="preserve"><value>Archive their mail</value></data>
   <data name="ArchivePrimary" xml:space="preserve"><value>Archive</value></data>
   <data name="ArchiveTitle" xml:space="preserve"><value>Archive mail from this sender?</value></data>
   <data name="ArchiveBody" xml:space="preserve"><value>{0} from {1} in the Inbox will move to {2}.</value></data>
