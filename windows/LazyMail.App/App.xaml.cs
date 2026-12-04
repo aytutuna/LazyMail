@@ -22,8 +22,6 @@ public partial class App : Application
     internal AutomationRunner? Automation { get; private set; }
 
     private MainWindow? window;
-
-    internal Window? Main => window;
     private Window? stopped;
 
     public App()
