@@ -77,6 +77,81 @@ test("a forward ends with an empty line after the box and sending drops the box"
   assert.deepEqual(JSON.parse(out), { empty: true, boxes: false });
 });
 
+const restore = (...names: string[]) => `import { ${names.join(", ")} } from ${JSON.stringify(join(process.cwd(), "src/quote.ts"))};`;
+
+const reopen = `
+  const reopen = (kind: "reply" | "forward", html: string) => {
+    const first = document.createElement("div");
+    document.body.append(first);
+    appendQuote(first, buildQuote(kind, { from: "a", to: ["b"], cc: [], date: "d", subject: "s", html }));
+    first.firstElementChild!.textContent = "my words";
+    const saved = first.cloneNode(true) as HTMLElement;
+    unwrapQuoteBoxes(saved);
+    trimTrailingLines(saved);
+    const again = document.createElement("div");
+    again.innerHTML = saved.innerHTML;
+    document.body.append(again);
+    restoreQuoteBoxes(again);
+    return { saved, again };
+  };
+`;
+const names = ["appendQuote", "buildQuote", "unwrapQuoteBoxes", "restoreQuoteBoxes", "trimTrailingLines"];
+
+test("a reopened reply gets its box back and the caret a line after it", { skip: !chrome }, async () => {
+  const out = await inChrome(
+    restore(...names) + reopen + `
+      const { saved, again } = reopen("reply", "<p>earlier</p>");
+      const box = again.querySelector("div[data-quote-box]")!;
+      document.body.textContent = JSON.stringify({
+        marks: saved.innerHTML.includes("data-quote"),
+        boxed: box.firstElementChild!.tagName,
+        earlier: box.textContent,
+        last: again.lastElementChild!.tagName + again.lastElementChild!.textContent,
+      });`,
+  );
+  assert.deepEqual(JSON.parse(out), { marks: false, boxed: "BLOCKQUOTE", earlier: "earlier", last: "P" });
+});
+
+test("a reopened forward boxes what follows its header", { skip: !chrome }, async () => {
+  const out = await inChrome(
+    restore(...names) + reopen + `
+      const { again } = reopen("forward", "<p>one</p><p>two</p>");
+      const box = again.querySelector("div[data-quote-box]")!;
+      document.body.textContent = JSON.stringify({
+        boxes: again.querySelectorAll("div[data-quote-box]").length,
+        inside: box.textContent,
+      });`,
+  );
+  assert.deepEqual(JSON.parse(out), { boxes: 1, inside: "onetwo" });
+});
+
+test("the person's own text leaves out the quote and its head", { skip: !chrome }, async () => {
+  const out = await inChrome(
+    restore("appendQuote", "buildQuote", "ownText") + `
+      const src = { from: "Ann", to: [], cc: [], date: "d", subject: "see attached", html: "<p>please find attached</p>" };
+      const body = document.createElement("div");
+      document.body.append(body);
+      appendQuote(body, buildQuote("forward", src));
+      body.firstElementChild!.textContent = "hello";
+      document.body.textContent = JSON.stringify(ownText(body));`,
+  );
+  assert.equal(JSON.parse(out), "hello");
+});
+
+test("empty lines at the end go and a picture stays", { skip: !chrome }, async () => {
+  const out = await inChrome(
+    restore("trimTrailingLines") + `
+      const a = document.createElement("div");
+      a.innerHTML = "<p>x</p><p><br></p><div></div> ";
+      trimTrailingLines(a);
+      const b = document.createElement("div");
+      b.innerHTML = '<p>x</p><p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></p>';
+      trimTrailingLines(b);
+      document.body.textContent = JSON.stringify([a.children.length, a.textContent, b.children.length]);`,
+  );
+  assert.deepEqual(JSON.parse(out), [1, "x", 2]);
+});
+
 // Decodes an 8-bit RGB or RGBA PNG into a function that tells whether a row is all white.
 function rowsOf(png: Buffer): { width: number; height: number; white: (y: number) => boolean } {
   const width = png.readUInt32BE(16);

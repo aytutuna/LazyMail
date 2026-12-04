@@ -19,9 +19,12 @@ const src: QuoteSource = {
 test("a reply quotes below an empty line with an attribution", () => {
   const html = buildQuote("reply", src);
   assert.ok(html.includes("On Mon, 2 Nov 2026 09:30, Ana &lt;ana@example.com&gt; wrote:"));
-  assert.ok(html.indexOf("wrote:") < html.indexOf("<blockquote"));
-  assert.ok(html.includes("<blockquote"));
-  assert.ok(html.includes("<p>See you at nine.</p></blockquote>"));
+  assert.ok(html.indexOf("wrote:") < html.indexOf("See you"));
+  // The indent is an element the editor builds, so the mail cannot close it early.
+  const reply = parts("reply", src);
+  assert.equal(reply.indent, true);
+  assert.equal(reply.body, "<p>See you at nine.</p>");
+  assert.ok(!html.includes("<blockquote"));
 });
 
 test("the box clips everything drawn inside it", () => {
@@ -44,6 +47,7 @@ test("a forward starts with the message header", () => {
   const html = buildQuote("forward", src);
   assert.ok(html.includes("---------- Forwarded message ----------<br>From: Ana &lt;ana@example.com&gt;<br>Date: Mon, 2 Nov 2026 09:30<br>Subject: Plans &amp; dates<br>To: me@example.org, Bo &lt;bo@example.org&gt;<br>Cc: cy@example.org</div>"));
   assert.ok(!html.includes("<blockquote"));
+  assert.equal(parts("forward", src).indent, false);
   assert.ok(html.endsWith("<p>See you at nine.</p>"));
 });
 

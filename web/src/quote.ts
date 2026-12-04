@@ -107,9 +107,12 @@ function header(src: QuoteSource, l: QuoteLabels): [string, string][] {
 export const QUOTE_BOX_STYLE = "contain:paint;overflow:auto;isolation:isolate;position:relative";
 
 // The attribution or forward header, which stays outside the box, and the quoted
-// mail for the inside of it. The box itself is an element the body is parsed
-// into, so stray closing tags in the mail cannot end it early.
-export type QuoteParts = { head: string; body: string };
+// mail for the inside of it. The box, and for a reply the indented blockquote
+// inside it, are elements the body is parsed into, so stray closing tags in the
+// mail cannot end them early.
+export type QuoteParts = { head: string; body: string; indent: boolean };
+
+const REPLY_INDENT_STYLE = "margin:0 0 0 0.5em;padding-left:1em;border-left:2px solid #c7c7cc";
 
 export function buildQuote(kind: QuoteKind, src: QuoteSource, l: QuoteLabels = englishLabels): QuoteParts {
   const body = stripActive(src.html);
@@ -117,35 +120,98 @@ export function buildQuote(kind: QuoteKind, src: QuoteSource, l: QuoteLabels = e
     const rows = header(src, l)
       .map(([k, v]) => `${escapeHtml(k)}: ${escapeHtml(v)}`)
       .join("<br>");
-    return { head: `<div>---------- ${escapeHtml(l.forwarded)} ----------<br>${rows}</div><br>`, body };
+    return { head: `<div>---------- ${escapeHtml(l.forwarded)} ----------<br>${rows}</div><br>`, body, indent: false };
   }
   const attribution = escapeHtml(l.wrote(src.date, src.from));
-  return {
-    head: `<p>${attribution}</p>`,
-    body: `<blockquote style="margin:0 0 0 0.5em;padding-left:1em;border-left:2px solid #c7c7cc">${body}</blockquote>`,
-  };
+  return { head: `<p>${attribution}</p>`, body, indent: true };
 }
 
-// An empty line to type in before the quote and another after it, so the
-// caret can leave the box at its end.
-export function appendQuote(body: HTMLElement, quote: QuoteParts): void {
-  const head = document.createElement("div");
-  head.innerHTML = quote.head;
+function emptyLine(): HTMLElement {
+  const p = document.createElement("p");
+  p.append(document.createElement("br"));
+  return p;
+}
+
+function newBox(): HTMLElement {
   const box = document.createElement("div");
   box.setAttribute("style", QUOTE_BOX_STYLE);
   box.dataset.quoteBox = "";
-  box.innerHTML = quote.body;
-  const line = () => {
-    const p = document.createElement("p");
-    p.append(document.createElement("br"));
-    return p;
-  };
-  body.append(line(), ...head.childNodes, box, line());
+  return box;
 }
 
-// The box only contains the quote while editing; it must not go out.
+// An empty line to type in before the quote and another after it, so the
+// caret can leave the box at its end. The head is marked so the person's own
+// words can be told from it.
+export function appendQuote(body: HTMLElement, quote: QuoteParts): void {
+  const head = document.createElement("div");
+  head.dataset.quoteHead = "";
+  head.innerHTML = quote.head;
+  const box = newBox();
+  if (quote.indent) {
+    const indented = document.createElement("blockquote");
+    indented.setAttribute("style", REPLY_INDENT_STYLE);
+    indented.innerHTML = quote.body;
+    box.append(indented);
+  } else {
+    box.innerHTML = quote.body;
+  }
+  body.append(emptyLine(), head, box, emptyLine());
+}
+
+// A draft that is opened again has lost its boxes, since they never go out. A reply
+// is found by its blockquote and a forward by the dashed line of its header, and
+// everything after that up to the closing empty line is the quoted mail.
+export function restoreQuoteBoxes(body: HTMLElement): void {
+  boxQuotedParts(body);
+  // The caret needs a line to stand on after a quote at the very end.
+  if (body.lastElementChild?.matches("div[data-quote-box]")) body.append(emptyLine());
+}
+
+function boxQuotedParts(body: HTMLElement): void {
+  const forward = [...body.children].find((c) => c.tagName === "DIV" && /^-{5,} .+ -{5,}/.test(c.textContent ?? ""));
+  if (forward) {
+    forward.setAttribute("data-quote-head", "");
+    const rest: ChildNode[] = [];
+    for (let n = forward.nextSibling; n; n = n.nextSibling) rest.push(n);
+    while (rest.length > 0 && isEmptyLine(rest[rest.length - 1])) rest.pop();
+    // The line break that ends the header belongs to it.
+    while (rest.length > 0 && rest[0].nodeName === "BR") rest.shift();
+    if (rest.length === 0) return;
+    const box = newBox();
+    rest[0].before(box);
+    box.append(...rest);
+    return;
+  }
+  for (const child of [...body.children]) {
+    if (child.tagName !== "BLOCKQUOTE") continue;
+    const box = newBox();
+    child.replaceWith(box);
+    box.append(child);
+  }
+}
+
+function isEmptyLine(n: ChildNode): boolean {
+  return n.nodeType === Node.TEXT_NODE ? (n.textContent ?? "").trim() === "" : n instanceof HTMLElement && n.textContent === "" && !n.querySelector("img, hr, table");
+}
+
+// Empty lines the person left at the end go out as nothing, apart from the one
+// the editor keeps for typing.
+export function trimTrailingLines(root: HTMLElement): void {
+  while (root.lastChild && isEmptyLine(root.lastChild)) root.lastChild.remove();
+}
+
+// The box only contains the quote while editing, and the head mark is only for
+// the editor; neither goes out.
 export function unwrapQuoteBoxes(root: HTMLElement): void {
   for (const box of root.querySelectorAll("div[data-quote-box]")) box.replaceWith(...box.childNodes);
+  for (const head of root.querySelectorAll("div[data-quote-head]")) head.replaceWith(...head.childNodes);
+}
+
+// What the person wrote, without the quoted mail or the line that introduces it.
+export function ownText(body: HTMLElement): string {
+  const copy = body.cloneNode(true) as HTMLElement;
+  for (const part of copy.querySelectorAll("div[data-quote-box], div[data-quote-head]")) part.remove();
+  return copy.textContent ?? "";
 }
 
 export function buildQuotePlain(kind: QuoteKind, src: QuoteSource, l: QuoteLabels = englishLabels): string {

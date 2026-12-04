@@ -19,8 +19,9 @@ export type ToPage =
 
 // What a page tells the host.
 export type ToHost =
-  | { type: "content"; id: string; format: Format; html: string; text: string }
+  | { type: "content"; id: string; format: Format; html: string; text: string; typed: string }
   | { type: "paste-html"; html: string }
+  | { type: "paste-image" }
   | { type: "changed" };
 
 export const MAX_TEXT = 16 * 1024 * 1024;
@@ -117,13 +118,16 @@ export function parseToHost(data: unknown): Parsed<ToHost> {
       const f = format(o.format);
       const html = str(o.html);
       const text = str(o.text);
-      if (id === null || f === null || html === null || text === null) return invalid;
-      return { ok: true, msg: { type: "content", id, format: f, html, text } };
+      const typed = str(o.typed ?? "");
+      if (id === null || f === null || html === null || text === null || typed === null) return invalid;
+      return { ok: true, msg: { type: "content", id, format: f, html, text, typed } };
     }
     case "paste-html": {
       const html = str(o.html);
       return html === null ? refuse(o.html) : { ok: true, msg: { type: "paste-html", html } };
     }
+    case "paste-image":
+      return { ok: true, msg: { type: "paste-image" } };
     case "changed":
       return { ok: true, msg: { type: "changed" } };
     default:

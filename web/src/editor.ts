@@ -1,7 +1,7 @@
 import { listen, MAX_TEXT, send, type Format, type ToPage } from "./host.ts";
 import { escapeAttr, escapeHtml } from "./markup.ts";
 import { linkTarget } from "./links.ts";
-import { appendQuote, buildQuote, buildQuotePlain, stripActive, unwrapQuoteBoxes } from "./quote.ts";
+import { appendQuote, buildQuote, buildQuotePlain, ownText, restoreQuoteBoxes, stripActive, trimTrailingLines, unwrapQuoteBoxes } from "./quote.ts";
 import { htmlToText, plainToHtml, toFlowed } from "./text.ts";
 
 type SetContent = Extract<ToPage, { type: "set-content" }>;
@@ -112,6 +112,8 @@ function start(root: HTMLElement): void {
     }
     const text = data.getData("text/plain");
     if (text) exec("insertText", false, text);
+    // A picture on its own is an attachment; the host reads it from the clipboard.
+    else if (!html && [...data.items].some((i) => i.kind === "file" && i.type.startsWith("image/"))) send({ type: "paste-image" });
   };
   const markLanding = () => {
     const sel = getSelection();
@@ -150,6 +152,7 @@ function start(root: HTMLElement): void {
     } else {
       body.innerHTML = stripActive(msg.html);
       if (msg.quote) appendQuote(body, buildQuote(msg.quote.kind, msg.quote));
+      else restoreQuoteBoxes(body);
     }
     signature.innerHTML = stripActive(msg.signature);
     signature.hidden = msg.signature === "";
@@ -164,18 +167,27 @@ function start(root: HTMLElement): void {
     }
   };
 
+  // The lines the person wrote: quoted lines and a forwarded message are left out.
+  const typedPlain = (text: string) => {
+    const lines = text.split("\n");
+    const forwarded = lines.findIndex((l) => /^-{5,} .+ -{5,}$/.test(l));
+    return (forwarded < 0 ? lines : lines.slice(0, forwarded)).filter((l) => !l.startsWith(">")).join("\n");
+  };
+
   const content = (id: string) => {
     dirty = false;
     const sig = signature.hidden ? "" : stripActive(signature.innerHTML);
     if (format === "plain") {
       const text = body.innerText.replace(/\r\n?/g, "\n").replace(/ /g, " ").replace(/ +$/gm, "");
       const withSig = sig ? `${text}\n-- \n${htmlToText(sig)}` : text;
-      send({ type: "content", id, format, html: plainToHtml(withSig), text: toFlowed(withSig) });
+      send({ type: "content", id, format, html: plainToHtml(withSig), text: toFlowed(withSig), typed: typedPlain(text) });
     } else {
       const copy = body.cloneNode(true) as HTMLElement;
+      const typed = ownText(copy);
       unwrapQuoteBoxes(copy);
+      trimTrailingLines(copy);
       const html = stripActive(copy.innerHTML) + sig;
-      send({ type: "content", id, format, html, text: htmlToText(html) });
+      send({ type: "content", id, format, html, text: htmlToText(html), typed });
     }
   };
 

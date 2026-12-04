@@ -57,6 +57,13 @@ test("messages to the host", () => {
   assert.equal(parseToHost({ type: "loaded", id: "1" }).ok, false);
 });
 
+test("content carries what the person typed, and an image paste has no payload", () => {
+  const r = parseToHost({ type: "content", id: "1", format: "rich", html: "<p>a</p>", text: "a", typed: "a" });
+  assert.ok(r.ok && r.msg.type === "content" && r.msg.typed === "a");
+  assert.equal(parseToHost({ type: "content", id: "1", format: "rich", html: "", text: "", typed: 3 }).ok, false);
+  assert.deepEqual(parseToHost({ type: "paste-image" }), { ok: true, msg: { type: "paste-image" } });
+});
+
 test("set-content takes a null quote", () => {
   const r = parseToPage({ type: "set-content", format: "rich", html: "<p>x</p>", quote: null });
   assert.equal(r.ok, true);
