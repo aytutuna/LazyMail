@@ -87,9 +87,9 @@ sealed class MailView : UserControl
         {
             if (at is not ScrollViewer scroller) continue;
             var props = e.GetCurrentPoint(this).Properties;
-            var delta = props.MouseWheelDelta;
-            if (props.IsHorizontalMouseWheel) scroller.ChangeView(scroller.HorizontalOffset + delta, null, null, true);
-            else scroller.ChangeView(null, scroller.VerticalOffset - delta, null, true);
+            // A sideways wheel is left for the email's own view.
+            if (props.IsHorizontalMouseWheel) return;
+            scroller.ChangeView(null, scroller.VerticalOffset - props.MouseWheelDelta, null, true);
             e.Handled = true;
             return;
         }
