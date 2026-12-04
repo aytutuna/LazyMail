@@ -580,3 +580,60 @@ fn organize_propose_leaves_mail_that_came_after_the_estimate_for_the_next_run() 
     let all = core.organize_propose(id, Some(late.through)).unwrap();
     assert!(all.len() > list.len());
 }
+
+#[test]
+fn the_demo_account_undoes_a_rule_a_label_and_a_sender_archive() {
+    let dir = TempDir::new().unwrap();
+    let time = Time::now();
+    let (core, id) = demo(&dir, &time, 60);
+    core.rule_save(flag_rule("friends.example.test")).unwrap();
+    core.automation_pass(id.clone()).unwrap();
+    time.advance_secs(DAY);
+    core.seed_demo_mailbox(id.clone(), 30).unwrap();
+    let pass = core.automation_pass(id.clone()).unwrap();
+    assert!(pass.rules.unwrap().changed > 0);
+
+    let rows = core.rules_undo_rows(id.clone()).unwrap();
+    assert!(!rows.is_empty());
+    assert_eq!(
+        core.rules_undo(id.clone(), rows[0].entry_id).unwrap(),
+        lazymail_core::UndoResult::Restored
+    );
+    assert_eq!(
+        core.rules_undo_rows(id.clone()).unwrap().len(),
+        rows.len() - 1
+    );
+
+    let inbox_id = core
+        .folders(id.clone())
+        .unwrap()
+        .into_iter()
+        .find(|f| f.role.as_deref() == Some("inbox"))
+        .unwrap()
+        .id;
+    let first = core
+        .messages(id.clone(), MailView::Folder { id: inbox_id }, 0, 5000)
+        .unwrap()
+        .into_iter()
+        .find(|m| !m.flags.flagged)
+        .unwrap();
+    core.edit_label(id.clone(), first.id, "Trips".into(), true)
+        .unwrap();
+    let own = core.action_undo_rows(id.clone()).unwrap();
+    assert_eq!(own.len(), 1);
+    assert_eq!(own[0].action, lazymail_core::ActionKind::LabelAdd);
+    assert_eq!(
+        core.action_undo(id.clone(), own[0].entry_id).unwrap(),
+        lazymail_core::UndoResult::Restored
+    );
+    assert!(core.action_undo_rows(id.clone()).unwrap().is_empty());
+
+    let inbox = in_folder(&core, &id, "inbox");
+    let offer = core
+        .archive_offer(id.clone(), first.from_addr.clone())
+        .unwrap();
+    assert!(offer.count > 0);
+    let done = core.archive_sender(id.clone(), first.from_addr).unwrap();
+    assert_eq!(done.moved, offer.count);
+    assert_eq!(in_folder(&core, &id, "inbox"), inbox - offer.count as usize);
+}

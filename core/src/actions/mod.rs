@@ -375,6 +375,16 @@ impl Shared {
         let acc = self.account(account_id)?;
         refuse_settings(&acc.store, message_id)?;
         let had = acc.store.lock().unwrap().labels(message_id)?;
+        #[cfg(feature = "dev-fixture")]
+        let done = if acc.mode() == MailAccess::None {
+            let mut ops = crate::fixture::LocalOps { store: &acc.store };
+            ops.set_label(message_id, label, on).await
+        } else {
+            on_server!(self, acc, ImapOps, GraphOps, |ops| ops
+                .set_label(message_id, label, on)
+                .await)
+        };
+        #[cfg(not(feature = "dev-fixture"))]
         let done = on_server!(self, acc, ImapOps, GraphOps, |ops| ops
             .set_label(message_id, label, on)
             .await);
@@ -675,7 +685,14 @@ impl Shared {
             expires: outer.expires,
         };
         let done = match acc.mode() {
-            MailAccess::None => local_revert(&acc.store, &inner, now),
+            MailAccess::None if inner.kind == UNDO_GRAPH_MOVE => {
+                local_revert(&acc.store, &inner, now)
+            }
+            #[cfg(feature = "dev-fixture")]
+            MailAccess::None => {
+                let mut ops = crate::fixture::LocalOps { store: &acc.store };
+                revert_action(&acc.store, &mut ops, &inner, &action, now).await
+            }
             _ => {
                 on_server!(self, acc, ImapOps, GraphOps, |ops| revert_action(
                     &acc.store, &mut ops, &inner, &action, now

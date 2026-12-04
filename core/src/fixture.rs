@@ -63,7 +63,7 @@ impl FixtureState {
 }
 
 /// What rules do to the mail of an account with no server: the changes go to the local store
-/// only. They leave no Undo rows, and a rule that writes a draft or files by Gmail label is
+/// only. Moves leave no Undo rows, and a rule that writes a draft or files by Gmail label is
 /// refused.
 pub(crate) struct LocalOps<'a> {
     pub store: &'a Mutex<Store>,

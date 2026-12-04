@@ -384,6 +384,17 @@ impl Shared {
             .undo_entry(entry_id, now)?
             .filter(|e| RULE_UNDO_KINDS.contains(&e.kind.as_str()))
             .ok_or_else(|| crate::error::not_found("undo entry"))?;
+        #[cfg(feature = "dev-fixture")]
+        let done = if acc.mode() == MailAccess::None {
+            let mut ops = crate::fixture::LocalOps { store: &acc.store };
+            lazymail_rules::revert(&acc.store, &mut ops, &entry, now).await
+        } else {
+            on_server!(self, acc, ImapOps, GraphOps, |ops| lazymail_rules::revert(
+                &acc.store, &mut ops, &entry, now
+            )
+            .await)
+        };
+        #[cfg(not(feature = "dev-fixture"))]
         let done = on_server!(self, acc, ImapOps, GraphOps, |ops| lazymail_rules::revert(
             &acc.store, &mut ops, &entry, now
         )
@@ -716,6 +727,16 @@ impl Shared {
             gmail,
         ))?;
         let now = self.now();
+        #[cfg(feature = "dev-fixture")]
+        let report = if acc.mode() == MailAccess::None {
+            let mut ops = crate::fixture::LocalOps { store: &acc.store };
+            lazymail_rules::archive(&plan, &mut ops, now).await
+        } else {
+            on_server!(self, acc, ImapOps, GraphOps, |ops| {
+                lazymail_rules::archive(&plan, &mut ops, now).await
+            })
+        };
+        #[cfg(not(feature = "dev-fixture"))]
         let report = on_server!(self, acc, ImapOps, GraphOps, |ops| {
             lazymail_rules::archive(&plan, &mut ops, now).await
         });
