@@ -47,7 +47,7 @@ jobs:
     uses: aytutuna/SharedKit/.github/workflows/notices.yml@3765e4c1c2fbfa094bcc84faec2cf542fa06322f
     with:
       kit-ref: 3765e4c1c2fbfa094bcc84faec2cf542fa06322f
-      notices-args: |
+      notices-args: |-
         --name
         Alazy
         --cargo
