@@ -23,7 +23,9 @@ static class UndoList
         IEnumerable<ActionUndoRow> own,
         IEnumerable<UndoRun> organizer,
         IEnumerable<RuleUndoRow> rules) =>
-        own.Select(r => new UndoItem(UndoSource.Own, r.EntryId, OwnKey(r.Action), r.Created, r.MessageId))
+        own.Select(r => r.Action == ActionKind.ArchiveSender
+            ? new UndoItem(UndoSource.Own, r.EntryId, OwnKey(r.Action), r.Created, Moves: r.Count)
+            : new UndoItem(UndoSource.Own, r.EntryId, OwnKey(r.Action), r.Created, r.MessageId))
             .Concat(organizer.Select(r => new UndoItem(UndoSource.Organizer, r.Run, "UndoOrganizerRun", r.Created, Moves: r.Moves, Labels: r.Labels)))
             .Concat(rules.Select(r => new UndoItem(UndoSource.Rule, r.EntryId, RuleKey(r.Kind), r.Created)))
             .OrderByDescending(i => i.Created)
@@ -34,6 +36,7 @@ static class UndoList
         ActionKind.Move => "UndoOwnMove",
         ActionKind.Archive => "UndoOwnArchive",
         ActionKind.Trash => "UndoOwnTrash",
+        ActionKind.ArchiveSender => "UndoOwnArchiveSender",
         ActionKind.LabelAdd => "UndoOwnLabelAdd",
         _ => "UndoOwnLabelRemove",
     };

@@ -44,6 +44,9 @@ sealed class RuleDraft
     {
         var kinds = rule.Actions.Select(a => a.GetType()).ToList();
         if (kinds.Distinct().Count() != kinds.Count) return null;
+        // The form holds each list as text cut at commas, so an entry with one could not come back whole.
+        var lists = new[] { rule.Conditions.From, rule.Conditions.To, rule.Conditions.Subject, rule.Conditions.Words };
+        if (lists.SelectMany(l => l).Any(e => e.AsSpan().IndexOfAny(",\r\n") >= 0)) return null;
         var draft = new RuleDraft
         {
             Id = rule.Id,

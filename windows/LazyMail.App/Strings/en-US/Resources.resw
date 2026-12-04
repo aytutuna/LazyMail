@@ -397,6 +397,7 @@
   <data name="UndoOwnMove" xml:space="preserve"><value>You moved a message</value></data>
   <data name="UndoOwnArchive" xml:space="preserve"><value>You archived a message</value></data>
   <data name="UndoOwnTrash" xml:space="preserve"><value>You deleted a message</value></data>
+  <data name="UndoOwnArchiveSender" xml:space="preserve"><value>You archived {0} from one sender</value></data>
   <data name="UndoOwnLabelAdd" xml:space="preserve"><value>You put a label on a message</value></data>
   <data name="UndoOwnLabelRemove" xml:space="preserve"><value>You took a label off a message</value></data>
   <data name="UndoOrganizerRun" xml:space="preserve"><value>The organizer made {0} and {1}</value></data>
@@ -509,7 +510,7 @@
   <data name="ArchiveNothing" xml:space="preserve"><value>No mail from {0} in the Inbox.</value></data>
   <data name="ArchiveDone" xml:space="preserve"><value>Archived {0}. Could not move {1}.</value></data>
   <data name="DigestHeading.Text" xml:space="preserve"><value>Newsletter digest</value></data>
-  <data name="DigestIntro.Text" xml:space="preserve"><value>The day's newsletters with a short summary each. Alazy reads them on your main computer, once a day, and only when it is plugged in.</value></data>
+  <data name="DigestIntro.Text" xml:space="preserve"><value>The day's newsletters with a short summary each. Alazy reads them on your main computer, when you build it, and only when it is plugged in.</value></data>
   <data name="DigestDay.Header" xml:space="preserve"><value>Day</value></data>
   <data name="DigestDay.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Day of the digest</value></data>
   <data name="DigestBuildButton.Content" xml:space="preserve"><value>Make today's digest</value></data>

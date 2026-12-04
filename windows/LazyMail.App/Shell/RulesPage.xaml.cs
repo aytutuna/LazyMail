@@ -101,9 +101,12 @@ public sealed partial class RulesPage : Page
         NoRules.Visibility = rules.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         RuleRows.Children.Clear();
         ServerChoices.Children.Clear();
+        var address = accounts.FirstOrDefault(a => a.Id == accountId)?.Address ?? "";
         foreach (var rule in rules)
         {
             RuleRows.Children.Add(RuleRow(rule));
+            // The server of one account only takes the rules that are only for that account.
+            if (!string.Equals(rule.Conditions.AccountAddress, address, StringComparison.OrdinalIgnoreCase)) continue;
             var choice = new CheckBox { Content = rule.Name, IsChecked = rule.OnServer, Tag = rule.Id };
             AutomationProperties.SetName(choice, string.Format(Strings.Get("ServerChoiceName"), rule.Name));
             ServerChoices.Children.Add(choice);
@@ -227,7 +230,7 @@ public sealed partial class RulesPage : Page
     {
         var id = accountId;
         var chosen = ServerChoices.Children.OfType<CheckBox>().Where(c => c.IsChecked == true).Select(c => (string)c.Tag).ToArray();
-        var release = rules.Where(r => r.OnServer && !chosen.Contains(r.Id)).Select(r => r.Id).ToArray();
+        var release = ServerChoices.Children.OfType<CheckBox>().Where(c => c.IsChecked != true && rules.Any(r => r.Id == (string)c.Tag && r.OnServer)).Select(c => (string)c.Tag).ToArray();
         var plan = await host.Read(core => core.RulesServerPlan(id, chosen, release));
         var body = new StackPanel { Spacing = 6 };
         body.Children.Add(Text(plan.Rules.Length == 0 ? Strings.Get("PlanNoRules") : string.Format(Strings.Get("PlanRules"), string.Join(", ", plan.Rules))));
@@ -361,7 +364,8 @@ public sealed partial class RulesPage : Page
     static string HostOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.IdnHost : url;
 
     // Building today's digest sends newsletter text to the digest engine. Hosted AI is explained
-    // once per account and an own cloud key every time (promise 4); a local engine needs no notice.
+    // once per account, apart from Organize's notice since the mail differs, and an own cloud key
+    // every time (promise 4); a local engine needs no notice.
     void OnDigestBuild(object sender, RoutedEventArgs e) => _ = Run(async () =>
     {
         var id = accountId;
@@ -370,7 +374,7 @@ public sealed partial class RulesPage : Page
         var engineId = tasks.FirstOrDefault(t => t.Task == "digest")?.EngineId ?? "hosted";
         var engine = (await host.Read(core => core.AiEngines())).FirstOrDefault(x => x.Id == engineId);
         var kind = engine?.Class ?? AiEngineClass.Hosted;
-        var seenKey = EngineNotice.SeenKey(kind, address);
+        var seenKey = EngineNotice.DigestSeenKey(kind, address);
         if (EngineNotice.Needed(kind, seenKey is not null && settings.Get(seenKey, false)) == NoticeStep.Ask)
         {
             var recipient = kind == AiEngineClass.Hosted || engine is null ? Strings.Get("RecipientHostedModel") : engine.Label;

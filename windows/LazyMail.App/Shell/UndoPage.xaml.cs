@@ -106,9 +106,12 @@ public sealed partial class UndoPage : Page
     static string Describe(UndoItem item, string? subject)
     {
         var when = PageParts.When(item.Created);
-        var what = item.Source == UndoSource.Organizer
-            ? string.Format(Strings.Get(item.Key), Count("Moves", item.Moves), Count("Labels", item.Labels))
-            : Strings.Get(item.Key);
+        var what = item.Source switch
+        {
+            UndoSource.Organizer => string.Format(Strings.Get(item.Key), Count("Moves", item.Moves), Count("Labels", item.Labels)),
+            UndoSource.Own when item.Moves > 0 => string.Format(Strings.Get(item.Key), Count("Messages", item.Moves)),
+            _ => Strings.Get(item.Key),
+        };
         return subject is null || subject == ""
             ? string.Format(Strings.Get("UndoLine"), what, when)
             : string.Format(Strings.Get("UndoLineOf"), what, subject, when);

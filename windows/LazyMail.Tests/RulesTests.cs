@@ -43,6 +43,21 @@ public class RulesTests
     }
 
     [Fact]
+    public void A_rule_with_a_comma_in_a_condition_is_not_offered_for_editing()
+    {
+        var rule = Rule(Conditions(["Invoice, March"]), new RuleAction.Flag());
+        Assert.Null(RuleDraft.Of(rule));
+    }
+
+    [Fact]
+    public void A_sender_archive_is_one_line_with_its_count()
+    {
+        var own = new[] { new ActionUndoRow(31, ActionKind.ArchiveSender, 9, 300, 400, 900) };
+        var item = Assert.Single(UndoList.Merge(own, [], []));
+        Assert.Equal(("UndoOwnArchiveSender", 300u, 0L), (item.Key, item.Moves, item.MessageId));
+    }
+
+    [Fact]
     public void A_new_rule_says_what_is_missing_in_order()
     {
         var draft = new RuleDraft();
@@ -109,8 +124,8 @@ public class RulesTests
     {
         var own = new[]
         {
-            new ActionUndoRow(11, ActionKind.Archive, 5, 300, 900),
-            new ActionUndoRow(12, ActionKind.LabelRemove, 6, 100, 900),
+            new ActionUndoRow(11, ActionKind.Archive, 5, 1, 300, 900),
+            new ActionUndoRow(12, ActionKind.LabelRemove, 6, 1, 100, 900),
         };
         var organizer = new[] { new UndoRun(7, 12, 3, 200) };
         var rules = new[] { new RuleUndoRow(21, "rule-flags", 400, 900), new RuleUndoRow(22, "undo-imap-move", 50, 900) };

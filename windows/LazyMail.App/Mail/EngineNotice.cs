@@ -19,6 +19,9 @@ static class EngineNotice
     public static string? SeenKey(AiEngineClass engine, string address) =>
         engine == AiEngineClass.Hosted ? LocalKeys.OrganizeNotice + "hosted." + address.ToLowerInvariant() : null;
 
+    public static string? DigestSeenKey(AiEngineClass engine, string address) =>
+        engine == AiEngineClass.Hosted ? LocalKeys.DigestNotice + "hosted." + address.ToLowerInvariant() : null;
+
     // Hosted AI is explained once per account; the person's own cloud key shows its cost before
     // every request.
     public static NoticeStep Needed(AiEngineClass engine, bool seenBefore) => engine switch
