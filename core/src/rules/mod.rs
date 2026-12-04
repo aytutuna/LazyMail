@@ -35,6 +35,15 @@ const RULE_UNDO_KINDS: [&str; 6] = [
 const PROPOSE_TASK: &str = "rules";
 const DIGEST_TASK: &str = "digest";
 
+/// The ids of `ids` that are rules only for this address. A rule for every account, or for
+/// another one, is not this account's server's to take or give back.
+fn only_for(set: &RuleSet, address: &str, ids: &[String]) -> Vec<String> {
+    ids.iter()
+        .filter(|id| set.get(id).is_some_and(|r| r.only_for(address)))
+        .cloned()
+        .collect()
+}
+
 #[derive(Default)]
 pub(crate) struct RulesState {
     /// Tests run ManageSieve on a port of their own.
@@ -494,8 +503,13 @@ impl Shared {
         release: &[String],
     ) -> Result<ServerRulesPlan> {
         let acc = self.account(account_id)?;
-        let kind = self.rules_server_kind(&acc).await?;
         let set = self.rule_set().await?;
+        let (chosen, release) = (
+            only_for(&set, &acc.address(), chosen),
+            only_for(&set, &acc.address(), release),
+        );
+        let (chosen, release) = (&chosen[..], &release[..]);
+        let kind = self.rules_server_kind(&acc).await?;
         let plan = self.server_plan(&acc, kind, &set, chosen, release)?;
         let mut back_to_computer = plan.back_to_computer;
         back_to_computer.extend(
@@ -534,6 +548,11 @@ impl Shared {
         let acc = self.account(account_id)?;
         let kind = self.rules_server_kind(&acc).await?;
         let mut set = self.rule_set().await?;
+        let (chosen, release) = (
+            only_for(&set, &acc.address(), chosen),
+            only_for(&set, &acc.address(), release),
+        );
+        let (chosen, release) = (&chosen[..], &release[..]);
         let plan = self.server_plan(&acc, kind, &set, chosen, release)?;
         let key = Written::setting_key(&acc.address());
         let mut written = match self.setting(&key).await? {
@@ -858,5 +877,35 @@ impl Shared {
         let acc = self.account(account_id)?;
         let days = acc.store.lock().unwrap().digest_days(limit as usize)?;
         Ok(days)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lazymail_rules::{Action, Conditions};
+
+    use super::*;
+
+    fn rule(name: &str, account: Option<&str>) -> Rule {
+        let conditions = Conditions {
+            from: vec!["news.example".into()],
+            account: account.map(str::to_string),
+            ..Conditions::default()
+        };
+        Rule::new(name, conditions, vec![Action::Flag])
+    }
+
+    #[test]
+    fn a_server_only_hears_of_the_rules_that_are_only_for_its_account() {
+        let mut set = RuleSet::default();
+        let a = rule("For a", Some("a@x.example"));
+        let b = rule("For b", Some("b@x.example"));
+        let all = rule("For all", None);
+        let ids = [a.id.clone(), b.id.clone(), all.id.clone()];
+        for r in [a.clone(), b, all] {
+            set.save(r).unwrap();
+        }
+        assert_eq!(only_for(&set, "A@x.example", &ids), vec![a.id]);
+        assert!(only_for(&set, "c@x.example", &ids).is_empty());
     }
 }
