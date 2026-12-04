@@ -59,6 +59,9 @@ function Set-Text($element, [string] $value) {
     $element.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($value)
 }
 
+# An empty status line is not in the tree at all.
+function Status-Of($window) { $e = By-Id $window 'ComposeStatus'; if ($e) { $e.Current.Name } else { '' } }
+
 function Value-Of($window, [string] $id) {
     (By-Id $window $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
 }
@@ -115,13 +118,13 @@ try {
     Set-Text (By-Id $compose 'ComposeTo') 'ann@example.test, bob@example.test'
     Set-Text (By-Id $compose 'ComposeSubject') 'Plan for Friday'
     # The draft is saved on its own a few seconds after the last change.
-    $saved = Wait-Until { $t = (By-Id $compose 'ComposeStatus').Current.Name; if ($t -match '^Draft saved at') { $t } } 'the autosaved draft' 40
+    $saved = Wait-Until { $t = (Status-Of $compose); if ($t -match '^Draft saved at') { $t } } 'the autosaved draft' 40
     Write-Host "status: $saved"
 
     # A bad address is refused with the reason, and nothing is sent.
     Set-Text (By-Id $compose 'ComposeTo') 'not an address'
     Press-Id $compose 'ComposeSend'
-    Wait-Until { $t = (By-Id $compose 'ComposeStatus').Current.Name; if ($t -match 'is not an email address') { $t } } 'the bad address note' 30 | Out-Null
+    Wait-Until { $t = (Status-Of $compose); if ($t -match 'is not an email address') { $t } } 'the bad address note' 30 | Out-Null
     Set-Text (By-Id $compose 'ComposeTo') 'ann@example.test, bob@example.test'
 
     Press-Id $compose 'ComposeSend'
