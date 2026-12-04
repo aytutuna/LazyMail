@@ -179,7 +179,7 @@ try {
     Start-Sleep -Seconds 2
 
     # The Undo page lists the three kinds and puts one of each back.
-    Open-Page $window 'Undo' 'UndoRows'
+    Open-Page $window 'Undo' 'UndoOwn'
     foreach ($pattern in '^The organizer made \d+ moves? and \d+ labels?', '^A rule changed whether a message is read or flagged', '^You moved a message', '^You put a label on a message') {
         Wait-Until { Text-Like $window $pattern } "an Undo line like '$pattern'" 30 | Out-Null
     }
