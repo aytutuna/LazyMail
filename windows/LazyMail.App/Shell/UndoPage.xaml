@@ -1,0 +1,40 @@
+<Page
+    x:Class="LazyMail.UndoPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ap="using:Microsoft.UI.Xaml.Automation">
+    <ScrollViewer x:Name="Scroller" Padding="{StaticResource AlazyPagePadding}">
+        <StackPanel Margin="0,0,0,12" Spacing="10" MaxWidth="860" HorizontalAlignment="Left">
+            <TextBlock x:Uid="UndoTitle" Style="{StaticResource AlazyTitle}" Margin="2,0,0,4" />
+            <ComboBox
+                x:Name="AccountPicker"
+                x:Uid="UndoAccount"
+                Visibility="Collapsed"
+                ap:AutomationProperties.AutomationId="UndoAccount"
+                SelectionChanged="OnAccountChanged" />
+            <InfoBar
+                x:Name="Problem"
+                x:Uid="UndoProblem"
+                Severity="Error"
+                ap:AutomationProperties.AutomationId="UndoProblem" />
+            <Border Style="{StaticResource AlazyCard}" Padding="{StaticResource AlazyCardPadding}">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="UndoIntro" Style="{StaticResource AlazyBodySecondary}" />
+                    <TextBlock
+                        x:Name="Status"
+                        Style="{StaticResource AlazyBody}"
+                        ap:AutomationProperties.AutomationId="UndoStatus" />
+                    <TextBlock
+                        x:Name="Empty"
+                        x:Uid="UndoEmpty"
+                        Style="{StaticResource AlazyBody}"
+                        ap:AutomationProperties.AutomationId="UndoEmpty" />
+                    <StackPanel
+                        x:Name="Rows"
+                        Spacing="4"
+                        ap:AutomationProperties.AutomationId="UndoRows" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

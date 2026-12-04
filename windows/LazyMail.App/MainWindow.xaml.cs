@@ -13,6 +13,7 @@ public sealed partial class MainWindow : Window
 {
     readonly LocalSettings settings;
     SettingsWindow? settingsWindow;
+    Microsoft.UI.Dispatching.DispatcherQueueTimer? toastTimer;
 
     internal CoreHost Host { get; }
 
@@ -32,12 +33,32 @@ public sealed partial class MainWindow : Window
         Root.ActualThemeChanged += (_, _) => MatchCaptionButtons();
         MatchCaptionButtons();
         RestoreLayout();
+        host.Event += OnEvent;
         Closed += (_, _) =>
         {
+            host.Event -= OnEvent;
             SaveLayout();
             settingsWindow?.Close();
         };
         ((RadioButton)Rail.Children[0]).IsChecked = true;
+    }
+
+    // A rule that asks to be told about a message shows it here, unless the person turned rule
+    // notices off. Windows' own notifications come with the tray (slice 8b).
+    async void OnEvent(CoreEvent e)
+    {
+        if (e is not CoreEvent.RuleNotice notice) return;
+        var synced = await Host.SyncedValues();
+        if (!SettingValue.Bool(synced?.GetValueOrDefault(SyncedKeys.NotifyRules), true)) return;
+        Toast.Title = notice.RuleName;
+        Toast.Message = string.Format(Strings.Get("RuleToastMessage"), notice.From, notice.Subject);
+        Toast.IsOpen = true;
+        toastTimer?.Stop();
+        toastTimer = DispatcherQueue.CreateTimer();
+        toastTimer.Interval = TimeSpan.FromSeconds(10);
+        toastTimer.IsRepeating = false;
+        toastTimer.Tick += (_, _) => Toast.IsOpen = false;
+        toastTimer.Start();
     }
 
     KeyboardAccelerator OpenSettingsAccelerator()
@@ -82,6 +103,8 @@ public sealed partial class MainWindow : Window
             "Today" => typeof(TodayPage),
             "Inbox" => typeof(InboxPage),
             "Organize" => typeof(OrganizePage),
+            "Rules" => typeof(RulesPage),
+            "Undo" => typeof(UndoPage),
             _ => null,
         };
         if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page, new PageArgs(Host, settings));
