@@ -342,6 +342,72 @@ abstract class SettingsSection : UserControl
     {
     }
 
+    // A new device asks the others to let it in, then types the code the other one shows.
+    protected async Task<UIElement> JoinThisDevice(Func<Task>? joined = null)
+    {
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(Heading("DevicesJoin"));
+        panel.Children.Add(Row(
+            Act("DevicesAskJoin", async () =>
+            {
+                await Save(c => c.RequestJoin());
+                await Rebuild();
+            }, primary: true),
+            Act("DevicesCheckAnswers", async () =>
+            {
+                await Save(c => c.PullSettings());
+                await Rebuild();
+            })));
+        JoinOffer[] offers;
+        try
+        {
+            offers = await Host.Read(c => c.JoinOffers());
+        }
+        catch (CoreException)
+        {
+            // Offline, say: the buttons above still work and the rest of the page shows.
+            panel.Children.Add(Note(Strings.Get("DevicesOffersFailed")));
+            return panel;
+        }
+        foreach (var offer in offers)
+        {
+            var typed = new TextBox { Header = string.Format(Strings.Get("DevicesTypeCode"), offer.Name), MinWidth = 160 };
+            AutomationProperties.SetName(typed, string.Format(Strings.Get("DevicesTypeCode"), offer.Name));
+            AutomationProperties.SetAutomationId(typed, "DevicesCode-" + offer.DeviceId);
+            panel.Children.Add(Line(string.Format(Strings.Get("DevicesShowCode"), offer.Name, offer.Code)));
+            panel.Children.Add(typed);
+            panel.Children.Add(Act("DevicesJoinFinish", async () =>
+            {
+                await Save(c => c.FinishJoin(offer.DeviceId, typed.Text.Trim()));
+                if (joined is not null) await joined();
+                await Rebuild();
+            }));
+        }
+        return panel;
+    }
+
+    protected UIElement Recover(Func<Task>? recovered = null)
+    {
+        var code = new TextBox { Header = Strings.Get("DevicesRecoveryCode"), MinWidth = 320 };
+        AutomationProperties.SetName(code, Strings.Get("DevicesRecoveryCode"));
+        return new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                Heading("DevicesRecover"),
+                code,
+                Act("DevicesRecoverButton", async () =>
+                {
+                    var typed = code.Text.Trim();
+                    await Save(c => c.Recover(typed));
+                    if (recovered is not null) await recovered();
+                    await Rebuild();
+                }),
+            },
+        };
+    }
+
     // What starting the settings sync came to: the recovery code once, to be kept.
     protected async Task Report(SettingsSetup? setup, string? movedTo = null)
     {
@@ -363,7 +429,11 @@ abstract class SettingsSection : UserControl
         }
     }
 
-    protected async Task ShowRecoveryCode(string code)
+    protected async Task ShowRecoveryCode(string code) =>
+        await Dialog(Strings.Get("RecoveryCodeTitle"), RecoveryCodePanel(code), null, "Close");
+
+    // The code with its copy button; `more` sit beside the button.
+    protected StackPanel RecoveryCodePanel(string code, params UIElement[] more)
     {
         var copy = new Button { Content = Strings.Get("RecoveryCopy") };
         AutomationProperties.SetName(copy, Strings.Get("RecoveryCopy"));
@@ -376,12 +446,11 @@ abstract class SettingsSection : UserControl
         };
         var codeText = new TextBlock { Text = code, IsTextSelectionEnabled = true, FontFamily = new FontFamily("Consolas"), TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetName(codeText, Strings.Get("RecoveryCodeName"));
-        var content = new StackPanel
+        return new StackPanel
         {
             Spacing = 12,
-            Children = { Line(Strings.Get("RecoveryCodeBody")), codeText, copy },
+            Children = { Line(Strings.Get("RecoveryCodeBody")), codeText, Row([copy, .. more]) },
         };
-        await Dialog(Strings.Get("RecoveryCodeTitle"), content, null, "Close");
     }
 
     protected Task<Dictionary<string, string>?> SyncedValues() => Host.SyncedValues();

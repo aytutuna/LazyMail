@@ -8,7 +8,7 @@ namespace LazyMail;
 sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
 {
     // The kinds of task the engines are chosen for: Organize, rules and the daily digest.
-    static readonly string[] Tasks = ["organize", "rules", "digest"];
+    internal static readonly string[] Tasks = ["organize", "rules", "digest"];
 
     // Progress lines of the downloads running now, kept so an event updates one line and not the whole page.
     readonly Dictionary<string, TextBlock> progress = [];
@@ -266,7 +266,7 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
 
     // Loading and deleting change which model is in use, so they go in order. Downloads and their cancel stay
     // unqueued: the core refuses a second download of the same model, and a queued cancel would wait for it.
-    const string ModelQueue = "ai-models";
+    internal const string ModelQueue = "ai-models";
 
     async Task Load(AiModelInfo model)
     {
@@ -284,5 +284,5 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
         await Rebuild();
     }
 
-    static string Size(ulong bytes) => bytes >= 1L << 30 ? $"{bytes / (double)(1L << 30):F1} GB" : $"{bytes / (double)(1L << 20):F0} MB";
+    internal static string Size(ulong bytes) => bytes >= 1L << 30 ? $"{bytes / (double)(1L << 30):F1} GB" : $"{bytes / (double)(1L << 20):F0} MB";
 }
