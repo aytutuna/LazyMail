@@ -240,7 +240,7 @@ public sealed partial class TodayPage : Page
             Padding = (Thickness)Application.Current.Resources["AlazyCardPadding"],
             Child = inside,
         };
-        AutomationProperties.SetAutomationId(card, id);
+        AutomationProperties.SetAutomationId(heading, id);
         return card;
     }
 }
