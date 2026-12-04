@@ -584,7 +584,7 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
         let (mut nodes, important) = split_important(collect(input, &mut bad));
         let name = lower(&name);
         let fragment = self.cx.mode == Mode::Fragment;
-        let picture = !fragment && image_property(&name);
+        let picture = image_property(&name);
         let ok = !bad
             && nodes
                 .iter()
@@ -594,7 +594,9 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
             } else {
                 !email_bad(&name, &nodes, picture)
             };
-        let web = if ok && picture {
+        // A fragment drops every picture declaration but still counts the web images it names.
+        let counted = !ok && fragment && picture && !bad && !email_bad(&name, &nodes, true);
+        let web = if (ok && picture) || counted {
             web_images(&nodes)
         } else {
             Vec::new()
@@ -603,7 +605,7 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
             self.cx.remote += count_remote(&nodes);
         }
         upgrade_urls(&mut nodes);
-        let keep = ok && (web.is_empty() || self.cx.images);
+        let keep = ok && (web.is_empty() || self.cx.images) && !counted;
         self.cx.found.extend(web);
         if !keep {
             return Ok(None);

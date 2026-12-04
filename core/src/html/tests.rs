@@ -247,7 +247,7 @@ fn a_fragment_drops_css_references_too() {
          <p style=\"color: blue; background-image: url('http://t.example/b.png')\">x</p>",
     );
     assert_eq!(c.html, "<p style=\"color:blue\">x</p>");
-    assert_eq!(c.remote_images, 0);
+    assert_eq!(c.remote_images, 1);
 }
 
 #[test]
