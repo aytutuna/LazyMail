@@ -771,22 +771,9 @@ impl Shared {
         let report = on_server!(self, acc, ImapOps, GraphOps, |ops| {
             lazymail_rules::archive(&plan, &mut ops, now).await
         });
-        // Every move wrote its own entry; the person sees one archive, so they become one.
-        let mut parts = Vec::new();
-        {
-            let s = acc.store.lock().unwrap();
-            for e in s.undo_entries(now)?.into_iter().rev() {
-                let move_kind = [UNDO_GRAPH_MOVE, UNDO_GMAIL_MOVE, UNDO_IMAP_MOVE];
-                if e.id > last_entry && move_kind.contains(&e.kind.as_str()) {
-                    if let Ok(payload) = serde_json::from_slice::<serde_json::Value>(&e.payload) {
-                        let message_id = payload["message_id"].as_i64().unwrap_or(0);
-                        s.take_undo(e.id, now)?;
-                        parts.push((message_id, e.kind, payload));
-                    }
-                }
-            }
-        }
         // The demo account's moves leave no entry of their own.
+        #[allow(unused_mut)]
+        let mut own = Vec::new();
         #[cfg(feature = "dev-fixture")]
         if acc.mode() == MailAccess::None {
             for (id, from) in &was_in {
@@ -796,7 +783,7 @@ impl Shared {
                         from_folder: *from,
                         to_folder: plan.folder_id,
                     };
-                    parts.push((
+                    own.push((
                         *id,
                         UNDO_GRAPH_MOVE.to_string(),
                         serde_json::to_value(undo).expect("plain data serializes"),
@@ -806,9 +793,31 @@ impl Shared {
         }
         #[cfg(not(feature = "dev-fixture"))]
         let _ = was_in;
-        if !parts.is_empty() {
-            self.push_sender_archive(&acc, parts)?;
-        }
+        // Every move wrote its own entry; the person sees one archive, so they become one. The
+        // old entries go and the new one comes in a single step, so a failure loses no Undo.
+        acc.store.lock().unwrap().atomic(|s| {
+            let mut parts = Vec::new();
+            for e in s.undo_entries(now)?.into_iter().rev() {
+                let move_kind = [UNDO_GRAPH_MOVE, UNDO_GMAIL_MOVE, UNDO_IMAP_MOVE];
+                if e.id > last_entry && move_kind.contains(&e.kind.as_str()) {
+                    s.take_undo(e.id, now)?;
+                    // An entry that cannot be read is part of the archive too, but cannot be undone.
+                    if let Ok(payload) = serde_json::from_slice::<serde_json::Value>(&e.payload) {
+                        let message_id = payload["message_id"].as_i64().unwrap_or(0);
+                        parts.push((message_id, e.kind, payload));
+                    }
+                }
+            }
+            parts.append(&mut own);
+            if !parts.is_empty() {
+                s.push_undo(
+                    crate::actions::KIND,
+                    &Self::sender_archive_entry(parts),
+                    now,
+                )?;
+            }
+            Ok(())
+        })?;
         Ok(ArchiveResult {
             moved: report.moved as u32,
             failed: report

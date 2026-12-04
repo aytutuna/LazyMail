@@ -25,7 +25,7 @@ use crate::views::is_gmail;
 
 pub use types::*;
 
-const KIND: &str = "action";
+pub(crate) const KIND: &str = "action";
 
 /// An undo entry that only has labels left to put back.
 const UNDO_LABELS: &str = "labels";
@@ -246,13 +246,11 @@ impl Shared {
         Ok(())
     }
 
-    /// One entry for a whole sender archive, made of the move entries that each message got.
-    /// `parts` are (message id, kind, payload) and must not be empty.
-    pub(crate) fn push_sender_archive(
-        &self,
-        acc: &AccountRt,
+    /// The payload of one entry for a whole sender archive, made of the move entries that each
+    /// message got. `parts` are (message id, kind, payload) and must not be empty.
+    pub(crate) fn sender_archive_entry(
         mut parts: Vec<(i64, String, serde_json::Value)>,
-    ) -> Result<()> {
+    ) -> Vec<u8> {
         let (message_id, kind, payload) = parts.remove(0);
         let entry = Entry {
             what: ActionKind::ArchiveSender,
@@ -265,12 +263,7 @@ impl Shared {
                 .map(|(_, kind, payload)| Part { kind, payload })
                 .collect(),
         };
-        acc.store.lock().unwrap().push_undo(
-            KIND,
-            &serde_json::to_vec(&entry).expect("plain data serializes"),
-            self.now(),
-        )?;
-        Ok(())
+        serde_json::to_vec(&entry).expect("plain data serializes")
     }
 
     pub(crate) async fn trash_message(&self, account_id: &str, message_id: i64) -> Result<()> {
@@ -762,25 +755,51 @@ async fn revert_action<O: MailOps>(
         store.lock().unwrap().take_undo(entry.id, now)?;
         return Ok(Reverted::Skipped("the message is gone"));
     }
-    let done = if labels_only {
-        Reverted::Restored
-    } else {
-        revert(store, ops, entry, now).await?
-    };
-    if !matches!(done, Reverted::Restored) {
-        return Ok(done);
-    }
-    let mut done = done;
-    for part in &action.more {
-        let inner = UndoEntry {
-            id: entry.id,
-            kind: part.kind.clone(),
-            payload: serde_json::to_vec(&part.payload).expect("plain data serializes"),
-            created: entry.created,
-            expires: entry.expires,
-        };
-        if let Reverted::Skipped(_) = revert(store, ops, &inner, now).await? {
-            done = Reverted::Skipped("some of the messages were moved since");
+    let mut done = Reverted::Restored;
+    if !labels_only {
+        // Every part is tried whatever happened to the ones before it. A part that fails
+        // outright leaves the parts from there on as an entry with the old expiry.
+        let parts = std::iter::once((entry.kind.clone(), entry.payload.clone())).chain(
+            action.more.iter().map(|p| {
+                (
+                    p.kind.clone(),
+                    serde_json::to_vec(&p.payload).expect("plain data serializes"),
+                )
+            }),
+        );
+        let mut first_restored = false;
+        for (n, (kind, payload)) in parts.enumerate() {
+            let inner = UndoEntry {
+                id: entry.id,
+                kind,
+                payload,
+                created: entry.created,
+                expires: entry.expires,
+            };
+            match revert(store, ops, &inner, now).await {
+                Ok(Reverted::Restored) => {}
+                Ok(Reverted::Skipped(reason)) => {
+                    done = Reverted::Skipped(if action.more.is_empty() {
+                        reason
+                    } else {
+                        "some of the messages were moved since"
+                    });
+                }
+                Ok(Reverted::NotMine) => return Ok(Reverted::NotMine),
+                Err(e) => {
+                    // The first part failing keeps the entry on the list as it is.
+                    if n > 0 {
+                        keep_rest(store, entry, action, n)?;
+                    }
+                    return Err(e);
+                }
+            }
+            if n == 0 {
+                first_restored = done == Reverted::Restored;
+            }
+        }
+        if !first_restored {
+            return Ok(done);
         }
     }
     for label in &action.labels {
@@ -812,6 +831,39 @@ async fn revert_action<O: MailOps>(
         store.lock().unwrap().take_undo(entry.id, now)?;
     }
     Ok(done)
+}
+
+/// Puts the parts of a sender archive from `from` on, which were not tried or failed, back on
+/// the list as an entry of their own, with the old expiry.
+fn keep_rest(
+    store: &Mutex<Store>,
+    entry: &UndoEntry,
+    action: &Entry,
+    from: usize,
+) -> lazymail_rules::Result<()> {
+    let mut rest = action.more[from - 1..].iter();
+    let Some(head) = rest.next() else {
+        return Ok(());
+    };
+    let again = Entry {
+        what: action.what,
+        message_id: action.message_id,
+        kind: head.kind.clone(),
+        payload: head.payload.clone(),
+        labels: Vec::new(),
+        more: rest
+            .map(|p| Part {
+                kind: p.kind.clone(),
+                payload: p.payload.clone(),
+            })
+            .collect(),
+    };
+    let bytes = serde_json::to_vec(&again).expect("plain data serializes");
+    store
+        .lock()
+        .unwrap()
+        .push_undo_at(KIND, &bytes, entry.created, entry.expires)?;
+    Ok(())
 }
 
 /// Undo for an account that has no mail server: the store is all there is to put back.

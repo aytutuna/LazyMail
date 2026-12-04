@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use lazymail_accounts::{Account, Provider};
 use lazymail_imap::{Connection, Credential, Imap, Server, Transport, Update};
+use lazymail_rules::{DraftFate, DraftRef};
 use lazymail_store::{NewMessage, StoreKey, TestWrapper};
 use lazymail_sync::system_clock;
 use lazymail_testserver::{ReplayServer, Transcript};
@@ -278,6 +279,156 @@ fn an_account_without_a_server_puts_a_move_back_unless_the_message_moved_again()
         all
     );
     assert!(store.lock().unwrap().undo_entries(101).unwrap().is_empty());
+}
+
+/// Moves back through the store only; the message whose id is `fail` is refused.
+struct StoreOps<'a> {
+    store: &'a Mutex<Store>,
+    fail: Option<i64>,
+}
+
+impl MailOps for StoreOps<'_> {
+    async fn set_flags(&mut self, _: i64, _: lazymail_store::Flags) -> lazymail_rules::Result<()> {
+        unreachable!()
+    }
+    async fn move_to(&mut self, _: i64, _: i64, _: i64) -> lazymail_rules::Result<()> {
+        unreachable!()
+    }
+    async fn move_back(&mut self, message_id: i64, folder_id: i64) -> lazymail_rules::Result<()> {
+        if self.fail == Some(message_id) {
+            return Err(lazymail_rules::Error::Invalid("connection lost".into()));
+        }
+        self.store
+            .lock()
+            .unwrap()
+            .move_message(message_id, folder_id, None)?;
+        Ok(())
+    }
+    async fn set_label(&mut self, _: i64, _: &str, _: bool) -> lazymail_rules::Result<()> {
+        unreachable!()
+    }
+    async fn save_draft(&mut self, _: &[u8], _: &str) -> lazymail_rules::Result<DraftRef> {
+        unreachable!()
+    }
+    async fn trash_draft(&mut self, _: &DraftRef) -> lazymail_rules::Result<DraftFate> {
+        unreachable!()
+    }
+    async fn leave_inbox(&mut self, _: i64, _: Option<&str>, _: i64) -> lazymail_rules::Result<()> {
+        unreachable!()
+    }
+    async fn return_to_inbox(&mut self, _: i64, _: Option<&str>) -> lazymail_rules::Result<()> {
+        unreachable!()
+    }
+}
+
+/// Three messages that a sender archive moved from the Inbox to Archive, and the entry for it.
+fn archived(store: &Mutex<Store>) -> ([i64; 3], i64, i64, UndoEntry) {
+    let s = store.lock().unwrap();
+    let inbox = s.upsert_folder("INBOX", Some("inbox")).unwrap();
+    let archive = s.upsert_folder("Archive", Some("archive")).unwrap();
+    let ids: Vec<i64> = (0..3)
+        .map(|n| {
+            s.insert_message(&NewMessage {
+                folder_id: archive.id,
+                uid: Some(n + 1),
+                subject: format!("news {n}"),
+                message_id: Some(format!("n{n}@example.com")),
+                ..Default::default()
+            })
+            .unwrap()
+        })
+        .collect();
+    drop(s);
+    let part = |id: i64| Part {
+        kind: UNDO_GRAPH_MOVE.into(),
+        payload: serde_json::to_value(GraphMoveUndo {
+            message_id: id,
+            from_folder: inbox.id,
+            to_folder: archive.id,
+        })
+        .unwrap(),
+    };
+    let entry = Entry {
+        what: ActionKind::Archive,
+        message_id: ids[0],
+        kind: part(ids[0]).kind,
+        payload: part(ids[0]).payload,
+        labels: Vec::new(),
+        more: vec![part(ids[1]), part(ids[2])],
+    };
+    let outer = wrap(store, &entry);
+    ([ids[0], ids[1], ids[2]], inbox.id, archive.id, outer)
+}
+
+fn folder_of(store: &Mutex<Store>, id: i64) -> i64 {
+    store
+        .lock()
+        .unwrap()
+        .message(id)
+        .unwrap()
+        .unwrap()
+        .folder_id
+}
+
+#[tokio::test]
+async fn undoing_a_sender_archive_goes_on_past_a_message_that_moved_since() {
+    let (_dir, store) = store();
+    let (ids, inbox, archive, outer) = archived(&store);
+    let elsewhere = store.lock().unwrap().upsert_folder("Later", None).unwrap();
+    store
+        .lock()
+        .unwrap()
+        .move_message(ids[0], elsewhere.id, None)
+        .unwrap();
+    let (entry, action) = inner(&outer);
+    let mut ops = StoreOps {
+        store: &store,
+        fail: None,
+    };
+    let done = revert_action(&store, &mut ops, &entry, &action, 102)
+        .await
+        .unwrap();
+    assert!(matches!(done, Reverted::Skipped(_)), "{done:?}");
+    assert_eq!(folder_of(&store, ids[0]), elsewhere.id);
+    assert_eq!(folder_of(&store, ids[1]), inbox);
+    assert_eq!(folder_of(&store, ids[2]), inbox);
+    assert!(store.lock().unwrap().undo_entries(102).unwrap().is_empty());
+    let _ = archive;
+}
+
+#[tokio::test]
+async fn a_sender_archive_undo_that_fails_partway_keeps_the_rest_to_try_again() {
+    let (_dir, store) = store();
+    let (ids, inbox, archive, outer) = archived(&store);
+    let (entry, action) = inner(&outer);
+    let mut ops = StoreOps {
+        store: &store,
+        fail: Some(ids[1]),
+    };
+    revert_action(&store, &mut ops, &entry, &action, 102)
+        .await
+        .unwrap_err();
+    assert_eq!(folder_of(&store, ids[0]), inbox);
+    assert_eq!(folder_of(&store, ids[1]), archive);
+    let left = store.lock().unwrap().undo_entries(102).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(
+        (left[0].created, left[0].expires),
+        (outer.created, outer.expires)
+    );
+
+    let (entry, action) = inner(&left[0]);
+    let mut ops = StoreOps {
+        store: &store,
+        fail: None,
+    };
+    let done = revert_action(&store, &mut ops, &entry, &action, 103)
+        .await
+        .unwrap();
+    assert_eq!(done, Reverted::Restored);
+    assert_eq!(folder_of(&store, ids[1]), inbox);
+    assert_eq!(folder_of(&store, ids[2]), inbox);
+    assert!(store.lock().unwrap().undo_entries(103).unwrap().is_empty());
 }
 
 struct NoTokens;

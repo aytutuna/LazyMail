@@ -702,6 +702,14 @@ fn unsubscribing_archiving_and_the_digest_work_through_the_facade() {
         core.action_undo(id.clone(), undo[0].entry_id).unwrap(),
         UndoResult::Restored
     );
+    core.sync_now(id.clone()).unwrap();
+    let promos = |name: &str| {
+        in_folder(&core, &id, name)
+            .iter()
+            .filter(|m| m.subject.starts_with("Sale"))
+            .count()
+    };
+    assert_eq!((promos("INBOX"), promos("Archive")), (2, 0));
     // The account does not allow the engine, so the newsletter is listed without a summary and
     // the model is never asked.
     let (start, end) = (1_672_704_000, 1_672_704_000 + 86_400);
