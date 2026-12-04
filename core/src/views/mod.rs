@@ -27,7 +27,7 @@ fn page(limit: u32) -> usize {
     }
 }
 
-fn is_gmail(acc: &AccountRt) -> bool {
+pub(crate) fn is_gmail(acc: &AccountRt) -> bool {
     acc.account.lock().unwrap().provider == Provider::Gmail
 }
 
@@ -41,19 +41,13 @@ fn label_name(label: &str) -> (String, Option<&'static str>) {
 }
 
 /// The view that `views` lists with this role, found without counting anything: the Inbox, the
-/// first folder with the role, or on Gmail the \Sent and \Draft labels.
-fn role_view(acc: &AccountRt, role: &str) -> Result<Option<MailView>> {
+/// first folder with the role (one the server flagged before one named like it), or on Gmail the \Sent and \Draft labels.
+pub(crate) fn role_view(acc: &AccountRt, role: &str) -> Result<Option<MailView>> {
     if role == "inbox" {
         return Ok(Some(MailView::Inbox));
     }
     let store = acc.store.lock().unwrap();
-    let mut folders: Vec<_> = store
-        .folders()?
-        .into_iter()
-        .filter(|f| f.role.as_deref() == Some(role))
-        .collect();
-    folders.sort_by_cached_key(|f| f.name.to_lowercase());
-    if let Some(f) = folders.first() {
+    if let Some(f) = store.role_folder(role)? {
         return Ok(Some(MailView::Folder { id: f.id }));
     }
     let label = match role {

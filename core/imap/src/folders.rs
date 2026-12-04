@@ -178,6 +178,11 @@ const FLAGS: &[(&str, &str)] = &[
     ("\\all", "all"),
 ];
 
+/// The role the server's SPECIAL-USE flag gives a folder, if any.
+pub fn flagged_role(f: &RemoteFolder) -> Option<&'static str> {
+    FLAGS.iter().find(|(flag, _)| f.has(flag)).map(|(_, r)| *r)
+}
+
 /// The role of a folder: its SPECIAL-USE flag when it has one, else its name in English or one
 /// of the 12 languages of the first wave.
 pub fn role_of(f: &RemoteFolder) -> Option<&'static str> {
@@ -237,7 +242,9 @@ pub(crate) async fn refresh(conn: &mut Connection, store: &Mutex<Store>) -> Resu
     let store = store.lock().unwrap();
     let mut out = Vec::new();
     for (f, role) in &wanted {
-        out.push(store.upsert_folder(&f.name, *role)?);
+        let folder = store.upsert_folder(&f.name, *role)?;
+        store.set_special_use(folder.id, flagged_role(f).is_some())?;
+        out.push(folder);
     }
     for old in store.folders()? {
         if old.remote_id.is_none() && !out.iter().any(|f| f.id == old.id) {

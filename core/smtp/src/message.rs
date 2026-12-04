@@ -80,13 +80,29 @@ pub struct Built {
 }
 
 pub fn build(draft: &Draft) -> Result<Built, Error> {
-    let from = draft.from.as_ref().ok_or(Error::Draft("no sender"))?;
     if draft.to.is_empty() && draft.cc.is_empty() && draft.bcc.is_empty() {
         return Err(Error::Draft("no recipients"));
     }
     if draft.text.is_none() && draft.html.is_none() {
         return Err(Error::Draft("no body"));
     }
+    write(draft)
+}
+
+/// Like `build` for a message still being written: it may have no recipient and no body yet.
+pub fn build_unfinished(draft: &Draft) -> Result<Built, Error> {
+    if draft.text.is_none() && draft.html.is_none() {
+        let empty = Draft {
+            text: Some(String::new()),
+            ..draft.clone()
+        };
+        return write(&empty);
+    }
+    write(draft)
+}
+
+fn write(draft: &Draft) -> Result<Built, Error> {
+    let from = draft.from.as_ref().ok_or(Error::Draft("no sender"))?;
     // mail-builder writes these values as they are, so a stray line break or '>' would add
     // headers or recipients.
     let addresses = [Some(from), draft.reply_to.as_ref()]
@@ -248,6 +264,22 @@ mod tests {
         assert!(text(&b).contains("Message-ID: <fixed-1@x.test>\r\n"));
         d.message_id = Some("<fixed-1@x.test>".into());
         assert_eq!(build(&d).unwrap().message_id, "<fixed-1@x.test>");
+    }
+
+    #[test]
+    fn an_unfinished_message_needs_neither_recipients_nor_body() {
+        let mut d = draft();
+        d.to.clear();
+        d.text = None;
+        assert!(build(&d).is_err());
+        let b = build_unfinished(&d).unwrap();
+        let t = text(&b);
+        assert!(
+            t.contains("Subject: Hello\r\n") && !t.contains("\r\nTo:"),
+            "{t}"
+        );
+        d.from = None;
+        assert!(build_unfinished(&d).is_err());
     }
 
     #[test]

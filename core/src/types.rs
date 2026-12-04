@@ -698,3 +698,31 @@ pub struct CleanedHtml {
     pub html: String,
     pub remote_images: u32,
 }
+
+/// What `draft_save` made. Keep both: the next save of this draft names `message_id` as the copy
+/// it replaces.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SavedDraft {
+    /// Names the draft across its saves and across devices.
+    pub draft_id: String,
+    /// The Message-ID of this copy, without angle brackets.
+    pub message_id: String,
+}
+
+/// A draft in the account's Drafts as the last sync saw it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DraftInfo {
+    pub summary: MessageSummary,
+    /// Without angle brackets; None for a draft the server gave none, which cannot be replaced
+    /// or removed from here.
+    pub message_id: Option<String>,
+    /// None for a draft another program saved.
+    pub draft_id: Option<String>,
+    pub to: String,
+    pub cc: String,
+    pub bcc: String,
+    pub in_reply_to: Option<String>,
+    /// Another device saved a newer version of this draft after it was last seen here; both
+    /// are kept.
+    pub older_version: bool,
+}

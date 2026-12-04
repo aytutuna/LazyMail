@@ -1,6 +1,7 @@
 mod actions;
 mod ai;
 mod automation;
+mod drafts;
 mod engine_check;
 mod organize;
 mod rules;
@@ -166,6 +167,9 @@ enum Command {
     /// Rules, rules on the server, unsubscribing, archiving and the digest
     #[command(subcommand)]
     Rules(rules::RulesCmd),
+    /// Save, list and remove drafts
+    #[command(subcommand)]
+    Drafts(drafts::DraftsCmd),
     /// Trash, archive, delete, folders, labels and Undo of what you did
     #[command(subcommand)]
     Act(actions::ActCmd),
@@ -556,6 +560,7 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
         Command::Ai(c) => ai::ai(&core, c),
         Command::Organize { account, action } => organize::organize(&core, account, action),
         Command::Rules(c) => rules::rules(&core, c),
+        Command::Drafts(c) => drafts::drafts(&core, c),
         Command::Act(c) => actions::act(&core, c),
         Command::Automation(c) => automation::automation(&core, c),
         Command::EngineCheck { .. } | Command::CleanHtml => {

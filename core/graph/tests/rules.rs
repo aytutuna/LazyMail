@@ -156,7 +156,8 @@ async fn a_draft_with_a_known_message_id_is_found_and_not_made_again() {
         .respond_with(json_body(json!({ "value": [{
             "id": "d1",
             "lastModifiedDateTime": "2026-11-29T10:00:00Z",
-            "parentFolderId": "drafts-id"
+            "parentFolderId": "drafts-id",
+            "isDraft": true
         }]})))
         .expect(1)
         .mount(&e.server)
@@ -273,4 +274,62 @@ async fn trashing_a_draft_that_is_gone_is_not_an_error() {
         e.graph.trash_draft(&saved()).await.unwrap(),
         DraftFate::Gone
     );
+}
+
+#[tokio::test]
+async fn an_earlier_draft_is_deleted_for_good_and_a_missing_one_is_let_be() {
+    let e = env().await;
+    Mock::given(method("GET"))
+        .and(path("/me/mailFolders/drafts/messages"))
+        .and(query_param(
+            "$filter",
+            "internetMessageId eq '<draft.1.a@x.test>'",
+        ))
+        .respond_with(json_body(json!({ "value": [{
+            "id": "d1",
+            "lastModifiedDateTime": "2026-11-29T10:00:00Z",
+            "parentFolderId": "drafts-id",
+            "isDraft": true
+        }]})))
+        .mount(&e.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/me/mailFolders/drafts/messages"))
+        .and(query_param(
+            "$filter",
+            "internetMessageId eq '<draft.2.a@x.test>'",
+        ))
+        .respond_with(json_body(json!({ "value": [] })))
+        .mount(&e.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/me/messages/d1/permanentDelete"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&e.server)
+        .await;
+    assert!(e.graph.delete_draft("draft.1.a@x.test").await.unwrap());
+    assert!(e.graph.delete_draft("draft.2.a@x.test").await.unwrap());
+}
+
+#[tokio::test]
+async fn a_message_that_is_no_longer_a_draft_is_not_deleted() {
+    let e = env().await;
+    Mock::given(method("GET"))
+        .and(path("/me/mailFolders/drafts/messages"))
+        .respond_with(json_body(json!({ "value": [{
+            "id": "d1",
+            "lastModifiedDateTime": "2026-11-29T10:00:00Z",
+            "parentFolderId": "drafts-id",
+            "isDraft": false
+        }]})))
+        .mount(&e.server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/me/messages/d1/permanentDelete"))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(0)
+        .mount(&e.server)
+        .await;
+    assert!(!e.graph.delete_draft("draft.1.a@x.test").await.unwrap());
 }

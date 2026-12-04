@@ -99,9 +99,27 @@ impl<T: TokenSource> Graph<T> {
     /// The draft in Drafts with this Message-ID, if there is one: a draft saved by a step that
     /// is run again after a crash is found again and not made twice.
     pub async fn find_draft(&self, message_id: &str) -> Result<Option<SavedDraft>> {
+        Ok(self
+            .drafts_with_id(message_id)
+            .await?
+            .into_iter()
+            .next()
+            .map(|d| d.0))
+    }
+
+    /// The drafts folder's messages with this id, each with whether it is still a draft.
+    async fn drafts_with_id(&self, message_id: &str) -> Result<Vec<(SavedDraft, bool)>> {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Item {
+            id: String,
+            last_modified_date_time: String,
+            parent_folder_id: String,
+            is_draft: bool,
+        }
         #[derive(Deserialize)]
         struct Found {
-            value: Vec<SavedDraft>,
+            value: Vec<Item>,
         }
         let id = format!("<{}>", message_id.trim_matches(|c| c == '<' || c == '>'));
         let filter = format!("internetMessageId eq '{}'", id.replace('\'', "''"));
@@ -109,12 +127,34 @@ impl<T: TokenSource> Graph<T> {
             &["me", "mailFolders", "drafts", "messages"],
             &[
                 ("$filter", &filter),
-                ("$select", "id,lastModifiedDateTime,parentFolderId"),
+                ("$select", "id,lastModifiedDateTime,parentFolderId,isDraft"),
                 ("$top", "1"),
             ],
         );
         let found: Found = self.get_json(url).await?;
-        Ok(found.value.into_iter().next())
+        Ok(found
+            .value
+            .into_iter()
+            .map(|i| {
+                let d = SavedDraft {
+                    id: i.id,
+                    last_modified_date_time: i.last_modified_date_time,
+                    parent_folder_id: i.parent_folder_id,
+                };
+                (d, i.is_draft)
+            })
+            .collect())
+    }
+
+    /// Deletes the draft in Drafts with this Message-ID for good. One that is not there is
+    /// already gone. A message that is no longer a draft is the person's and stays, and the
+    /// answer is false then.
+    pub async fn delete_draft(&self, message_id: &str) -> Result<bool> {
+        match self.drafts_with_id(message_id).await?.into_iter().next() {
+            Some((d, true)) => self.permanent_delete(&d.id).await.map(|()| true),
+            Some((_, false)) => Ok(false),
+            None => Ok(true),
+        }
     }
 
     /// Moves a draft made by `create_draft` to Deleted Items, if it is still that draft: in the

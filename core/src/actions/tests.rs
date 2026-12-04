@@ -1254,3 +1254,60 @@ fn labels_left_to_put_back_keep_the_old_expiry_and_end_when_the_message_is_gone(
     replay.finish().unwrap();
     assert!(r.entries().is_empty());
 }
+
+impl GraphRig {
+    /// A second folder with the role that the server flagged, next to the one only named for it.
+    fn flagged(&self, remote: &str, name: &str, role: &str) -> i64 {
+        let s = self.acc.store.lock().unwrap();
+        let f = s.upsert_remote_folder(remote, name, Some(role)).unwrap();
+        s.set_special_use(f.id, true).unwrap();
+        f.id
+    }
+
+    fn view_folder(&self, role: &str) -> i64 {
+        match crate::views::role_view(&self.acc, role).unwrap() {
+            Some(MailView::Folder { id }) => id,
+            other => panic!("no folder view: {other:?}"),
+        }
+    }
+}
+
+#[test]
+fn a_graph_trash_goes_to_the_folder_the_trash_view_shows() {
+    let r = graph_rig();
+    let (id, _, unflagged) = r.mailbox();
+    let flagged = r.flagged("trash2-id", "Trash", "trash");
+    r.answer(
+        "POST",
+        "/me/messages/m1/move",
+        serde_json::json!({ "id": "m1" }),
+    );
+
+    assert_eq!(r.view_folder("trash"), flagged);
+    r.core.trash_message("o1".into(), id).unwrap();
+    assert_eq!(r.folder_of(id), flagged);
+    assert_ne!(r.folder_of(id), unflagged);
+}
+
+#[test]
+fn a_graph_archive_goes_to_the_folder_the_archive_view_shows() {
+    let r = graph_rig();
+    let (id, _, _) = r.mailbox();
+    let named = {
+        let s = r.acc.store.lock().unwrap();
+        s.upsert_remote_folder("arch-id", "Archive", Some("archive"))
+            .unwrap()
+            .id
+    };
+    let flagged = r.flagged("arch2-id", "Archives", "archive");
+    r.answer(
+        "POST",
+        "/me/messages/m1/move",
+        serde_json::json!({ "id": "m1" }),
+    );
+
+    assert_eq!(r.view_folder("archive"), flagged);
+    r.core.archive_message("o1".into(), id).unwrap();
+    assert_eq!(r.folder_of(id), flagged);
+    assert_ne!(r.folder_of(id), named);
+}

@@ -604,3 +604,22 @@ fn web_images_come_back_only_when_allowed() {
         .is_empty());
     assert!(core.message_image_addresses("a1".into(), 9999).is_err());
 }
+
+#[test]
+fn a_folder_the_server_flagged_comes_before_one_only_named_like_it() {
+    let (_dir, core) = core_with(Provider::Other);
+    let acc = core.shared.account("a1").unwrap();
+    {
+        let store = acc.store.lock().unwrap();
+        store
+            .upsert_folder("Archive/Drafts", Some("drafts"))
+            .unwrap();
+        let real = store.upsert_folder("Zeta", Some("drafts")).unwrap();
+        store.set_special_use(real.id, true).unwrap();
+    }
+    let Some(MailView::Folder { id }) = role_view(&acc, "drafts").unwrap() else {
+        panic!("no Drafts view");
+    };
+    let name = acc.store.lock().unwrap().folder(id).unwrap().unwrap().name;
+    assert_eq!(name, "Zeta");
+}

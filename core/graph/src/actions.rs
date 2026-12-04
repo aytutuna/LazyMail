@@ -126,11 +126,7 @@ impl<T: TokenSource> Graph<T> {
             .folder(m.folder_id)?
             .is_some_and(|f| f.role.as_deref() == Some("trash"));
         if !in_trash {
-            let trash = store
-                .folders()?
-                .into_iter()
-                .find(|f| f.role.as_deref() == Some("trash"))
-                .ok_or(Error::NotFound)?;
+            let trash = store.role_folder("trash")?.ok_or(Error::NotFound)?;
             return self.move_message(store, message_id, trash.id).await;
         }
         let url = self.url(&["me", "messages", &graph_id], &[]);
