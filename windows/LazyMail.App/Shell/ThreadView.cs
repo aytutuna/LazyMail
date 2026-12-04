@@ -66,7 +66,11 @@ sealed class ThreadView : UserControl
             items.Add(item);
             column.Children.Add(item);
         }
-        if (items.Count > 0) await items[^1].Expand();
+        if (items.Count > 0)
+        {
+            items[^1].ThreadUnread = items.Any(i => i.Unread);
+            await items[^1].Expand();
+        }
     }
 
     // Every message of the conversation that was unread counts as read, as the list shows it.

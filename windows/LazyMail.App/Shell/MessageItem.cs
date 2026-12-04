@@ -82,6 +82,9 @@ sealed class MessageItem : UserControl
 
     public void SetRead() => Unread = false;
 
+    // An older message of the same conversation is unread, which opening the conversation also marks read.
+    public bool ThreadUnread { get; set; }
+
     // Raised on the UI thread when a link of the message was followed.
     public event Action<LinkDecision>? LinkRequested;
 
@@ -225,7 +228,7 @@ sealed class MessageItem : UserControl
     // Marked read once it has been on the screen for a second, or at once, or never: the Mail setting.
     async Task StartReading()
     {
-        if (!Unread) return;
+        if (!Unread && !ThreadUnread) return;
         switch (MailPrefs.MarkRead(await host.SyncedValues()))
         {
             case LazyMail.MarkRead.Never:
@@ -241,7 +244,7 @@ sealed class MessageItem : UserControl
 
     void MarkRead()
     {
-        if (!Unread || !Expanded) return;
+        if (!(Unread || ThreadUnread) || !Expanded) return;
         Seen?.Invoke();
     }
 }
