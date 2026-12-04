@@ -33,7 +33,7 @@ sealed class GeneralSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
             async value =>
             {
                 local.Set(LocalKeys.Language, value);
-                await Tell("GeneralLanguage", Strings.Get("GeneralLanguageRestart"));
+                if (await Ask("GeneralLanguage", Strings.Get("GeneralLanguageRestart"), "GeneralRestartNow")) App.Running!.Restart();
             }));
         into.Children.Add(Heading("GeneralBackground"));
         into.Children.Add(Toggle("GeneralTray", local.Get(LocalKeys.Tray, true), on =>

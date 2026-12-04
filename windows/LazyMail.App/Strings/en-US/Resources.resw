@@ -68,7 +68,8 @@
   <data name="AccentSystem" xml:space="preserve"><value>Use my Windows accent color</value></data>
   <data name="GeneralLanguage" xml:space="preserve"><value>Language</value></data>
   <data name="LanguageSystem" xml:space="preserve"><value>Use the Windows language</value></data>
-  <data name="GeneralLanguageRestart" xml:space="preserve"><value>The language changes the next time Alazy starts. Quit Alazy from the tray icon and open it again.</value></data>
+  <data name="GeneralLanguageRestart" xml:space="preserve"><value>The language changes the next time Alazy starts. Closing the window does not quit Alazy while it stays in the tray.</value></data>
+  <data name="GeneralRestartNow" xml:space="preserve"><value>Restart now</value></data>
   <data name="GeneralBackground" xml:space="preserve"><value>Background</value></data>
   <data name="GeneralTray" xml:space="preserve"><value>Keep Alazy running in the tray after the window is closed</value></data>
   <data name="GeneralStartAtLogin" xml:space="preserve"><value>Start Alazy when I sign in to Windows</value></data>

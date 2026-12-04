@@ -158,6 +158,15 @@ public partial class App : Application
         if (Toasts.Show(Strings.Get("AppName"), Strings.Get("TrayHint"))) settings.Set(LocalKeys.TrayHintShown, true);
     }
 
+    // The new copy starts once this one has gone; until then it would only hand over to this one.
+    internal void Restart()
+    {
+        var args = Environment.GetCommandLineArgs().Skip(1).Where(a => a != StartAtLogin.TrayArgument).Select(a => $"\"{a}\"");
+        var launch = $"ping -n 3 127.0.0.1 >nul & start \"\" \"{Environment.ProcessPath}\" {string.Join(' ', args)}";
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/d /s /c \"{launch}\"") { CreateNoWindow = true, UseShellExecute = false });
+        window?.Quit();
+    }
+
     void RunCommand(int command)
     {
         switch (command)
