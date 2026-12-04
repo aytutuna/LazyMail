@@ -163,4 +163,11 @@ public class RulesTests
         Assert.Equal("UndoRuleDraft", UndoList.RuleKey("rule-draft"));
         Assert.Equal("UndoRuleMove", UndoList.RuleKey("gmail-move"));
     }
+
+    [Fact]
+    public void Rule_ids_are_shown_by_name_and_an_unknown_id_as_it_is()
+    {
+        RuleInfo[] rules = [Rule(Conditions(["a"]), new RuleAction.Flag()), Rule(Conditions(["b"]), new RuleAction.Flag()) with { Id = "r2", Name = "Bills" }];
+        Assert.Equal(["Receipts", "Bills", "gone"], RuleDraft.Names(rules, ["r1", "r2", "gone"]));
+    }
 }

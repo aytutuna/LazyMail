@@ -52,6 +52,10 @@ sealed class RuleDraft
     public static string[] Split(string text) =>
         text.Split([',', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
+    // Rule ids as the people know them; an id with no rule here shows as it is.
+    public static string[] Names(IEnumerable<RuleInfo> rules, IEnumerable<string> ids) =>
+        ids.Select(id => rules.FirstOrDefault(r => r.Id == id)?.Name ?? id).ToArray();
+
     static string Join(string[] entries) => string.Join(", ", entries);
 
     public static RuleDraft? Of(RuleInfo rule)

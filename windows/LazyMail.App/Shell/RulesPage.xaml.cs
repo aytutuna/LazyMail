@@ -134,9 +134,8 @@ public sealed partial class RulesPage : Page
                 string.Format(Strings.Get(rule.Enabled ? "RuleTurnOffName" : "RuleTurnOnName"), name),
                 () => SetEnabled(rule, !rule.Enabled),
                 "RuleToggle"));
-            var draft = RuleDraft.Of(rule);
-            if (draft is not null)
-                buttons.Add(Small(Strings.Get("RuleEdit"), string.Format(Strings.Get("RuleEditName"), name), () => Edit(draft), "RuleEdit"));
+            if (RuleDraft.Of(rule) is not null)
+                buttons.Add(Small(Strings.Get("RuleEdit"), string.Format(Strings.Get("RuleEditName"), name), () => Run(() => Edit(RuleDraft.Of(rule)!)), "RuleEdit"));
             buttons.Add(Small(Strings.Get("RuleRemove"), string.Format(Strings.Get("RuleRemoveName"), name), () => Remove(rule), "RuleRemove"));
         }
         var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -233,11 +232,11 @@ public sealed partial class RulesPage : Page
         var release = ServerChoices.Children.OfType<CheckBox>().Where(c => c.IsChecked != true && rules.Any(r => r.Id == (string)c.Tag && r.OnServer)).Select(c => (string)c.Tag).ToArray();
         var plan = await host.Read(core => core.RulesServerPlan(id, chosen, release));
         var body = new StackPanel { Spacing = 6 };
-        body.Children.Add(Text(plan.Rules.Length == 0 ? Strings.Get("PlanNoRules") : string.Format(Strings.Get("PlanRules"), string.Join(", ", plan.Rules))));
+        body.Children.Add(Text(plan.Rules.Length == 0 ? Strings.Get("PlanNoRules") : string.Format(Strings.Get("PlanRules"), string.Join(", ", RuleDraft.Names(rules, plan.Rules)))));
         if (plan.BackToComputer.Length > 0)
-            body.Children.Add(Text(string.Format(Strings.Get("PlanBack"), string.Join(", ", plan.BackToComputer))));
+            body.Children.Add(Text(string.Format(Strings.Get("PlanBack"), string.Join(", ", RuleDraft.Names(rules, plan.BackToComputer)))));
         foreach (var stay in plan.Stays)
-            body.Children.Add(Text(string.Format(Strings.Get("PlanStays"), rules.FirstOrDefault(r => r.Id == stay.RuleId)?.Name ?? stay.RuleId, stay.Reason)));
+            body.Children.Add(Text(string.Format(Strings.Get("PlanStays"), RuleDraft.Names(rules, [stay.RuleId])[0], stay.Reason)));
         if (plan.GraphRules.Length > 0)
             body.Children.Add(Text(string.Format(Strings.Get("PlanGraph"), string.Join(", ", plan.GraphRules))));
         if (plan.Script is { } script)
