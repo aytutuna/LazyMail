@@ -272,11 +272,7 @@ impl Shared {
                     seen: true,
                     ..Flags::default()
                 },
-                body_text: Some(
-                    "Deleted while the question was open.
-"
-                    .into(),
-                ),
+                body_text: Some("Deleted while the question was open.\n".into()),
                 ..NewMessage::default()
             })?;
         }
