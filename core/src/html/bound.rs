@@ -571,7 +571,7 @@ impl Writer {
                         "src" => super::is_remote(&value),
                         _ => false,
                     };
-                return remote.then_some(Cow::Borrowed("http://dropped.invalid/"));
+                return remote.then_some(Cow::Borrowed(super::DROPPED));
             }
             let mut end = cap;
             while !value.is_char_boundary(end) {
@@ -853,11 +853,16 @@ fn tiny(size: &str) -> bool {
 }
 
 fn hides(style: &str) -> bool {
-    let mut css = style.to_ascii_lowercase();
-    while let Some(start) = css.find("/*") {
-        let end = css[start..].find("*/").map_or(css.len(), |e| start + e + 2);
-        css.replace_range(start..end, "");
+    let lower = style.to_ascii_lowercase();
+    let mut css = String::with_capacity(lower.len());
+    let mut rest = lower.as_str();
+    while let Some(start) = rest.find("/*") {
+        css.push_str(&rest[..start]);
+        rest = rest[start..]
+            .find("*/")
+            .map_or("", |e| &rest[start + e + 2..]);
     }
+    css.push_str(rest);
     css.split(';').any(|declaration| {
         let Some((name, value)) = declaration.split_once(':') else {
             return false;

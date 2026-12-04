@@ -2352,3 +2352,13 @@ fn a_cut_image_address_is_not_listed_or_kept() {
     assert_eq!(c.image_addresses, ["https://b.example/p.png"]);
     assert!(!c.html.contains("dropped.invalid"), "{}", c.html);
 }
+
+#[test]
+fn a_style_of_comments_does_not_hold_the_tracker_check() {
+    let style = "/**/".repeat(2_000_000);
+    let html = format!("<p>x</p><img src=\"https://a.example/x.png\" style=\"{style}\">");
+    let start = std::time::Instant::now();
+    let c = allowed(&html);
+    assert!(c.html.contains("<p>x</p>"));
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+}
