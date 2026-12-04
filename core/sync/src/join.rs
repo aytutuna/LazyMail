@@ -451,6 +451,7 @@ impl<F: Folder> Replica<F> {
             .cloned()
             .ok_or(Error::NoApproval)?;
         let key = unwrap_key(&self.me, &approval.wrap)?;
+        let own = self.settings_state();
         self.set_key(key);
         self.pull().await?;
         // Nothing in the folder can vouch for a key a person confirmed by
@@ -464,6 +465,8 @@ impl<F: Folder> Replica<F> {
                 .expect("checked above")
                 .request_id
                 .clone();
+            // What the pull read under the rejected key is not this device's to keep.
+            self.restore_settings(own);
             self.drop_key();
             self.seen.retain(|id, _| *id == request_id);
             return Err(Error::UntrustedKey);
