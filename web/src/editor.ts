@@ -96,6 +96,15 @@ function start(root: HTMLElement): void {
     if (sel && sel.rangeCount > 0 && body.contains(sel.anchorNode)) saved = sel.getRangeAt(0).cloneRange();
   });
 
+  // Key presses stay in the page while it has focus, so the host's shortcuts are passed on.
+  document.addEventListener("keydown", (e) => {
+    if (!e.ctrlKey || e.altKey || e.shiftKey) return;
+    const name = e.key === "Enter" ? "send" : e.key.toLowerCase() === "s" ? "save" : null;
+    if (!name) return;
+    e.preventDefault();
+    send({ type: "shortcut", name });
+  });
+
   body.addEventListener("input", () => {
     if (dirty) return;
     dirty = true;

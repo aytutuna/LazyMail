@@ -21,6 +21,7 @@ abstract record EditorEvent
     public sealed record PasteHtml(string Html) : EditorEvent;
     public sealed record PasteImage : EditorEvent;
     public sealed record DropFiles : EditorEvent;
+    public sealed record Shortcut(string Name) : EditorEvent;
 }
 
 // The messages between the compose window and the editor page (web/src/host.ts).
@@ -69,6 +70,9 @@ static class ComposeBridge
                     return new EditorEvent.PasteImage();
                 case "drop-files":
                     return new EditorEvent.DropFiles();
+                case "shortcut":
+                    var shortcut = o["name"]?.GetValue<string>();
+                    return shortcut is "send" or "save" ? new EditorEvent.Shortcut(shortcut) : null;
                 case "content":
                     var format = o["format"]?.GetValue<string>() switch { "rich" => EditorFormat.Rich, "plain" => EditorFormat.Plain, _ => (EditorFormat?)null };
                     if (format is null || o["id"]?.GetValue<string>() is not { } id) return null;

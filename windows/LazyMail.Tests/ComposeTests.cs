@@ -178,6 +178,7 @@ public class ComposeBridgeTests
     [InlineData("""{"type":"changed"}""", typeof(EditorEvent.Changed))]
     [InlineData("""{"type":"paste-image"}""", typeof(EditorEvent.PasteImage))]
     [InlineData("""{"type":"drop-files"}""", typeof(EditorEvent.DropFiles))]
+    [InlineData("""{"type":"shortcut","name":"save"}""", typeof(EditorEvent.Shortcut))]
     [InlineData("""{"type":"paste-html","html":"<b>x</b>"}""", typeof(EditorEvent.PasteHtml))]
     public void ReadsTheOtherMessages(string json, Type expected) => Assert.IsType(expected, ComposeBridge.Parse(json));
 
@@ -187,6 +188,7 @@ public class ComposeBridgeTests
     [InlineData("""{"type":"content","format":"rich"}""")]
     [InlineData("""{"type":"paste-html","html":3}""")]
     [InlineData("""{"type":"navigate"}""")]
+    [InlineData("""{"type":"shortcut","name":"quit"}""")]
     [InlineData("[]")]
     public void IgnoresWhatThePageShouldNotSend(string json) => Assert.Null(ComposeBridge.Parse(json));
 

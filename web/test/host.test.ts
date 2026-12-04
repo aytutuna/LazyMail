@@ -63,6 +63,8 @@ test("content carries what the person typed, and an image paste has no payload",
   assert.equal(parseToHost({ type: "content", id: "1", format: "rich", html: "", text: "", typed: 3 }).ok, false);
   assert.deepEqual(parseToHost({ type: "paste-image" }), { ok: true, msg: { type: "paste-image" } });
   assert.deepEqual(parseToHost({ type: "drop-files" }), { ok: true, msg: { type: "drop-files" } });
+  assert.deepEqual(parseToHost({ type: "shortcut", name: "send" }), { ok: true, msg: { type: "shortcut", name: "send" } });
+  assert.equal(parseToHost({ type: "shortcut", name: "quit" }).ok, false);
 });
 
 test("set-content takes a null quote", () => {

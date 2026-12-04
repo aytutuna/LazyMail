@@ -23,6 +23,7 @@ export type ToHost =
   | { type: "paste-html"; html: string }
   | { type: "paste-image" }
   | { type: "drop-files" }
+  | { type: "shortcut"; name: "send" | "save" }
   | { type: "changed" };
 
 export const MAX_TEXT = 16 * 1024 * 1024;
@@ -131,6 +132,8 @@ export function parseToHost(data: unknown): Parsed<ToHost> {
       return { ok: true, msg: { type: "paste-image" } };
     case "drop-files":
       return { ok: true, msg: { type: "drop-files" } };
+    case "shortcut":
+      return o.name === "send" || o.name === "save" ? { ok: true, msg: { type: "shortcut", name: o.name } } : invalid;
     case "changed":
       return { ok: true, msg: { type: "changed" } };
     default:
