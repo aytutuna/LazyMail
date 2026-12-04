@@ -72,8 +72,22 @@ try {
 
     # Ctrl+N and the rail button both open compose; the button is used here.
     $button = Wait-Until { By-Name $main 'New mail' $ControlType::Button } 'the New mail button' 60
-    Invoke-It $button
-    $compose = Wait-Until { Window-Named $process 'New message' } 'the compose window' 60
+    # The first click can come before the demo account exists, and then nothing opens; click again.
+    $compose = $null
+    $deadline = (Get-Date).AddSeconds(60)
+    while (-not $compose -and (Get-Date) -lt $deadline) {
+        if ($process.HasExited) { throw "the app exited with code $($process.ExitCode) after New mail" }
+        Invoke-It $button
+        $try = (Get-Date).AddSeconds(8)
+        while (-not $compose -and (Get-Date) -lt $try) {
+            $compose = Window-Named $process 'New message'
+            Start-Sleep -Milliseconds 300
+        }
+    }
+    if (-not $compose) {
+        $names = $AE::RootElement.FindAll([Windows.Automation.TreeScope]::Children, (Condition $AE::ProcessIdProperty $process.Id)) | ForEach-Object { $_.Current.Name }
+        throw "no compose window; the app has these windows: $($names -join ', ')"
+    }
     Write-Host 'compose window open'
 
     # Pasted HTML goes through the page's own paste handler to the core's cleaner and back. The page
