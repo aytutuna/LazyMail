@@ -62,6 +62,17 @@ function Set-Text($element, [string] $value) {
 # An empty status line is not in the tree at all.
 function Status-Of($window) { $e = By-Id $window 'ComposeStatus'; if ($e) { $e.Current.Name } else { '' } }
 
+# A text box, or what the window holds instead when it is missing.
+function Field($window, [string] $id) {
+    $found = By-Id $window $id
+    if (-not $found) {
+        $edits = $window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Edit))
+        $seen = @(foreach ($e in $edits) { "$($e.Current.AutomationId)=$($e.Current.Name)" }) -join ', '
+        throw "no control $id; the edit boxes are: $seen"
+    }
+    $found
+}
+
 function Value-Of($window, [string] $id) {
     (By-Id $window $id).GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value
 }
@@ -115,18 +126,18 @@ try {
         if ($html.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "the pasted '$bad' reached the editor: $html" }
     }
 
-    Set-Text (By-Id $compose 'ComposeTo') 'ann@example.test, bob@example.test'
-    Set-Text (By-Id $compose 'ComposeSubject') 'Plan for Friday'
+    Set-Text (Field $compose 'ComposeTo') 'ann@example.test, bob@example.test'
+    Set-Text (Field $compose 'ComposeSubject') 'Plan for Friday'
     # The draft is saved on its own a few seconds after the last change.
     $saved = Wait-Until { $t = (Status-Of $compose); if ($t) { $t } } 'a note about the autosaved draft' 40
     Write-Host "status: $saved"
     if ($saved -notmatch '^Draft saved at') { throw "the draft was not saved: $saved" }
 
     # A bad address is refused with the reason, and nothing is sent.
-    Set-Text (By-Id $compose 'ComposeTo') 'not an address'
+    Set-Text (Field $compose 'ComposeTo') 'not an address'
     Press-Id $compose 'ComposeSend'
     Wait-Until { $t = (Status-Of $compose); if ($t -match 'is not an email address') { $t } } 'the bad address note' 30 | Out-Null
-    Set-Text (By-Id $compose 'ComposeTo') 'ann@example.test, bob@example.test'
+    Set-Text (Field $compose 'ComposeTo') 'ann@example.test, bob@example.test'
 
     Press-Id $compose 'ComposeSend'
     Wait-Until { if (-not (Window-Named $process 'Plan for Friday')) { $true } } 'the compose window to close after sending' 30 | Out-Null
