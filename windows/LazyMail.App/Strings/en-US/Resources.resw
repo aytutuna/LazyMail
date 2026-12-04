@@ -393,6 +393,9 @@
   <data name="ComposeSend" xml:space="preserve"><value>Send</value></data>
   <data name="ComposeDiscard" xml:space="preserve"><value>Discard</value></data>
   <data name="ComposeAttach" xml:space="preserve"><value>Attach</value></data>
+  <data name="ComposeAttachments" xml:space="preserve"><value>Attached files</value></data>
+  <data name="ComposeShowCc" xml:space="preserve"><value>Add Cc recipients</value></data>
+  <data name="ComposeShowBcc" xml:space="preserve"><value>Add Bcc recipients</value></data>
   <data name="ComposePlain" xml:space="preserve"><value>Plain text</value></data>
   <data name="ComposeRemoveAttachment" xml:space="preserve"><value>Remove {0}</value></data>
   <data name="ComposeFetching" xml:space="preserve"><value>Adding the attachments...</value></data>
