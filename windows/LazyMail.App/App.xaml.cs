@@ -158,12 +158,13 @@ public partial class App : Application
         if (Toasts.Show(Strings.Get("AppName"), Strings.Get("TrayHint"))) settings.Set(LocalKeys.TrayHintShown, true);
     }
 
-    // The new copy starts once this one has gone; until then it would only hand over to this one.
+    // The new copy waits for this process to exit (RestartArguments) before it takes over.
     internal void Restart()
     {
-        var args = Environment.GetCommandLineArgs().Skip(1).Where(a => a != StartAtLogin.TrayArgument).Select(a => $"\"{a}\"");
-        var launch = $"ping -n 3 127.0.0.1 >nul & start \"\" \"{Environment.ProcessPath}\" {string.Join(' ', args)}";
-        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/d /s /c \"{launch}\"") { CreateNoWindow = true, UseShellExecute = false });
+        var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+        foreach (var arg in RestartArguments.ForNewCopy(Environment.GetCommandLineArgs().Skip(1), Environment.ProcessId))
+            info.ArgumentList.Add(arg);
+        System.Diagnostics.Process.Start(info);
         window?.Quit();
     }
 
