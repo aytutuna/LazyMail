@@ -2551,7 +2551,9 @@ fn only_the_first_256_sources_are_listed_and_the_rest_are_not_kept() {
         .map(|a| a.split('/').nth(2).unwrap().to_string())
         .collect();
     assert_eq!(hosts.len(), 256);
-    assert!(c.image_addresses.contains(&"https://h0.example/again.png".to_string()));
+    assert!(c
+        .image_addresses
+        .contains(&"https://h0.example/again.png".to_string()));
     assert_eq!(c.image_addresses.len(), 257);
     assert_eq!(c.html.matches("<img").count(), 301);
     assert_eq!(c.html.matches("src=").count(), 257);

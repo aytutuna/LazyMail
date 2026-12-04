@@ -234,7 +234,8 @@ fn run(
             kept
         }
         ("img", "srcset") => {
-            let (kept, addresses) = srcset_images(value, |u| seen.lock().unwrap().admit(&[u.to_string()]));
+            let (kept, addresses) =
+                srcset_images(value, |u| seen.lock().unwrap().admit(&[u.to_string()]));
             has_srcset.store(!addresses.is_empty(), Ordering::Relaxed);
             kept.filter(|_| images).map(Cow::Owned)
         }

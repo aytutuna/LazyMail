@@ -806,12 +806,7 @@ pub(super) fn sheet(css: &str, images: bool, strict: bool, found: &Arc<Mutex<Fou
 }
 
 /// The value of a `style` attribute. In `Mode::Fragment` only the allowed properties stay.
-pub(super) fn declarations(
-    css: &str,
-    mode: Mode,
-    images: bool,
-    found: &Arc<Mutex<Found>>,
-) -> Css {
+pub(super) fn declarations(css: &str, mode: Mode, images: bool, found: &Arc<Mutex<Found>>) -> Css {
     let css = newlines(css);
     let mut cx = Cx {
         mode,
