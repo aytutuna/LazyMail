@@ -31,12 +31,20 @@ sealed class AutomationRunner
         _ = Scheduler.Tick();
     }
 
+    // Nothing else holds a timer that is waiting, and one that is collected never fires.
+    readonly HashSet<DispatcherQueueTimer> waiting = [];
+
     void Later(TimeSpan delay, Action action)
     {
         var timer = queue.CreateTimer();
         timer.Interval = delay;
         timer.IsRepeating = false;
-        timer.Tick += (_, _) => action();
+        lock (waiting) waiting.Add(timer);
+        timer.Tick += (_, _) =>
+        {
+            lock (waiting) waiting.Remove(timer);
+            action();
+        };
         timer.Start();
     }
 }

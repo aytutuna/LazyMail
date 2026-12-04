@@ -73,6 +73,12 @@ fn the_demo_mailbox_has_folders_threads_attachments_and_html() {
     assert!(all.iter().any(|m| !m.flags.seen));
     assert!(all.iter().any(|m| m.flags.flagged));
     assert!(all.iter().any(|m| m.has_attachments));
+    // The newest message has a stack of 30 marks on one letter, for the pictures of the lists.
+    let stacked = all.iter().max_by_key(|m| m.date).unwrap();
+    assert!(stacked.subject.ends_with(" stacked marks"));
+    assert_eq!(stacked.subject.matches('\u{301}').count(), 30);
+    let threads = core.all_threads("inbox".into(), 0, 100).unwrap();
+    assert!(threads.len() > 5);
 
     let html = all
         .iter()
@@ -90,6 +96,34 @@ fn the_demo_mailbox_has_folders_threads_attachments_and_html() {
         .attachment(id.clone(), html.summary.id, logo.id)
         .unwrap();
     assert_eq!(&png[1..4], b"PNG");
+
+    // Only the picture the page shows is inline; a photo with a content id the page never uses
+    // is an attachment to offer.
+    let with_photo = all
+        .iter()
+        .map(|m| core.message(id.clone(), m.id).unwrap())
+        .find(|d| {
+            d.body_html.is_some()
+                && d.attachments
+                    .iter()
+                    .any(|a| a.filename.starts_with("photo"))
+        })
+        .expect("an HTML message with a photo attached");
+    let shown = core
+        .message_html(id.clone(), with_photo.summary.id)
+        .unwrap();
+    let photo = with_photo
+        .attachments
+        .iter()
+        .find(|a| a.filename.starts_with("photo"))
+        .unwrap();
+    let logo = with_photo
+        .attachments
+        .iter()
+        .find(|a| a.filename.starts_with("logo"))
+        .unwrap();
+    assert_eq!(shown.inline_attachments, vec![logo.id]);
+    assert!(!shown.inline_attachments.contains(&photo.id));
 }
 
 #[test]
@@ -142,6 +176,23 @@ fn the_demo_account_has_settings_a_lease_and_an_outbox_that_fails() {
     for secret in ["Tax return", "Alice", "elsewhere.example.test"] {
         assert!(!text.contains(secret), "{text}");
     }
+}
+
+#[test]
+fn the_demo_mailbox_has_an_unread_message_under_a_read_one() {
+    let dir = TempDir::new().unwrap();
+    let (core, id) = demo(&dir, &Time::now(), 40);
+    let mail = all_messages(&core, &id);
+    let older = mail
+        .iter()
+        .find(|m| m.subject == "older mail still unread")
+        .unwrap();
+    assert!(!older.flags.seen);
+    let reply = mail
+        .iter()
+        .find(|m| m.thread_id == older.thread_id && m.id != older.id)
+        .unwrap();
+    assert!(reply.flags.seen && reply.date > older.date);
 }
 
 #[test]
@@ -580,4 +631,67 @@ fn organize_propose_leaves_mail_that_came_after_the_estimate_for_the_next_run() 
     assert!(late.estimate.items_sent > 0);
     let all = core.organize_propose(id, Some(late.through)).unwrap();
     assert!(all.len() > list.len());
+}
+
+#[test]
+fn the_demo_account_makes_renames_and_deletes_folders_and_edits_labels() {
+    let dir = TempDir::new().unwrap();
+    let (core, id) = demo(&dir, &Time::now(), 20);
+    let named = |core: &Core, name: &str| {
+        core.views(id.clone())
+            .unwrap()
+            .into_iter()
+            .find(|v| v.name == name)
+    };
+
+    let made = core.create_folder(id.clone(), "Receipts".into()).unwrap();
+    assert!(named(&core, "Receipts").is_some());
+    assert!(core.create_folder(id.clone(), "receipts".into()).is_err());
+
+    let message = core
+        .messages(id.clone(), MailView::Inbox, 0, 1)
+        .unwrap()
+        .remove(0)
+        .id;
+    core.edit_label(id.clone(), message, "Taxes".into(), true)
+        .unwrap();
+    assert_eq!(core.message(id.clone(), message).unwrap().labels, ["Taxes"]);
+    core.edit_label(id.clone(), message, "Taxes".into(), false)
+        .unwrap();
+    assert!(core.message(id.clone(), message).unwrap().labels.is_empty());
+
+    core.rename_folder(id.clone(), made.view.clone(), "Bills".into())
+        .unwrap();
+    assert!(named(&core, "Receipts").is_none());
+    assert!(named(&core, "Bills").is_some());
+    assert!(core
+        .rename_folder(id.clone(), MailView::Inbox, "Elsewhere".into())
+        .is_err());
+
+    core.move_message(id.clone(), message, folder_id(&made.view))
+        .unwrap();
+    assert!(core
+        .delete_folder(id.clone(), made.view.clone(), false)
+        .is_err());
+    assert!(named(&core, "Bills").is_some());
+    core.delete_folder(id.clone(), made.view.clone(), true)
+        .unwrap();
+    assert!(named(&core, "Bills").is_none());
+    assert!(core.message(id.clone(), message).is_err());
+
+    // Archiving needs no server on the demo account.
+    let next = core
+        .messages(id.clone(), MailView::Inbox, 0, 1)
+        .unwrap()
+        .remove(0)
+        .id;
+    core.archive_message(id.clone(), next).unwrap();
+    assert!(core.undo_last(id.clone()).unwrap().is_some());
+}
+
+fn folder_id(view: &MailView) -> i64 {
+    match view {
+        MailView::Folder { id } => *id,
+        other => panic!("not a folder: {other:?}"),
+    }
 }

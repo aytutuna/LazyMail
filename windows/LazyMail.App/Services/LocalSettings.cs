@@ -11,6 +11,7 @@ static class LocalKeys
     public const string WindowWidth = "window.width";
     public const string WindowHeight = "window.height";
     public const string WindowMaximized = "window.maximized";
+    public const string WindowLayout = "window.layout";
     public const string Tray = "tray";
     public const string StartAtLogin = "startAtLogin";
     public const string FirstRunDone = "firstRunDone";
