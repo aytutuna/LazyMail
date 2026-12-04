@@ -849,7 +849,6 @@ fn bob_of(s: &Servers) -> AccountSetup {
     setup
 }
 
-// The old key is let go only once the new folder has a key of its own.
 #[test]
 #[ignore]
 fn setting_up_again_keeps_a_request_that_is_out() {
@@ -873,6 +872,7 @@ fn setting_up_again_keeps_a_request_that_is_out() {
     assert_eq!(b.settings_state(), SettingsState::Ready);
 }
 
+// The old key is let go only once the new folder has a key of its own.
 #[test]
 #[ignore]
 fn a_sync_account_that_cannot_take_over_leaves_the_old_key_alone() {
