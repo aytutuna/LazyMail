@@ -40,6 +40,7 @@ public sealed partial class MainWindow : Window
         {
             if (quitting || !App.Running!.HidesToTray) return;
             e.Cancel = true;
+            SaveLayout();
             AppWindow.Hide();
             App.Running.HiddenToTray();
         };
