@@ -9,7 +9,7 @@ use cssparser::{
     TokenSerializationType,
 };
 
-use super::{is_local, is_remote, web_url, Mode};
+use super::{is_remote, web_url, Mode};
 
 pub(super) struct Css {
     pub text: String,
@@ -199,14 +199,10 @@ fn image_property(name: &str) -> bool {
     )
 }
 
-fn is_web_image(s: &str) -> bool {
-    web_url(s).is_some()
-}
-
 /// What an email may not keep: anything that names an address other than a picture inside the
 /// markup, and the old scripting hooks. With `web` set, a web address is a picture too.
 fn email_bad(name: &str, nodes: &[Node], web: bool) -> bool {
-    let picture = |u: &str| is_data_image(u) || web && is_web_image(u);
+    let picture = |u: &str| is_data_image(u) || web && web_url(u).is_some();
     matches!(unprefixed(name), "behavior" | "binding")
         || any(nodes, &|n| match n {
             Tok(Token::UnquotedUrl(u)) => !picture(u),
@@ -227,26 +223,125 @@ fn email_bad(name: &str, nodes: &[Node], web: bool) -> bool {
 /// Whether anything inside names a remote address, as a url token or as a string.
 fn names_remote(nodes: &[Node]) -> bool {
     any(nodes, &|n| match n {
-        Tok(Token::UnquotedUrl(u) | Token::QuotedString(u)) => is_remote(u) && !is_local(u),
+        Tok(Token::UnquotedUrl(u) | Token::QuotedString(u)) => web_url(u).is_some(),
         _ => false,
     })
 }
 
+/// Whether a declaration names a remote address that is not on the web, such as `https:page` or a
+/// host on the reader's own network.
+fn names_refused(nodes: &[Node], inside: bool) -> bool {
+    nodes.iter().any(|n| match n {
+        Tok(Token::UnquotedUrl(u)) => is_remote(u) && web_url(u).is_none(),
+        Tok(Token::QuotedString(u)) => inside && is_remote(u) && web_url(u).is_none(),
+        Tok(_) => false,
+        Block(open, inner) => {
+            let image = function_name(open)
+                .is_some_and(|f| f == "url" || IMAGE_FUNCTIONS.contains(&unprefixed(&f)));
+            names_refused(inner, inside || image)
+        }
+    })
+}
+
 /// The remote images a declaration would have loaded: each `url`, and each image function once.
+/// A declaration that also names an address that can never load is dropped and counts nothing, as
+/// it would if it held that address alone.
 fn count_remote(nodes: &[Node]) -> u32 {
+    if names_refused(nodes, false) {
+        return 0;
+    }
+    count_web(nodes)
+}
+
+fn count_web(nodes: &[Node]) -> u32 {
     nodes
         .iter()
         .map(|n| match n {
-            Tok(Token::UnquotedUrl(u)) => (is_remote(u) && !is_local(u)) as u32,
+            Tok(Token::UnquotedUrl(u)) => web_url(u).is_some() as u32,
             Tok(_) => 0,
             Block(open, inner) => match function_name(open) {
                 Some(f) if f == "url" || IMAGE_FUNCTIONS.contains(&unprefixed(&f)) => {
                     names_remote(inner) as u32
                 }
-                _ => count_remote(inner),
+                _ => count_web(inner),
             },
         })
         .sum()
+}
+
+/// Whether a style attribute hides the element or makes it a pixel: display none, visibility
+/// hidden or collapse, opacity 0, or a width or height of 1 pixel or less. Read from the tokens,
+/// so escapes and comments in names and values count as the browser reads them.
+pub(super) fn hides(style: &str) -> bool {
+    let css = newlines(style);
+    let mut parser = Parser::new(&css);
+    RuleBodyParser::new(&mut parser, &mut Hidden).any(|d| d == Ok(true))
+}
+
+struct Hidden;
+
+impl<'i> DeclarationParser<'i> for Hidden {
+    type Declaration = bool;
+    type Error = ();
+
+    fn parse_value(
+        &mut self,
+        name: CowRcStr<'i>,
+        input: &mut Parser<'i>,
+        _start: &ParserState,
+    ) -> Result<bool, ParseError<()>> {
+        let mut bad = false;
+        let (nodes, _) = split_important(collect(input, &mut bad));
+        let v: Vec<&Node> = nodes
+            .iter()
+            .filter(|n| !matches!(n, Tok(Token::WhiteSpace(_))))
+            .collect();
+        let [value] = v[..] else {
+            return Ok(false);
+        };
+        Ok(match lower(&name).as_str() {
+            "display" => word(value, &["none"]),
+            "visibility" => word(value, &["hidden", "collapse"]),
+            "opacity" => matches!(
+                value,
+                Tok(Token::Number { value: 0.0, .. }
+                    | Token::Percentage {
+                        unit_value: 0.0,
+                        ..
+                    })
+            ),
+            "width" | "height" => match value {
+                Tok(Token::Number { value, .. }) => *value == 0.0,
+                Tok(Token::Dimension { value, unit, .. }) => {
+                    unit.eq_ignore_ascii_case("px") && (0.0..=1.0).contains(value)
+                }
+                _ => false,
+            },
+            _ => false,
+        })
+    }
+}
+
+impl AtRuleParser<'_> for Hidden {
+    type Prelude = ();
+    type AtRule = bool;
+    type Error = ();
+}
+
+impl QualifiedRuleParser<'_> for Hidden {
+    type Prelude = ();
+    type QualifiedRule = bool;
+    type Error = ();
+}
+
+impl RuleBodyItemParser<'_, bool, ()> for Hidden {
+    fn parse_declarations(&self) -> bool {
+        true
+    }
+
+    fn parse_qualified(&self) -> bool {
+        false
+    }
 }
 
 /// The web addresses that the urls in the nodes name.

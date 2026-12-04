@@ -563,19 +563,22 @@ impl Writer {
         if value.len() > cap && !bounded && value.chars().any(|c| costly(c) || (style && c == '\\'))
         {
             self.cut = true;
-            if link {
-                // A dropped remote image address is left as a stand-in, so it is still counted.
-                let remote = tag == "img"
-                    && match &*name.local {
-                        "srcset" => super::srcset_remote(&value),
-                        "src" => super::is_remote(&value),
-                        _ => false,
-                    };
+            // A dropped remote image address is left as a stand-in, so it is still counted.
+            let remote = match (tag, &*name.local) {
+                ("img", "srcset") => super::srcset_remote(&value),
+                ("img", "src") | (_, "background") => super::web_url(&value).is_some(),
+                _ => false,
+            };
+            if link || &*name.local == "background" {
                 return remote.then_some(Cow::Borrowed(super::DROPPED));
             }
             let mut end = cap;
             while !value.is_char_boundary(end) {
                 end -= 1;
+            }
+            if style {
+                // A declaration cut in the middle could name an address the sender never wrote.
+                end = whole_declarations(&value[..end]);
             }
             value = Cow::Owned(value[..end].to_string());
         }
@@ -841,7 +844,38 @@ fn is_tracker(attrs: &[Attribute]) -> bool {
     remote
         && (get("width").is_some_and(tiny)
             || get("height").is_some_and(tiny)
-            || get("style").is_some_and(hides))
+            || get("style").is_some_and(super::css::hides))
+}
+
+/// How much of the style is whole declarations: up to its last semicolon outside strings, comments
+/// and brackets.
+fn whole_declarations(style: &str) -> usize {
+    let (mut quote, mut depth, mut end) = (None, 0u32, 0);
+    let mut chars = style.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        match (quote, c) {
+            (_, '\\') => {
+                chars.next();
+            }
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '/') if chars.next_if(|&(_, n)| n == '*').is_some() => {
+                match style[i + 2..].find("*/") {
+                    Some(n) => {
+                        let stop = i + 2 + n + 2;
+                        while chars.next_if(|&(j, _)| j < stop).is_some() {}
+                    }
+                    None => break,
+                }
+            }
+            (None, '(' | '[' | '{') => depth += 1,
+            (None, ')' | ']' | '}') => depth = depth.saturating_sub(1),
+            (None, ';') if depth == 0 => end = i + 1,
+            _ => {}
+        }
+    }
+    end
 }
 
 fn tiny(size: &str) -> bool {
@@ -850,31 +884,4 @@ fn tiny(size: &str) -> bool {
     size.trim()
         .parse::<f32>()
         .is_ok_and(|n| (0.0..=1.0).contains(&n))
-}
-
-fn hides(style: &str) -> bool {
-    let lower = style.to_ascii_lowercase();
-    let mut css = String::with_capacity(lower.len());
-    let mut rest = lower.as_str();
-    while let Some(start) = rest.find("/*") {
-        css.push_str(&rest[..start]);
-        rest = rest[start..]
-            .find("*/")
-            .map_or("", |e| &rest[start + e + 2..]);
-    }
-    css.push_str(rest);
-    css.split(';').any(|declaration| {
-        let Some((name, value)) = declaration.split_once(':') else {
-            return false;
-        };
-        let value = value.replace("!important", "");
-        let value = value.trim();
-        match name.trim() {
-            "display" => value == "none",
-            "visibility" => matches!(value, "hidden" | "collapse"),
-            "opacity" => value.trim_end_matches('%').parse::<f32>() == Ok(0.0),
-            "width" | "height" => tiny(value),
-            _ => false,
-        }
-    })
 }

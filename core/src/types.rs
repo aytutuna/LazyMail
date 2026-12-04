@@ -676,8 +676,11 @@ pub struct MessageHtml {
     /// The text part, or the text of the HTML when the email has none.
     pub text: String,
     /// Images, in the HTML and in its CSS, that can load and are left out until the person allows
-    /// them (counted the same when they were allowed). Addresses on the reader's own network and
-    /// tracking pixels are not counted.
+    /// them (counted the same when they were allowed): one for each address in `image_addresses`
+    /// before it is listed once, or one per element for an image that names several. An address
+    /// the browser would not take as a web address (`https:page`, one with a user name, a
+    /// backslash form), one on the reader's own network, and a declaration that holds one, are not
+    /// counted, nor are tracking pixels.
     pub remote_images: u32,
     /// Tracking pixels dropped, whether or not images are allowed: remote images 1 pixel or less
     /// across, or hidden by their own style. For a notice such as "3 trackers removed".

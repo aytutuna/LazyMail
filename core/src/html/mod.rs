@@ -8,7 +8,7 @@ mod mismatch;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -203,10 +203,11 @@ fn run(html: &str, mode: Mode, cids: Arc<Cids>, images: bool, budget: bound::Bud
             None
         }
         (_, "background") => {
-            if is_remote(value) && !is_local(value) {
-                counter.fetch_add(1, Ordering::Relaxed);
-            }
             let url = web_url(value)?;
+            counter.fetch_add(1, Ordering::Relaxed);
+            if is_dropped(&url) {
+                return None;
+            }
             seen.lock().unwrap().push(url.to_string());
             images.then(|| Cow::Owned(url.into()))
         }
@@ -372,16 +373,13 @@ fn image<'a>(
     if lower.starts_with("data:image/") {
         return Some(Cow::Owned(src.to_string()));
     }
-    if is_remote(&lower) {
-        if !is_local(src) {
-            remote.fetch_add(1, Ordering::Relaxed);
-        }
-        if let Some(url) = web_url(src).filter(|u| !is_dropped(u)) {
-            found.lock().unwrap().push(url.to_string());
-            return keep.then(|| Cow::Owned(url.into()));
-        }
+    let url = web_url(src)?;
+    remote.fetch_add(1, Ordering::Relaxed);
+    if is_dropped(&url) {
+        return None;
     }
-    None
+    found.lock().unwrap().push(url.to_string());
+    keep.then(|| Cow::Owned(url.into()))
 }
 
 /// The candidates of a srcset as a browser reads them: an address runs to the next space, and one
@@ -410,12 +408,11 @@ fn srcset_candidates(srcset: &str) -> Vec<(&str, &str)> {
     }
 }
 
-/// Whether a srcset names an image that is not inside the email and could load.
+/// Whether a srcset names an image on the web that could load.
 fn srcset_remote(srcset: &str) -> bool {
-    srcset_candidates(srcset).iter().any(|(address, _)| {
-        let lower = address.to_ascii_lowercase();
-        !(lower.starts_with("data:") || lower.starts_with("cid:") || is_local(address))
-    })
+    srcset_candidates(srcset)
+        .iter()
+        .any(|(address, _)| web_url(address).is_some())
 }
 
 /// A srcset cut down to its web candidates, each written as the browser will request it, and
@@ -445,17 +442,11 @@ fn srcset_images(srcset: &str) -> (Option<String>, Vec<String>) {
 }
 
 /// An address on the web: http or https, written out in full with a host, in the form the browser
-/// will request it, with http upgraded to https. `https:page` and `//host/page` are relative to
-/// the page and are not one.
+/// will request it, with http upgraded to https. `//host/page` is read from the app's https page
+/// as `https://host/page`; `https:page` and the backslash forms are not addresses.
 pub(super) fn web_url(src: &str) -> Option<Url> {
     let url = parse_web(src)?;
     (url.username().is_empty() && url.password().is_none() && public_host(&url)).then_some(url)
-}
-
-/// Whether an address names a host on the reader's own network or machine. Such an image can
-/// never load, so it is neither counted nor listed.
-pub(super) fn is_local(src: &str) -> bool {
-    parse_web(src).is_some_and(|url| !public_host(&url))
 }
 
 fn parse_web(src: &str) -> Option<Url> {
@@ -465,9 +456,13 @@ fn parse_web(src: &str) -> Option<Url> {
         .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
         .collect();
     let lower = s.to_ascii_lowercase();
-    if !(lower.starts_with("http://") || lower.starts_with("https://")) {
+    let s = if s.starts_with("//") {
+        format!("https:{s}")
+    } else if lower.starts_with("http://") || lower.starts_with("https://") {
+        s
+    } else {
         return None;
-    }
+    };
     let mut url = Url::parse(&s).ok()?;
     // As Chrome does for an image on a page served over https; nothing goes out over plain http.
     if url.scheme() == "http" {
@@ -485,7 +480,7 @@ fn public_host(url: &Url) -> bool {
     let host = host.trim_end_matches('.');
     match host.trim_matches(['[', ']']).parse::<IpAddr>() {
         Ok(IpAddr::V4(a)) => public_v4(a),
-        Ok(IpAddr::V6(a)) => match a.to_ipv4_mapped() {
+        Ok(IpAddr::V6(a)) => match embedded_v4(a) {
             Some(v4) => public_v4(v4),
             None => {
                 let first = a.segments()[0];
@@ -512,6 +507,21 @@ fn public_host(url: &Url) -> bool {
             ];
             host.contains('.') && !LOCAL.iter().any(|s| host.ends_with(s))
         }
+    }
+}
+
+/// The IPv4 address an IPv6 one carries: mapped, compatible, NAT64 or 6to4.
+fn embedded_v4(a: Ipv6Addr) -> Option<Ipv4Addr> {
+    let s = a.segments();
+    let [hi, lo] = [s[6], s[7]].map(u16::to_be_bytes);
+    let low = Ipv4Addr::new(hi[0], hi[1], lo[0], lo[1]);
+    match s {
+        [0, 0, 0, 0, 0, 0xffff | 0, ..] | [0x64, 0xff9b, 0, 0, 0, 0, ..] => Some(low),
+        [0x2002, a, b, ..] => {
+            let [a, b] = [a, b].map(u16::to_be_bytes);
+            Some(Ipv4Addr::new(a[0], a[1], b[0], b[1]))
+        }
+        _ => None,
     }
 }
 

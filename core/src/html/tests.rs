@@ -474,12 +474,12 @@ fn a_fragment_cannot_pull_itself_out_of_its_place() {
 }
 
 #[test]
-fn an_image_function_and_a_backslash_address_count_as_remote_images() {
+fn an_image_function_counts_as_a_remote_image_and_backslash_addresses_do_not() {
     let c = email(
         "<p style=\"background: image('http://t.example/a.png')\">a</p>\
          <img src=\"\\\\t.example\\a.png\"><img src=\"/\\t.example/b.png\"><img src=\"\\/t.example/c.png\">",
     );
-    assert_eq!(c.remote_images, 4, "{}", c.html);
+    assert_eq!(c.remote_images, 1, "{}", c.html);
 }
 
 #[test]
@@ -1002,7 +1002,7 @@ fn a_remote_picture_in_a_dropped_rule_is_counted_once_per_image() {
          r{background:url(cid:x@y); filter:url(#m); list-style:url(data:image/png;base64,AAAA)} \
          @media (min-width:1px){s{background:url('https:\\\\t.example/e.png')}}</style><p>x</p>",
     );
-    assert_eq!(c.remote_images, 4, "{}", c.html);
+    assert_eq!(c.remote_images, 3, "{}", c.html);
     let css = css_of(&c.html);
     assert!(
         !css.contains("t.example") && !css.contains("cid:") && !css.contains("#m"),
@@ -1180,16 +1180,16 @@ fn whitespace_before_data_is_not_a_data_address() {
         ];
         for decl in &css {
             let c = email(&format!("<p style='{decl}; color:red'>x</p>"));
-            assert_eq!(c.remote_images, 1, "{decl:?}: {}", c.html);
+            assert_eq!(c.remote_images, 0, "{decl:?}: {}", c.html);
             assert!(!c.html.contains("data:"), "{decl:?}: {}", c.html);
             let c = email(&format!("<style>p{{{decl}; color:red}}</style><p>x</p>"));
-            assert_eq!(c.remote_images, 1, "{decl:?}: {}", c.html);
+            assert_eq!(c.remote_images, 0, "{decl:?}: {}", c.html);
             assert!(!c.html.contains("data:"), "{decl:?}: {}", c.html);
         }
         let c = email(&format!(
             "<table background=\"{lead}data:image/png,x\"><tr><td>x</td></tr></table>"
         ));
-        assert_eq!(c.remote_images, 1, "{lead:?}: {}", c.html);
+        assert_eq!(c.remote_images, 0, "{lead:?}: {}", c.html);
         assert!(!c.html.contains("data:"), "{lead:?}: {}", c.html);
     }
     let c = email("<p style=\"background:url(' data:image/png,x')\">x</p>");
@@ -2095,6 +2095,7 @@ fn allowed_images_stay_in_image_positions() {
             "https://l.example/b.png",
             "https://a.example/p.png?x=1&y=2",
             "https://b.example/s.png",
+            "https://c.example/r.png",
             "https://d.example/w.png",
             "https://g.example/bg.png",
             "https://h.example/a.png",
@@ -2104,7 +2105,7 @@ fn allowed_images_stay_in_image_positions() {
     );
     for kept in [
         "src=\"https://a.example/p.png?x=1&amp;y=2\"",
-        "srcset=\"https://b.example/s.png 2x, https://d.example/w.png 640w\"",
+        "srcset=\"https://b.example/s.png 2x, https://c.example/r.png 1x, https://d.example/w.png 640w\"",
         "background=\"https://g.example/bg.png\"",
         "url(&quot;https://h.example/a.png&quot;)",
         "url(https://i.example/b.png)",
@@ -2114,7 +2115,7 @@ fn allowed_images_stay_in_image_positions() {
     ] {
         assert!(c.html.contains(kept), "{kept} in {}", c.html);
     }
-    for gone in ["c.example", "e.example", "f.example", "base64"] {
+    for gone in ["e.example", "f.example", "base64"] {
         assert!(!c.html.contains(gone), "{gone} in {}", c.html);
     }
 
@@ -2128,7 +2129,6 @@ fn allowed_images_stay_in_image_positions() {
 #[test]
 fn only_http_and_https_addresses_are_allowed_as_images() {
     for src in [
-        "//a.example/p.png",
         "\\\\a.example/p.png",
         "ftp://a.example/p.png",
         "file:///c:/p.png",
@@ -2155,6 +2155,9 @@ fn only_http_and_https_addresses_are_allowed_as_images() {
         "http://[fe80::1]/p.png",
         "http://[ff02::1]/p.png",
         "http://[::ffff:192.168.1.1]/p.png",
+        "http://[64:ff9b::c0a8:101]/p.png",
+        "http://[::c0a8:101]/p.png",
+        "http://[2002:c0a8:101::1]/p.png",
         "http://localhost/p.png",
         "http://localhost./p.png",
         "http://a.localhost/p.png",
@@ -2184,6 +2187,13 @@ fn only_http_and_https_addresses_are_allowed_as_images() {
     );
     let c = allowed("<img src=\"https://8.8.8.8/p.png\"><img src=\"https://172.32.0.1/p.png\">");
     assert_eq!(c.image_addresses.len(), 2);
+    let c = allowed("<img src=\"//a.example/p.png\"><table><tr><td background=\"//b.example/q.png\">x</td></tr></table>");
+    assert_eq!(
+        c.image_addresses,
+        ["https://a.example/p.png", "https://b.example/q.png"]
+    );
+    let c = allowed("<img src=\"http://[64:ff9b::808:808]/p.png\">");
+    assert_eq!(c.image_addresses.len(), 1);
     let c = allowed(
         "<img src=\"data:image/png;base64,AAAA\"><img srcset=\"data:image/png;base64,AAAA 1x\">",
     );
@@ -2315,6 +2325,12 @@ fn tracking_pixels_are_dropped_counted_and_never_listed() {
         "<img src=\"https://t.example/a.gif\" style=\"opacity:0\">",
         "<img width=\"1\" src=\"https://t.example/a.gif\" alt=\"x\">",
         "<img srcset=\"https://t.example/a.gif 1x\" width=\"1\">",
+        "<img src=\"https://t.example/a.gif\" style=\"disp\\lay:none\">",
+        "<img src=\"https://t.example/a.gif\" style=\"display:\\6e one\">",
+        "<img src=\"https://t.example/a.gif\" style=\"visibility:hidd\\65n\">",
+        "<img src=\"https://t.example/a.gif\" style=\"\\77 idth:1\\70 x\">",
+        "<img src=\"https://t.example/a.gif\" style=\"color:red;/* ; */display/**/:none\">",
+        "<img src=\"//t.example/a.gif\" width=\"1\">",
     ];
     let picture = "<img src=\"https://a.example/p.png\" width=\"600\">";
     for pixel in pixels {
@@ -2351,6 +2367,63 @@ fn a_cut_image_address_is_not_listed_or_kept() {
     ));
     assert_eq!(c.image_addresses, ["https://b.example/p.png"]);
     assert!(!c.html.contains("dropped.invalid"), "{}", c.html);
+    let c = allowed(&format!(
+        "<table><tr><td background=\"{long}\">x</td></tr></table>         <p style=\"color:red;background:url({long})\">y</p>         <p style=\"color:blue;background:url(https://b.example/p.png)\">z</p>"
+    ));
+    assert_eq!(c.image_addresses, ["https://b.example/p.png"]);
+    assert!(!c.html.contains("dropped.invalid"), "{}", c.html);
+    assert!(!c.html.contains("a.example"), "{}", c.html);
+    assert!(c.html.contains("color:red"), "{}", c.html);
+}
+
+#[test]
+fn the_count_is_the_number_of_addresses_listed() {
+    let shapes = [
+        "<img src=\"{}\">",
+        "<table><tr><td background=\"{}\">x</td></tr></table>",
+        "<p style=\"background:url({})\">x</p>",
+        "<style>p{background:url('{}')}</style><p>x</p>",
+    ];
+    let good = [
+        "//a.example/p.png",
+        "http://a.example/p.png",
+        "https://a.example/p.png",
+    ];
+    let refused = [
+        "https:a.example/p.png",
+        "https://user:pw@a.example/p.png",
+        "\\\\a.example/p.png",
+        "http://192.168.1.1/p.png",
+        "http://localhost/p.png",
+        "http://[64:ff9b::c0a8:101]/p.png",
+    ];
+    for (src, listed) in good
+        .iter()
+        .map(|s| (s, 1))
+        .chain(refused.iter().map(|s| (s, 0)))
+    {
+        for shape in shapes {
+            let html = shape.replace("{}", src);
+            for c in [email(&html), allowed(&html)] {
+                assert_eq!(c.image_addresses.len(), listed, "{html}");
+                assert_eq!(c.remote_images as usize, listed, "{html}");
+            }
+        }
+    }
+    let c = email(
+        "<p style=\"background:url(https://a.example/x),url(http://192.168.1.1/y)\">x</p>         <style>p{background:url(https://a.example/x),url(https:b.example/y)}</style>",
+    );
+    assert_eq!(
+        (c.remote_images, c.image_addresses.len()),
+        (0, 0),
+        "{}",
+        c.html
+    );
+    assert!(
+        !c.html.contains("example") && !c.html.contains("192.168"),
+        "{}",
+        c.html
+    );
 }
 
 #[test]
