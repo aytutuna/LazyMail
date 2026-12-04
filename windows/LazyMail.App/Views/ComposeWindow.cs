@@ -244,7 +244,7 @@ sealed class ComposeWindow : Window
         switch (request.Kind)
         {
             case ComposeKind.New:
-                editor.Post(ComposeBridge.SetContent(EditorFormat.Rich, "", ""));
+                FillLink(request.Link);
                 break;
             case ComposeKind.Draft:
                 await FillDraft(request.Draft!);
@@ -253,6 +253,20 @@ sealed class ComposeWindow : Window
                 await FillAnswer();
                 break;
         }
+    }
+
+    void FillLink(MailtoLink? link)
+    {
+        if (link is not null)
+        {
+            to.Text = link.To;
+            cc.Text = link.Cc;
+            bcc.Text = link.Bcc;
+            if (cc.Text.Length > 0) ccRow.Visibility = Visibility.Visible;
+            if (bcc.Text.Length > 0) bccRow.Visibility = Visibility.Visible;
+            subject.Text = link.Subject;
+        }
+        editor.Post(ComposeBridge.SetContent(EditorFormat.Rich, link is { Body.Length: > 0 } ? TextToHtml(link.Body) : "", ""));
     }
 
     async Task FillAnswer()

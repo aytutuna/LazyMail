@@ -27,6 +27,7 @@
     <Compile Include="..\LazyMail.App\Mail\EngineNotice.cs" />
     <Compile Include="..\LazyMail.App\Mail\OrganizeFlow.cs" />
     <Compile Include="..\LazyMail.App\Mail\MailAddresses.cs" />
+    <Compile Include="..\LazyMail.App\Mail\MailtoLink.cs" />
     <Compile Include="..\LazyMail.App\Mail\ComposeRequest.cs" />
     <Compile Include="..\LazyMail.App\Mail\ComposeReply.cs" />
     <Compile Include="..\LazyMail.App\Mail\ComposeChecks.cs" />
