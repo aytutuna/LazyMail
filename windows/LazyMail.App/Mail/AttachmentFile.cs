@@ -26,6 +26,7 @@ static class AttachmentFile
         "ocx", "sys", "inf", "scf", "msc", "diagcab", "rdp", "library-ms", "search-ms", "searchconnector-ms",
         "settingcontent-ms", "appref-ms", "html", "htm", "mht", "mhtml", "xhtml", "svg", "xll", "one", "wsc", "sct", "docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "potm", "ppam", "sldm",
         "vb", "shs", "xbap", "vsto", "py", "pyw", "cer", "crt", "ade", "adp", "hlp", "ins",
+        "msu", "mst", "website", "bas", "mde", "jnlp", "theme", "xnk", "ksh", "csh", "pl",
     };
 
     public static string CleanName(string? name)

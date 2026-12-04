@@ -114,6 +114,17 @@ public class AttachmentFileTests
     [InlineData("project.adp")]
     [InlineData("help.hlp")]
     [InlineData("setup.ins")]
+    [InlineData("a.msu")]
+    [InlineData("a.mst")]
+    [InlineData("a.website")]
+    [InlineData("a.bas")]
+    [InlineData("a.mde")]
+    [InlineData("a.jnlp")]
+    [InlineData("a.theme")]
+    [InlineData("a.xnk")]
+    [InlineData("a.ksh")]
+    [InlineData("a.csh")]
+    [InlineData("a.pl")]
     public void WarnsForFilesThatRun(string name) => Assert.True(AttachmentFile.Warns(name), name);
 
     [Theory]
