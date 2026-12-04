@@ -565,7 +565,7 @@ impl Writer {
             self.cut = true;
             // A dropped remote image address is left as a stand-in, so it is still counted.
             let remote = match (tag, &*name.local) {
-                ("img", "srcset") => super::srcset_remote(&value),
+                ("img", "srcset") => !super::srcset_images(&value).1.is_empty(),
                 ("img", "src") | (_, "background") => super::web_url(&value).is_some(),
                 _ => false,
             };

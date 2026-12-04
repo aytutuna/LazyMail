@@ -599,7 +599,7 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
         } else {
             Vec::new()
         };
-        if !ok || !web.is_empty() {
+        if !web.is_empty() {
             self.cx.remote += count_remote(&nodes);
         }
         upgrade_urls(&mut nodes);

@@ -184,8 +184,8 @@ fn run(html: &str, mode: Mode, cids: Arc<Cids>, images: bool, budget: bound::Bud
             kept
         }
         ("img", "srcset") => {
-            has_srcset.store(srcset_remote(value), Ordering::Relaxed);
             let (kept, addresses) = srcset_images(value);
+            has_srcset.store(!addresses.is_empty(), Ordering::Relaxed);
             seen.lock().unwrap().extend(addresses);
             kept.filter(|_| images).map(Cow::Owned)
         }
@@ -406,13 +406,6 @@ fn srcset_candidates(srcset: &str) -> Vec<(&str, &str)> {
         }
         out.push((address, descriptor));
     }
-}
-
-/// Whether a srcset names an image on the web that could load.
-fn srcset_remote(srcset: &str) -> bool {
-    srcset_candidates(srcset)
-        .iter()
-        .any(|(address, _)| web_url(address).is_some())
 }
 
 /// A srcset cut down to its web candidates, each written as the browser will request it, and

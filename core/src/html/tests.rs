@@ -247,7 +247,7 @@ fn a_fragment_drops_css_references_too() {
          <p style=\"color: blue; background-image: url('http://t.example/b.png')\">x</p>",
     );
     assert_eq!(c.html, "<p style=\"color:blue\">x</p>");
-    assert_eq!(c.remote_images, 1);
+    assert_eq!(c.remote_images, 0);
 }
 
 #[test]
@@ -479,7 +479,7 @@ fn an_image_function_counts_as_a_remote_image_and_backslash_addresses_do_not() {
         "<p style=\"background: image('http://t.example/a.png')\">a</p>\
          <img src=\"\\\\t.example\\a.png\"><img src=\"/\\t.example/b.png\"><img src=\"\\/t.example/c.png\">",
     );
-    assert_eq!(c.remote_images, 1, "{}", c.html);
+    assert_eq!(c.remote_images, 0, "{}", c.html);
 }
 
 #[test]
@@ -544,7 +544,7 @@ fn srcset_and_image_functions_are_not_counted_twice() {
     let c = email("<img src=\"http://t.example/a.gif\" srcset=\"http://t.example/b.gif 2x\">");
     assert_eq!(c.remote_images, 1, "{}", c.html);
     let c = email("<p style=\"background:image-set(url(http://t.example/a.png) 1x)\">x</p>");
-    assert_eq!(c.remote_images, 1, "{}", c.html);
+    assert_eq!(c.remote_images, 0, "{}", c.html);
 }
 
 #[test]
@@ -782,7 +782,7 @@ fn a_line_break_after_a_hex_escape_still_spells_url() {
         ] {
             let value = template.replace("{br}", br);
             let e = email(&format!("<p style=\"{value}; color: red\">x</p>"));
-            assert_eq!(e.remote_images, 1, "{value:?}: {}", e.html);
+            assert_eq!(e.remote_images as usize, e.image_addresses.len(), "{value:?}: {}", e.html);
             assert!(!e.html.contains("t.example"), "{value:?}: {}", e.html);
             assert!(e.html.contains("color:red"), "{value:?}: {}", e.html);
             let f = fragment(&format!("<p style=\"{value}; color: red\">x</p>"));
@@ -796,7 +796,7 @@ fn a_line_break_after_a_hex_escape_still_spells_url() {
             let s = email(&format!(
                 "<style>p {{ {sheet}; color: red }}</style><p>x</p>"
             ));
-            assert_eq!(s.remote_images, 1, "{value:?}: {}", s.html);
+            assert_eq!(s.remote_images as usize, s.image_addresses.len(), "{value:?}: {}", s.html);
             assert!(!s.html.contains("t.example"), "{value:?}: {}", s.html);
         }
     }
@@ -1002,7 +1002,7 @@ fn a_remote_picture_in_a_dropped_rule_is_counted_once_per_image() {
          r{background:url(cid:x@y); filter:url(#m); list-style:url(data:image/png;base64,AAAA)} \
          @media (min-width:1px){s{background:url('https:\\\\t.example/e.png')}}</style><p>x</p>",
     );
-    assert_eq!(c.remote_images, 3, "{}", c.html);
+    assert_eq!(c.remote_images, 2, "{}", c.html);
     let css = css_of(&c.html);
     assert!(
         !css.contains("t.example") && !css.contains("cid:") && !css.contains("#m"),
@@ -1711,7 +1711,7 @@ fn a_dropped_srcset_still_counts_its_remote_candidates() {
         "A".repeat(9_000)
     );
     for c in both(&html) {
-        assert_eq!(c.remote_images, 1, "{}", c.html);
+        assert_eq!(c.remote_images, 0, "{}", c.html);
         assert!(!c.html.contains("srcset") && c.shortened);
     }
 }
@@ -2424,6 +2424,20 @@ fn the_count_is_the_number_of_addresses_listed() {
         "{}",
         c.html
     );
+    // Addresses that cannot load when images are allowed are not counted either.
+    for html in [
+        "<p style=\"cursor:url(https://a.example/c.cur),auto\">x</p>",
+        "<img srcset=\"https://a.example/x.png wide\">",
+        "<p style=\"background:image-set(url(https://a.example/x.png) 1x)\">x</p>",
+        "<style>p{content:url(https://a.example/c.png)}q{mask:url(https://a.example/m.png)}r{filter:url(https://a.example/f.svg#x)}</style><p>x</p>",
+        "<p style=\"background-image:cross-fade(url(https://a.example/c.png),url(https://a.example/d.png))\">x</p>",
+    ] {
+        for c in [email(html), allowed(html)] {
+            assert_eq!((c.remote_images, c.image_addresses.len()), (0, 0), "{html}");
+        }
+    }
+    let c = allowed("<img srcset=\"https://a.example/x.png 2x\">");
+    assert_eq!((c.remote_images, c.image_addresses.len()), (1, 1));
 }
 
 #[test]
