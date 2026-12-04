@@ -699,6 +699,7 @@ fn graph_rig() -> GraphRig {
         store: made.store.clone(),
         inbox_mark: Mutex::new(0),
         inbox_ready: std::sync::atomic::AtomicBool::new(false),
+        inbox_resets: std::sync::atomic::AtomicU64::new(0),
         pinned: None,
         imap: Mutex::new(None),
         graph: Arc::new(graph),

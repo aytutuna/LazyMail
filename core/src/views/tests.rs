@@ -744,7 +744,6 @@ fn a_reset_inbox_refilled_in_one_go_announces_nothing() {
     core.shared.announce_inbox(&acc);
     assert_eq!(announced(&rx), Some(1));
     acc.store.lock().unwrap().reset_folder(inbox).unwrap();
-    core.shared.hold_inbox(&acc);
     put(&core, inbox, mail("<1>", 10, false));
     put(&core, inbox, mail("<2>", 20, false));
     finish_download(&core, inbox);

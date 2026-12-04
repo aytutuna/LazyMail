@@ -151,7 +151,15 @@ impl Store {
                 s.delete_message(m)?;
             }
             s.set_sync_state(id, &SyncState::default())
-        })
+        })?;
+        self.resets.set(self.resets.get() + 1);
+        Ok(())
+    }
+
+    /// Counts the resets so a reader can tell that one happened since it last looked, even when
+    /// the folder has been refilled and looks settled again.
+    pub fn resets(&self) -> u64 {
+        self.resets.get()
     }
 
     /// Gives the folder a new name and keeps its row, mail and sync state. Folders inside it

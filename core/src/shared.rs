@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, Weak};
 use std::thread::JoinHandle;
@@ -162,6 +162,8 @@ pub(crate) struct AccountRt {
     pub inbox_mark: Mutex<i64>,
     /// Whether the Inbox was settled when `announce_inbox` last looked.
     pub inbox_ready: AtomicBool,
+    /// The store's reset count when `announce_inbox` last looked.
+    pub inbox_resets: AtomicU64,
     pub pinned: Option<Vec<u8>>,
     pub imap: Mutex<Option<Arc<Imap<Tokens>>>>,
     pub graph: Arc<Graph<Tokens>>,
@@ -366,7 +368,6 @@ impl Shared {
         )?)
     }
 
-    /// Opens a second handle on the account's store, for work that keeps it across awaits.
     /// Tells the app how many messages reached the Inbox since the last time. The count comes from
     /// the store and not from a folder's sync summary because Gmail has no Inbox folder: its Inbox
     /// is the mail that carries the \Inbox label, whichever folder row holds it. Mail that comes
@@ -383,7 +384,8 @@ impl Shared {
             };
             let settled = store.inbox_settled(gmail).unwrap_or(false);
             let was_ready = acc.inbox_ready.swap(settled, Ordering::SeqCst);
-            if !settled || !was_ready {
+            let reset = acc.inbox_resets.swap(store.resets(), Ordering::SeqCst) != store.resets();
+            if !settled || !was_ready || reset {
                 *mark = last;
                 return;
             }
@@ -420,6 +422,7 @@ impl Shared {
         }
     }
 
+    /// Opens a second handle on the account's store, for work that keeps it across awaits.
     pub(crate) fn open_store(&self, acc: &AccountRt) -> Result<Store> {
         let key = self.store_key(&acc.dir)?;
         let wrapper: Arc<dyn Wrapper> = self.wrapper.clone();
@@ -476,6 +479,7 @@ impl Shared {
             store: Arc::new(Mutex::new(store)),
             inbox_mark: Mutex::new(inbox_mark),
             inbox_ready: AtomicBool::new(inbox_ready),
+            inbox_resets: AtomicU64::new(0),
             pinned,
             imap: Mutex::new(None),
             graph: Arc::new(Graph::new(&id, self.tokens.clone())),
