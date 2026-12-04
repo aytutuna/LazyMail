@@ -782,7 +782,12 @@ fn a_line_break_after_a_hex_escape_still_spells_url() {
         ] {
             let value = template.replace("{br}", br);
             let e = email(&format!("<p style=\"{value}; color: red\">x</p>"));
-            assert_eq!(e.remote_images as usize, e.image_addresses.len(), "{value:?}: {}", e.html);
+            assert_eq!(
+                e.remote_images as usize,
+                e.image_addresses.len(),
+                "{value:?}: {}",
+                e.html
+            );
             assert!(!e.html.contains("t.example"), "{value:?}: {}", e.html);
             assert!(e.html.contains("color:red"), "{value:?}: {}", e.html);
             let f = fragment(&format!("<p style=\"{value}; color: red\">x</p>"));
@@ -796,7 +801,12 @@ fn a_line_break_after_a_hex_escape_still_spells_url() {
             let s = email(&format!(
                 "<style>p {{ {sheet}; color: red }}</style><p>x</p>"
             ));
-            assert_eq!(s.remote_images as usize, s.image_addresses.len(), "{value:?}: {}", s.html);
+            assert_eq!(
+                s.remote_images as usize,
+                s.image_addresses.len(),
+                "{value:?}: {}",
+                s.html
+            );
             assert!(!s.html.contains("t.example"), "{value:?}: {}", s.html);
         }
     }

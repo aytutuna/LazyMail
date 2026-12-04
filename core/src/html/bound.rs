@@ -885,7 +885,10 @@ fn tiny(size: &str) -> bool {
     let digits = size.bytes().take_while(u8::is_ascii_digit).count();
     let mut end = digits;
     if size[end..].starts_with('.') {
-        end += 1 + size[end + 1..].bytes().take_while(u8::is_ascii_digit).count();
+        end += 1 + size[end + 1..]
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count();
     }
     if (digits == 0 && end <= 1) || size[end..].starts_with('%') {
         return false;
