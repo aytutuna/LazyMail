@@ -871,6 +871,23 @@ fn a_download_cut_short_and_resumed_by_a_new_run_announces_nothing() {
 }
 
 #[test]
+fn another_folder_reset_does_not_hide_new_inbox_mail() {
+    let (_dir, core) = core_with(Provider::Fastmail);
+    let rx = new_mail_counts(&core);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let archive = folder(&core, "Archive", "archive");
+    let acc = core.shared.account("a1").unwrap();
+    finish_download(&core, inbox);
+    put(&core, inbox, mail("<1>", 10, false));
+    core.shared.announce_inbox(&acc);
+    assert_eq!(announced(&rx), Some(1));
+    acc.store.lock().unwrap().reset_folder(archive).unwrap();
+    put(&core, inbox, mail("<2>", 20, false));
+    core.shared.announce_inbox(&acc);
+    assert_eq!(announced(&rx), Some(1));
+}
+
+#[test]
 fn a_reset_inbox_refilled_in_one_go_announces_nothing() {
     let (_dir, core) = core_with(Provider::Fastmail);
     let rx = new_mail_counts(&core);
