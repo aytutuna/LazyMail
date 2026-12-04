@@ -62,6 +62,8 @@ fn an_account_lists_its_views_threads_and_html() {
         vec!["all-threads"],
         vec!["all-threads", "sent", "--limit", "5", "--offset", "1"],
         vec!["thread", id.as_str(), "1"],
+        vec!["thread", id.as_str(), "1", "inbox"],
+        vec!["thread-copies", id.as_str(), "1", "inbox"],
     ] {
         let o = lazymail(dir.path(), &args, "");
         assert!(

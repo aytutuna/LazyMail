@@ -80,8 +80,20 @@ enum Command {
         #[arg(long, default_value_t = 0)]
         offset: u32,
     },
-    /// List the messages of one conversation, oldest first
-    Thread { account: String, thread: i64 },
+    /// Count the unread messages of one view
+    Unread { account: String, view: String },
+    /// List the messages of one conversation, oldest first; with a view, only those it holds
+    Thread {
+        account: String,
+        thread: i64,
+        view: Option<String>,
+    },
+    /// List every copy of the messages of one conversation that a view holds, as an action reaches them
+    ThreadCopies {
+        account: String,
+        thread: i64,
+        view: String,
+    },
     /// Show one message
     Show { account: String, message: i64 },
     /// Show the cleaned HTML of a message, the images left out and its links
@@ -491,8 +503,33 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
             limit,
             offset,
         } => threads(&core, &account, view, limit, offset),
-        Command::Thread { account, thread } => {
-            core.thread_messages(account, thread)?
+        Command::Unread { account, view } => {
+            let view = find_view(&core, &account, &view)?;
+            println!("{}", core.view_unread(account, view)?);
+            Ok(())
+        }
+        Command::Thread {
+            account,
+            thread,
+            view,
+        } => {
+            let messages = match view {
+                Some(name) => {
+                    let view = find_view(&core, &account, &name)?;
+                    core.view_thread_messages(account, view, thread)?
+                }
+                None => core.thread_messages(account, thread)?,
+            };
+            messages.iter().for_each(print_message);
+            Ok(())
+        }
+        Command::ThreadCopies {
+            account,
+            thread,
+            view,
+        } => {
+            let view = find_view(&core, &account, &view)?;
+            core.view_thread_copies(account, view, thread)?
                 .iter()
                 .for_each(print_message);
             Ok(())
@@ -805,6 +842,7 @@ fn html(
     println!("trackers removed: {}", m.trackers);
     println!("own colours: {}", m.own_colours);
     println!("shortened: {}", m.shortened);
+    println!("inline attachments: {:?}", m.inline_attachments);
     for l in &m.links {
         let warn = if l.mismatch {
             " (names another site)"

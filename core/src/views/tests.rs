@@ -276,6 +276,11 @@ fn folders_of_other_servers_and_their_conversations() {
         .thread_messages("a1".into(), threads[1].thread_id)
         .unwrap();
     assert_eq!(whole.len(), 3);
+    // What the Inbox list holds of it is two; the reading pane shows all three.
+    let held = core
+        .view_thread_messages("a1".into(), MailView::Inbox, threads[1].thread_id)
+        .unwrap();
+    assert_eq!(held.len(), 2);
 
     let page = core.threads("a1".into(), MailView::Inbox, 1, 1).unwrap();
     assert_eq!(page.len(), 1);
@@ -298,10 +303,9 @@ fn a_message_without_html_has_only_its_text() {
     let inbox = folder(&core, "INBOX", "inbox");
     let id = put(&core, inbox, mail("<a>", 10, true));
     let m = core.message_html("a1".into(), id, false, false).unwrap();
-    assert_eq!(
-        (m.html, m.text.as_str(), m.remote_images),
-        (None, "text", 0)
-    );
+    assert_eq!(m.text, "text");
+    assert_eq!(m.remote_images, 0);
+    assert!(m.html.unwrap().contains("white-space:pre-wrap"));
     assert!(m.links.is_empty());
 }
 
@@ -369,6 +373,63 @@ fn a_conversation_opens_without_its_deleted_and_spam_mail_and_without_second_cop
             .len(),
         1
     );
+}
+
+#[test]
+fn an_action_reaches_every_copy_a_view_holds_while_the_display_lists_one() {
+    let (_dir, core) = core_with(Provider::Other);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let one = put(&core, inbox, mail("<a>", 10, true));
+    let two = put(&core, inbox, mail("<a>", 10, true));
+    let thread = core.threads("a1".into(), MailView::Inbox, 0, 0).unwrap()[0].thread_id;
+    let shown = core
+        .view_thread_messages("a1".into(), MailView::Inbox, thread)
+        .unwrap();
+    assert_eq!(shown.len(), 1);
+    let copies: Vec<i64> = core
+        .view_thread_copies("a1".into(), MailView::Inbox, thread)
+        .unwrap()
+        .iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(copies, [one, two]);
+}
+
+#[test]
+fn a_view_holds_the_messages_of_a_conversation_that_are_in_it() {
+    let (_dir, core) = core_with(Provider::Other);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let trash = folder(&core, "Trash", "trash");
+    let junk = folder(&core, "Junk", "junk");
+    let first = put(&core, inbox, mail("<a>", 10, true));
+    let kept = |id| MailView::Folder { id };
+    let reply = |id, date| Mail {
+        reply_to: Some("<a>"),
+        ..mail(id, date, true)
+    };
+    let second = put(&core, trash, reply("<b>", 20));
+    let third = put(&core, junk, reply("<c>", 30));
+    let thread = core.threads("a1".into(), MailView::Inbox, 0, 0).unwrap()[0].thread_id;
+    let ids = |view: MailView| -> Vec<i64> {
+        core.view_thread_messages("a1".into(), view, thread)
+            .unwrap()
+            .iter()
+            .map(|m| m.id)
+            .collect()
+    };
+
+    // The conversation opened from the Trash is the deleted message, not the one kept.
+    assert_eq!(ids(MailView::Inbox), [first]);
+    assert_eq!(ids(kept(trash)), [second]);
+    assert_eq!(ids(kept(junk)), [third]);
+    let shown = core.thread_messages("a1".into(), thread).unwrap();
+    assert_eq!(shown.iter().map(|m| m.id).collect::<Vec<_>>(), [first]);
+
+    // A copy kept in two folders of the view is listed once, and another conversation is not.
+    let again = put(&core, trash, reply("<b>", 20));
+    put(&core, trash, mail("<z>", 40, true));
+    assert_eq!(ids(kept(trash)), [second]);
+    assert_ne!(second, again);
 }
 
 #[test]
@@ -608,6 +669,66 @@ fn web_images_come_back_only_when_allowed() {
     assert!(core
         .message_image_addresses("a1".into(), 9999, false)
         .is_err());
+}
+
+#[test]
+fn a_persons_own_trash_folder_does_not_stand_in_for_the_real_one() {
+    let (_dir, core) = core_with(Provider::Other);
+    let own = folder(&core, "Clients/Trash", "trash");
+    let real = folder(&core, "Trash", "trash");
+    let acc = core.shared.account("a1").unwrap();
+    assert_eq!(
+        acc.store
+            .lock()
+            .unwrap()
+            .role_folder("trash")
+            .unwrap()
+            .unwrap()
+            .id,
+        real
+    );
+    let view = core.role_view("a1".into(), "trash".into()).unwrap();
+    assert!(matches!(view, Some(MailView::Folder { id }) if id == real));
+    assert_ne!(own, real);
+}
+
+#[test]
+fn one_view_counts_its_unread_mail_alone() {
+    let (_dir, core) = core_with(Provider::Other);
+    let trash = folder(&core, "Trash", "trash");
+    let inbox = folder(&core, "INBOX", "inbox");
+    let a = put(&core, trash, mail("a", 10, false));
+    put(&core, trash, mail("b", 20, false));
+    put(&core, trash, mail("c", 30, true));
+    put(&core, inbox, mail("d", 40, false));
+    let unread = |view| core.view_unread("a1".into(), view).unwrap();
+    assert_eq!(unread(MailView::Folder { id: trash }), 2);
+    assert_eq!(unread(MailView::Inbox), 1);
+    read(&core, a);
+    assert_eq!(unread(MailView::Folder { id: trash }), 1);
+    let listed = core.views("a1".into()).unwrap();
+    assert_eq!(row(&listed, "Trash").unread, 1);
+}
+
+#[test]
+fn the_folder_list_is_ordered_like_the_views_and_counts_nothing() {
+    let (_dir, core) = core_with(Provider::Gmail);
+    let inbox = folder(&core, "INBOX", "inbox");
+    folder(&core, "[Gmail]/Trash", "trash");
+    folder(&core, "[Gmail]/Sent Mail", "sent");
+    folder(&core, "Clients", "");
+    put(&core, inbox, mail("a", 10, false));
+    let list = core.folder_list("a1".into()).unwrap();
+    let names: Vec<_> = list.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["INBOX", "Sent Mail", "Clients", "Trash"]);
+    assert!(list.iter().all(|f| f.unread == 0 && f.total == 0));
+    let views = core.views("a1".into()).unwrap();
+    let in_views: Vec<_> = views
+        .iter()
+        .filter(|v| matches!(v.view, MailView::Folder { .. }))
+        .map(|v| v.name.as_str())
+        .collect();
+    assert_eq!(&names[1..], in_views);
 }
 
 #[test]

@@ -58,6 +58,15 @@ pub(crate) fn role_view(acc: &AccountRt, role: &str) -> Result<Option<MailView>>
     Ok(is_gmail(acc).then(|| MailView::Label { name: label.into() }))
 }
 
+/// A folder's name as the lists show it: Gmail's own folders without their prefix.
+fn shown_name(name: &str, gmail: bool) -> String {
+    name.strip_prefix("[Gmail]/")
+        .or_else(|| name.strip_prefix("[Google Mail]/"))
+        .filter(|_| gmail)
+        .unwrap_or(name)
+        .to_string()
+}
+
 /// Sent and Drafts first, then the person's own folders and labels, then the places mail is
 /// kept out of the way.
 fn rank(role: Option<&str>) -> u8 {
@@ -93,6 +102,31 @@ impl Shared {
             .collect())
     }
 
+    /// The folders in the order `views` lists them, with the names it shows and no counts.
+    pub(crate) fn folder_list(&self, account_id: &str) -> Result<Vec<FolderInfo>> {
+        let acc = self.account(account_id)?;
+        let gmail = is_gmail(&acc);
+        let mut folders = acc.store.lock().unwrap().folders()?;
+        folders.sort_by_cached_key(|f| {
+            let inbox = f.role.as_deref() == Some("inbox");
+            (
+                !inbox,
+                rank(f.role.as_deref()),
+                shown_name(&f.name, gmail).to_lowercase(),
+            )
+        });
+        Ok(folders
+            .into_iter()
+            .map(|f| FolderInfo {
+                id: f.id,
+                name: shown_name(&f.name, gmail),
+                role: f.role,
+                unread: 0,
+                total: 0,
+            })
+            .collect())
+    }
+
     /// The Inbox, then the folders and labels of the account with their counts.
     pub(crate) fn views(&self, account_id: &str) -> Result<Vec<ViewInfo>> {
         let acc = self.account(account_id)?;
@@ -107,13 +141,7 @@ impl Shared {
                 continue;
             }
             let c = counts.get(&f.id);
-            let name = f
-                .name
-                .strip_prefix("[Gmail]/")
-                .or_else(|| f.name.strip_prefix("[Google Mail]/"))
-                .filter(|_| gmail)
-                .unwrap_or(&f.name)
-                .to_string();
+            let name = shown_name(&f.name, gmail);
             rest.push(ViewInfo {
                 view: MailView::Folder { id: f.id },
                 name,
@@ -148,6 +176,14 @@ impl Shared {
         }];
         out.extend(rest);
         Ok(out)
+    }
+
+    /// How many unread messages one view holds, counted for that view alone.
+    pub(crate) fn view_unread(&self, account_id: &str, view: &MailView) -> Result<u32> {
+        let acc = self.account(account_id)?;
+        let store = acc.store.lock().unwrap();
+        let scope = view.scope(&store, is_gmail(&acc))?;
+        Ok(store.scope_counts(&scope)?.unread)
     }
 
     /// The view's messages, newest first.
@@ -235,6 +271,25 @@ impl Shared {
         Ok(hits.into_iter().map(Into::into).collect())
     }
 
+    /// The messages of a conversation that the view holds, oldest first: what a row of that
+    /// view's list stands for, in the Trash and Junk too.
+    pub(crate) fn view_thread_messages(
+        &self,
+        account_id: &str,
+        view: &MailView,
+        thread_id: i64,
+        every_copy: bool,
+    ) -> Result<Vec<MessageSummary>> {
+        let acc = self.account(account_id)?;
+        let store = acc.store.lock().unwrap();
+        let scope = view.scope(&store, is_gmail(&acc))?;
+        Ok(store
+            .scope_thread_hits(&scope, thread_id, every_copy)?
+            .into_iter()
+            .map(Into::into)
+            .collect())
+    }
+
     /// The email's body as cleaned HTML for a reply or a forward: a part that can only style
     /// itself, with the links' real addresses and no style blocks.
     pub(crate) fn quote_html(&self, account_id: &str, message_id: i64) -> Result<Option<String>> {
@@ -300,21 +355,38 @@ impl Shared {
             (None, None) => String::new(),
         };
         let Some(source) = m.body_html.as_deref() else {
+            let text = text(None);
+            if text.trim().is_empty() {
+                return Ok(MessageHtml {
+                    html: None,
+                    text,
+                    remote_images: 0,
+                    trackers: 0,
+                    image_addresses: Vec::new(),
+                    links: Vec::new(),
+                    own_colours: false,
+                    shortened: false,
+                    inline_attachments: Vec::new(),
+                });
+            }
+            let cleaned = html::clean(&html::text_to_html(&text), Mode::Email, Arc::default());
             return Ok(MessageHtml {
-                html: None,
-                text: text(None),
+                html: Some(cleaned.with_link_slots()),
+                text,
                 remote_images: 0,
                 trackers: 0,
                 image_addresses: Vec::new(),
-                links: Vec::new(),
+                links: cleaned.links,
                 own_colours: false,
-                shortened: false,
+                shortened: cleaned.shortened,
+                inline_attachments: Vec::new(),
             });
         };
 
         let wanted = html::cid_references(source);
         let mut cids = Cids::new();
         let mut total = 0;
+        let mut put_in = Vec::new();
         for a in &m.attachments {
             let Some(key) = a.content_id.as_deref().map(html::cid_key) else {
                 continue;
@@ -334,13 +406,17 @@ impl Shared {
                 continue;
             }
             total += data.len();
-            cids.insert(
-                key,
-                format!("data:{};base64,{}", a.mime, STANDARD.encode(data)),
-            );
+            let uri = format!("data:{};base64,{}", a.mime, STANDARD.encode(data));
+            put_in.push((a.id, key.clone()));
+            cids.insert(key, uri);
         }
 
         let cleaned = html::clean_email(source, Arc::new(cids), allow_images, block_lazy_images);
+        let inline_attachments = put_in
+            .into_iter()
+            .filter(|(_, key)| cleaned.cids_used.contains(key))
+            .map(|(id, _)| id)
+            .collect();
         Ok(MessageHtml {
             html: Some(cleaned.with_link_slots()),
             text: text(Some(source)),
@@ -350,6 +426,7 @@ impl Shared {
             links: cleaned.links,
             own_colours: cleaned.own_colours,
             shortened: cleaned.shortened,
+            inline_attachments,
         })
     }
 }

@@ -46,6 +46,8 @@ pub(crate) struct Cleaned {
     pub own_colours: bool,
     /// The document was cut where it passed the limits on nesting and tags.
     pub shortened: bool,
+    /// The content ids, as `cid_key` writes them, whose pictures ended up in `html`.
+    pub cids_used: HashSet<String>,
     /// The value of each anchor's href in `html` and the index of its link in `links`.
     anchors: Vec<(Range<usize>, usize)>,
 }
@@ -127,6 +129,7 @@ fn run(
     let html = html.as_str();
     let remote = Arc::new(AtomicU32::new(0));
     let trackers = Arc::new(AtomicU32::new(0));
+    let used = Arc::new(Mutex::new(HashSet::new()));
     let colours = Arc::new(AtomicBool::new(false));
     let mut body = Builder::default();
     body.url_schemes(["http", "https", "mailto", "tel", "cid", "data"].into())
@@ -188,6 +191,7 @@ fn run(
     let pixels = trackers.clone();
     let own = colours.clone();
     let seen = found.clone();
+    let cid_used = used.clone();
     let src_remote = AtomicBool::new(false);
     let has_srcset = AtomicBool::new(false);
     body.set_tag_attribute_value("img", "data-end", "");
@@ -195,7 +199,7 @@ fn run(
         ("img", "src") => {
             // Counted once per element, at its end marker below.
             let counted = AtomicU32::new(0);
-            let kept = image(value, &cids, &counted, &seen, images);
+            let kept = image(value, &cids, &counted, &seen, &cid_used, images);
             src_remote.store(counted.load(Ordering::Relaxed) > 0, Ordering::Relaxed);
             kept
         }
@@ -270,6 +274,7 @@ fn run(
     let mut image_addresses = std::mem::take(&mut *found.lock().unwrap());
     let mut once = HashSet::new();
     image_addresses.retain(|a| once.insert(a.clone()));
+    let cids_used = std::mem::take(&mut *used.lock().unwrap());
     Cleaned {
         image_addresses,
         links,
@@ -279,6 +284,65 @@ fn run(
         trackers: trackers.load(Ordering::Relaxed),
         own_colours: colours.load(Ordering::Relaxed),
         shortened,
+        cids_used,
+    }
+}
+
+/// The most addresses made into links; the rest of a text stays as it is.
+const MAX_TEXT_LINKS: usize = 2000;
+
+/// An email that came as text only, as HTML for the same cleaning: lines kept, web addresses made
+/// into links.
+pub(crate) fn text_to_html(text: &str) -> String {
+    let mut out =
+        String::from("<div style=\"white-space:pre-wrap;font-family:system-ui,sans-serif\">");
+    let mut rest = text;
+    let mut made = 0;
+    // One pass: each step moves past the "http" it found, so no stretch of text is searched twice.
+    while made < MAX_TEXT_LINKS {
+        let Some(at) = rest.find("http") else { break };
+        let tail = &rest[at..];
+        let scheme = if tail.starts_with("https://") {
+            8
+        } else if tail.starts_with("http://") {
+            7
+        } else {
+            push_escaped(&mut out, &rest[..at + 4]);
+            rest = &tail[4..];
+            continue;
+        };
+        push_escaped(&mut out, &rest[..at]);
+        let end = tail
+            .find(|c: char| c.is_whitespace() || matches!(c, '<' | '>' | '"'))
+            .unwrap_or(tail.len());
+        let url = tail[..end].trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '\'']);
+        if url.len() <= scheme {
+            push_escaped(&mut out, &tail[..scheme]);
+            rest = &tail[scheme..];
+            continue;
+        }
+        out.push_str("<a href=\"");
+        push_escaped(&mut out, url);
+        out.push_str("\">");
+        push_escaped(&mut out, url);
+        out.push_str("</a>");
+        made += 1;
+        rest = &tail[url.len()..];
+    }
+    push_escaped(&mut out, rest);
+    out.push_str("</div>");
+    out
+}
+
+fn push_escaped(out: &mut String, text: &str) {
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            c => out.push(c),
+        }
     }
 }
 
@@ -369,12 +433,16 @@ fn image<'a>(
     cids: &Cids,
     remote: &AtomicU32,
     found: &Mutex<Vec<String>>,
+    used: &Mutex<HashSet<String>>,
     keep: bool,
 ) -> Option<Cow<'a, str>> {
     let src = src.trim();
     let lower = src.to_ascii_lowercase();
     if let Some(id) = lower.strip_prefix("cid:") {
-        return cids.get(&cid_key(id)).map(|d| Cow::Owned(d.clone()));
+        let key = cid_key(id);
+        let data = cids.get(&key)?;
+        used.lock().unwrap().insert(key);
+        return Some(Cow::Owned(data.clone()));
     }
     if lower.starts_with("data:image/") {
         return Some(Cow::Owned(src.to_string()));

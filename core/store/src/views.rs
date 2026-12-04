@@ -133,6 +133,37 @@ impl Store {
         ids.into_iter().map(|id| self.hit(id)).collect()
     }
 
+    /// The messages of one conversation that the scope holds, oldest first, a message kept in
+    /// two folders once. This is what a list row acts on, so Junk and Trash copies are not
+    /// swapped for the other messages of the conversation as `thread_hits` does. With
+    /// `every_copy` the copies that share a Message-ID in the scope are all listed, for an action
+    /// that has to reach each of them.
+    pub fn scope_thread_hits(
+        &self,
+        scope: &Scope,
+        thread_id: i64,
+        every_copy: bool,
+    ) -> Result<Vec<SearchHit>> {
+        let (c, mut args) = clause(scope);
+        args.push(Value::Integer(thread_id));
+        // One id per Message-ID, or every id of the scope.
+        let (pick, group) = if every_copy {
+            ("m.id", "")
+        } else {
+            ("min(m.id)", "GROUP BY coalesce(m.message_id, m.id)")
+        };
+        let ids: Vec<i64> = self
+            .conn
+            .prepare(&format!(
+                "SELECT id FROM messages WHERE id IN (
+                     SELECT {pick} FROM messages m WHERE {c} AND m.thread_id = ? {group})
+                 ORDER BY date, id"
+            ))?
+            .query_map(params_from_iter(args), |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        ids.into_iter().map(|id| self.hit(id)).collect()
+    }
+
     /// The conversations of the scope, the one with the newest message first.
     pub fn scope_threads(
         &self,

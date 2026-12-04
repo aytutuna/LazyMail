@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::{bound::Budget, clean, clean_email, run, to_text, Cleaned, Mode};
+use super::{bound::Budget, clean, clean_email, run, text_to_html, to_text, Cleaned, Mode};
 
 fn email(html: &str) -> Cleaned {
     clean(html, Mode::Email, Arc::default())
@@ -1964,6 +1964,64 @@ fn indopak_waqf_signs_come_through_in_pairs_and_threes() {
         let html = format!("<p>{text}</p>");
         assert_eq!(fragment(&html).html, html);
     }
+}
+
+#[test]
+fn text_mail_keeps_its_lines_and_links_web_addresses() {
+    let c = clean(
+        &text_to_html(
+            "a <b> & c
+See https://x.example/a?b=1&c=2, or (http://y.example).
+https://
+http://",
+        ),
+        Mode::Email,
+        Arc::default(),
+    );
+    let urls: Vec<_> = c.links.iter().map(|l| l.url.as_str()).collect();
+    assert_eq!(urls, ["https://x.example/a?b=1&c=2", "http://y.example/"]);
+    assert!(c.links.iter().all(|l| !l.mismatch));
+    assert!(
+        c.html.contains(
+            "a &lt;b&gt; &amp; c
+See"
+        ),
+        "{}",
+        c.html
+    );
+    assert!(c.html.contains("white-space:pre-wrap"), "{}", c.html);
+}
+
+#[test]
+fn text_mail_with_many_addresses_is_made_in_one_pass() {
+    for part in ["https://a ", "http://b ", "http http https "] {
+        let text = part.repeat(4_000_000 / part.len());
+        let start = std::time::Instant::now();
+        let html = text_to_html(&text);
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+        assert!(html.matches("<a href").count() <= 2000);
+        let c = clean(&html, Mode::Email, Arc::default());
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+        assert!(c.links.len() <= 2000);
+    }
+}
+
+#[test]
+fn only_the_pictures_the_page_shows_are_reported_as_used() {
+    let data = "data:image/png;base64,AAAA".to_string();
+    let mut cids = HashMap::new();
+    for n in 0..5000 {
+        cids.insert(format!("p{n}@x"), data.clone());
+    }
+    let shown: String = (0..5000)
+        .step_by(2)
+        .map(|n| format!("<img src=\"cid:P{n}@x\">"))
+        .collect();
+    let start = std::time::Instant::now();
+    let c = clean(&shown, Mode::Email, Arc::new(cids));
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+    assert_eq!(c.cids_used.len(), 2500);
+    assert!(c.cids_used.contains("p0@x") && !c.cids_used.contains("p1@x"));
 }
 
 #[test]

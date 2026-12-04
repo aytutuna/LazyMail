@@ -198,13 +198,19 @@ const PIXEL: &[u8] = &[
 
 const PDF: &[u8] = b"%PDF-1.4\n% demo statement\n";
 
+/// Where the demo mails' remote pictures point; a UI test sets it to a listener of its own.
+fn picture_host() -> String {
+    std::env::var("LAZYMAIL_DEMO_IMAGES").unwrap_or_else(|_| "https://images.example.test".into())
+}
+
 fn html_body(i: usize, subject: &str) -> String {
+    let pictures = picture_host();
     format!(
         "<html><head><style>.hero{{background:url(https://tracker.example.test/bg-{i}.png)}}\
          p{{color:#333}}</style></head><body><div class=\"hero\"><h1>{subject}</h1>\
          <p>Thanks for being with us. Here is what happened this week.</p>\
          <img src=\"cid:logo{i}\" alt=\"Logo\">\
-         <img src=\"https://images.example.test/banner-{i}.png\" width=\"600\" alt=\"Banner\">\
+         <img src=\"{pictures}/banner-{i}.png\" width=\"600\" alt=\"Banner\">\
          <img src=\"http://images.example.test/open-{i}.gif\" width=\"1\" height=\"1\" alt=\"\">\
          <p><a href=\"https://shop.example.test/view/{i}\">View in your browser</a></p>\
          </div></body></html>"
@@ -213,10 +219,10 @@ fn html_body(i: usize, subject: &str) -> String {
 
 impl Shared {
     /// Fills a local account with `count` generated messages, in the Inbox, Sent and Archive
-    /// folders, some in threads, some with attachments, some as HTML with a picture inside the
-    /// message and one fetched from the web. Then the account becomes the sync account with
-    /// its settings folder in memory, so settings, rules, the lease and `automation_pass` work
-    /// without a server.
+    /// folders, some in threads (one with a reply in the Trash), some with attachments, some as
+    /// HTML with a picture inside the message and one fetched from the web. Then the account
+    /// becomes the sync account with its settings folder in memory, so settings, rules, the
+    /// lease and `automation_pass` work without a server.
     pub(crate) async fn seed_demo_mailbox(&self, account_id: &str, count: u32) -> Result<u32> {
         let acc = self.account(account_id)?;
         if acc.mode() != lazymail_accounts::MailAccess::None {
@@ -248,14 +254,26 @@ impl Shared {
         let sent = store.upsert_folder("Sent", Some("sent"))?.id;
         let archive = store.upsert_folder("Archive", Some("archive"))?.id;
         store.upsert_folder("Drafts", Some("drafts"))?;
-        store.upsert_folder("Trash", Some("trash"))?;
+        let trash = store.upsert_folder("Trash", Some("trash"))?.id;
         // Seeding again adds to what is there, with ids that do not repeat.
         let base = store.last_arrival()? as usize;
         store.atomic(|s| {
             for (k, i) in (base..base + count).enumerate() {
                 let (name, addr) = SENDERS[i % SENDERS.len()];
-                let reply = i % 3 == 2;
-                let subject = format!("{} update {}", name, i / SENDERS.len() + 1);
+                // The newest message of a first seeding carries a stack of marks on a letter, so a
+                // picture of the list shows how they are held.
+                let marked = base == 0 && k + 1 == count;
+                let stack = "\u{301}".repeat(30);
+                let reply = i % 3 == 2 && !marked;
+                let subject = if marked {
+                    format!("a{stack} stacked marks")
+                } else if base == 0 && (i - usize::from(reply)) % 12 == 4 && i + 12 >= count {
+                    // One of the newest conversations: an unread message with a reply that is
+                    // already read, so a read newest message does not stand for the whole of it.
+                    "older mail still unread".into()
+                } else {
+                    format!("{} update {}", name, i / SENDERS.len() + 1)
+                };
                 let own_mail = i % 20 == 0;
                 let html = i % 5 == 1;
                 let mut attachments = Vec::new();
@@ -278,12 +296,24 @@ impl Shared {
                         inline: false,
                         part: "3".into(),
                     });
+                    // Sent as a file from a client that gives every attachment a content id.
+                    attachments.push(NewAttachment {
+                        filename: format!("photo{i}.png"),
+                        mime: "image/png".into(),
+                        size: PIXEL.len() as u32,
+                        content_id: Some(format!("photo{i}")),
+                        inline: false,
+                        part: "4".into(),
+                    });
                 }
                 let id = s.insert_message(&NewMessage {
                     folder_id: if own_mail {
                         sent
                     } else if i % 10 == 4 {
                         archive
+                    } else if i % 30 == 11 {
+                        // A reply deleted from a conversation that is otherwise in the Inbox.
+                        trash
                     } else {
                         inbox
                     },
@@ -295,13 +325,20 @@ impl Shared {
                     } else {
                         subject.clone()
                     },
-                    from_name: if own_mail { "Me".into() } else { name.into() },
+                    from_name: if own_mail {
+                        "Me".into()
+                    } else if marked {
+                        format!("Z{stack}")
+                    } else {
+                        name.into()
+                    },
                     from_addr: if own_mail { own.clone() } else { addr.into() },
                     to: if own_mail { addr.into() } else { own.clone() },
                     date: now - (count - k) as i64 * 1020,
                     size: 4000 + (i as u32 % 50) * 100,
                     flags: Flags {
-                        seen: own_mail || i % 4 != 0,
+                        // Every twelfth conversation has an unread message before its unread reply.
+                        seen: own_mail || (i % 4 != 0 && i % 12 != 7),
                         flagged: i % 17 == 5,
                         ..Flags::default()
                     },

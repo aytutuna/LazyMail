@@ -670,7 +670,8 @@ pub struct LinkInfo {
 /// when the caller allowed them, and those only over https: http addresses are upgraded.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct MessageHtml {
-    /// None when the email has no HTML part, or its body is not on this device. Each link in it
+    /// None when the email's body is not on this device. A text-only email comes as HTML too, with
+    /// its lines kept and web addresses made into links. Each link in it
     /// goes to https://mail.alazy.invalid/l/N, N being the place of its entry in `links`.
     pub html: Option<String>,
     /// The text part, or the text of the HTML when the email has none.
@@ -695,6 +696,8 @@ pub struct MessageHtml {
     pub own_colours: bool,
     /// The email was too deeply nested or too large in tags, so only its first part is shown.
     pub shortened: bool,
+    /// Attachments whose image is shown inside `html`; the rest still need to be offered.
+    pub inline_attachments: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
