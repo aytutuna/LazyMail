@@ -105,7 +105,17 @@ public partial class App : Application
         };
         UseTray(settings.Get(LocalKeys.Tray, true));
         // Written again, so a moved or updated copy is the one that starts.
-        if (settings.Get(LocalKeys.StartAtLogin, false)) UseStartAtLogin(true);
+        if (settings.Get(LocalKeys.StartAtLogin, false))
+        {
+            try
+            {
+                UseStartAtLogin(true);
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                // A locked Run key keeps what the last write left there, and must not stop the app from starting.
+            }
+        }
         // A start at login stays in the tray; with no tray there would be nothing to open it from.
         if (tray is null || !Environment.GetCommandLineArgs().Contains(StartAtLogin.TrayArgument)) window.Activate();
 #if FIXTURE
@@ -156,16 +166,25 @@ public partial class App : Application
         }
     }
 
+    // A click while a check is still running adds nothing: the sync waits for the whole download.
+    int checking;
+
     async Task CheckMail()
     {
+        if (Interlocked.Exchange(ref checking, 1) == 1) return;
         try
         {
+            // Not on an account's write lane, where a long sync would hold up its rules and Organize.
             var accounts = await host!.Read(c => c.Accounts());
-            await Task.WhenAll(accounts.Select(a => host.Write(a.Id, c => c.SyncNow(a.Id))));
+            await Task.WhenAll(accounts.Select(a => host.Read(c => c.SyncNow(a.Id))));
         }
         catch (CoreException)
         {
             // A failed account says so through its own events.
+        }
+        finally
+        {
+            Interlocked.Exchange(ref checking, 0);
         }
     }
 
