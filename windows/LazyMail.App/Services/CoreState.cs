@@ -11,10 +11,19 @@ sealed class CoreState
     public bool AiSignedOut { get; private set; }
     public bool LeaseHeld { get; private set; }
 
+    // Messages a rule asked to tell the person about, newest first, until Today's card is dismissed.
+    public IReadOnlyList<CoreEvent.RuleNotice> RuleNotices => ruleNotices;
+    readonly List<CoreEvent.RuleNotice> ruleNotices = [];
+    const int RuleNoticesKept = 20;
+
     public void Apply(CoreEvent e)
     {
         switch (e)
         {
+            case CoreEvent.RuleNotice r:
+                ruleNotices.Insert(0, r);
+                if (ruleNotices.Count > RuleNoticesKept) ruleNotices.RemoveAt(RuleNoticesKept);
+                break;
             case CoreEvent.NeedsSignIn n:
                 needsSignIn[n.AccountId] = n.Reason;
                 break;
@@ -30,4 +39,6 @@ sealed class CoreState
     public void SignedIn(string accountId) => needsSignIn.Remove(accountId);
 
     public void AiSignedIn() => AiSignedOut = false;
+
+    public void ClearRuleNotices() => ruleNotices.Clear();
 }

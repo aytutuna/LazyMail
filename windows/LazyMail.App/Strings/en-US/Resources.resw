@@ -447,4 +447,76 @@
   <data name="CostUpTo" xml:space="preserve"><value>It can cost up to {0}.</value></data>
   <data name="CostUnknown" xml:space="preserve"><value>The price of this model is not known.</value></data>
   <data name="CostStart" xml:space="preserve"><value>Start</value></data>
+  <data name="FirstRunWelcomeTitle" xml:space="preserve"><value>Welcome to Alazy</value></data>
+  <data name="FirstRunWelcomeBody" xml:space="preserve"><value>Alazy sorts, searches and answers your mail and calendar. It works with the accounts you already have. A few things it promises, before you set anything up:</value></data>
+  <data name="FirstRunPromiseAi" xml:space="preserve"><value>AI never sends, deletes, archives or moves anything by itself. What it suggests waits for your OK.</value></data>
+  <data name="FirstRunPromiseMail" xml:space="preserve"><value>No Alazy server keeps your mail. Hosted AI requests pass through Alazy's server to Anthropic and are not kept.</value></data>
+  <data name="FirstRunPromiseUndo" xml:space="preserve"><value>Changes you confirm can be undone for 30 days.</value></data>
+  <data name="FirstRunPromiseLocal" xml:space="preserve"><value>Everything stays yours: you can export it, and removing an account deletes its local data.</value></data>
+  <data name="FirstRunStart" xml:space="preserve"><value>Get started</value></data>
+  <data name="FirstRunContinue" xml:space="preserve"><value>Continue</value></data>
+  <data name="FirstRunAiTitle" xml:space="preserve"><value>Choose how AI works</value></data>
+  <data name="FirstRunAiBody" xml:space="preserve"><value>Alazy can sort and answer mail with AI. Choose where that AI runs. You can change this any time in Settings.</value></data>
+  <data name="FirstRunAiHosted" xml:space="preserve"><value>Use hosted AI</value></data>
+  <data name="FirstRunAiHostedNotice" xml:space="preserve"><value>Hosted AI sends each request's text from this computer through Alazy's server to Anthropic's Claude Haiku 5.5. Nothing is kept except token counts, and Alazy asks Anthropic for zero data retention. It needs an Alazy account, and nothing is sent until you have signed in and started a request.</value></data>
+  <data name="FirstRunAiLocal" xml:space="preserve"><value>Use this computer</value></data>
+  <data name="FirstRunAiLocalModel" xml:space="preserve"><value>Alazy downloads {0} ({1}) and runs it on this computer. Your mail does not leave it.</value></data>
+  <data name="FirstRunAiVision" xml:space="preserve"><value>Also download {0} ({1}), which can read pictures.</value></data>
+  <data name="FirstRunAiVisionName" xml:space="preserve"><value>Also download the model that reads pictures</value></data>
+  <data name="FirstRunAiServer" xml:space="preserve"><value>Use my Ollama or LM Studio</value></data>
+  <data name="FirstRunAiServerName" xml:space="preserve"><value>Server on this computer</value></data>
+  <data name="FirstRunAiNoServer" xml:space="preserve"><value>No Ollama or LM Studio was found on this computer.</value></data>
+  <data name="FirstRunAiCloud" xml:space="preserve"><value>Add a cloud key</value></data>
+  <data name="FirstRunAiLater" xml:space="preserve"><value>Later</value></data>
+  <data name="FirstRunAiLaterNote" xml:space="preserve"><value>AI stays off until you choose an engine in Settings. Mail works without it.</value></data>
+  <data name="FirstRunAiCloudMissing" xml:space="preserve"><value>Type the model and the key to use.</value></data>
+  <data name="FirstRunAccountTitle" xml:space="preserve"><value>Add your mail account</value></data>
+  <data name="FirstRunAccountBody" xml:space="preserve"><value>Type your address and Alazy finds the settings. Gmail, iCloud and most other providers need an app password, and the next screen shows how to make one.</value></data>
+  <data name="FirstRunSetupFailed" xml:space="preserve"><value>Your account was added, but its settings could not be kept in the mailbox: {0}</value></data>
+  <data name="FirstRunTryAgain" xml:space="preserve"><value>Try again</value></data>
+  <data name="FirstRunContinueWithoutSync" xml:space="preserve"><value>Continue without sync</value></data>
+  <data name="FirstRunDemoAccount" xml:space="preserve"><value>Add the demo account</value></data>
+  <data name="FirstRunJoinTitle" xml:space="preserve"><value>Join your other devices</value></data>
+  <data name="FirstRunJoinBody" xml:space="preserve"><value>This mailbox already keeps its Alazy settings for another device. Ask that device to let this one in and type the code it shows, or use your recovery code.</value></data>
+  <data name="FirstRunBackupTitle" xml:space="preserve"><value>Keep your recovery code</value></data>
+  <data name="FirstRunBackupBody" xml:space="preserve"><value>This code gets your settings back if you lose every device. Keep it somewhere safe, away from this computer. Alazy shows it only now.</value></data>
+  <data name="FirstRunBackupPrint" xml:space="preserve"><value>Print</value></data>
+  <data name="FirstRunBackupKept" xml:space="preserve"><value>I have kept it</value></data>
+  <data name="FirstRunBackupNone" xml:space="preserve"><value>A recovery code was made when your settings were first set up. If you do not have it, make a new one now.</value></data>
+  <data name="FirstRunBackupNew" xml:space="preserve"><value>Make a new code</value></data>
+  <data name="FirstRunBackupLater" xml:space="preserve"><value>Not now</value></data>
+  <data name="FirstRunBackupDevices" xml:space="preserve"><value>A new code starts a new key. These devices keep access:</value></data>
+  <data name="FirstRunBackupChanged" xml:space="preserve"><value>The devices changed while you were looking. Check the list again.</value></data>
+  <data name="FirstRunBackupUnknown" xml:space="preserve"><value>A device without a name</value></data>
+  <data name="FirstRunBackupLoses" xml:space="preserve"><value>{0} devices have no record in the settings folder and would lose access.</value></data>
+  <data name="FirstRunBackupMake" xml:space="preserve"><value>Make a new code for these devices</value></data>
+  <data name="FirstRunTrayTitle" xml:space="preserve"><value>Keep Alazy running</value></data>
+  <data name="FirstRunTrayBody" xml:space="preserve"><value>Keep Alazy beside the clock after you close the window, so rules and notifications go on working? You can change this in Settings.</value></data>
+  <data name="FirstRunTrayYes" xml:space="preserve"><value>Yes, keep it running</value></data>
+  <data name="FirstRunTrayNo" xml:space="preserve"><value>No, quit when I close it</value></data>
+  <data name="FirstRunCrashTitle" xml:space="preserve"><value>Crash reports</value></data>
+  <data name="FirstRunCrashBody" xml:space="preserve"><value>If Alazy stops working, may it send a crash report through the store's own tools? It contains no mail. The answer is yours to change in Settings.</value></data>
+  <data name="FirstRunCrashYes" xml:space="preserve"><value>Send crash reports</value></data>
+  <data name="FirstRunCrashNo" xml:space="preserve"><value>Do not send</value></data>
+  <data name="FirstRunOrganizeTitle" xml:space="preserve"><value>Sort your mail</value></data>
+  <data name="FirstRunOrganizeWaiting" xml:space="preserve"><value>Alazy is still downloading your mail. When it is done, you can have it look through your senders and plan folders. You do not have to wait here.</value></data>
+  <data name="FirstRunOrganizeProgress" xml:space="preserve"><value>Downloaded {0} of {1} messages in this folder.</value></data>
+  <data name="FirstRunOrganizeStarting" xml:space="preserve"><value>Starting the download.</value></data>
+  <data name="FirstRunOrganizeBody" xml:space="preserve"><value>Your mail has downloaded. Alazy can look at who writes to you and plan folders for it. Nothing is moved until you confirm.</value></data>
+  <data name="FirstRunOrganizeOpen" xml:space="preserve"><value>Open Organize</value></data>
+  <data name="FirstRunOrganizeLater" xml:space="preserve"><value>Not now</value></data>
+  <data name="TodayInboxTitle" xml:space="preserve"><value>Inbox</value></data>
+  <data name="TodayInboxUnread" xml:space="preserve"><value>{0} unread</value></data>
+  <data name="TodayInboxNone" xml:space="preserve"><value>Nothing unread.</value></data>
+  <data name="TodayOpenInbox" xml:space="preserve"><value>Open Inbox</value></data>
+  <data name="TodayProposalsTitle" xml:space="preserve"><value>Waiting for your OK</value></data>
+  <data name="TodayProposalsBody" xml:space="preserve"><value>{0} messages have a suggested folder waiting for you.</value></data>
+  <data name="TodayReview" xml:space="preserve"><value>Review</value></data>
+  <data name="TodayRulesTitle" xml:space="preserve"><value>Rules</value></data>
+  <data name="TodayRuleLine" xml:space="preserve"><value>{0}: {1}, {2}</value></data>
+  <data name="TodayDismiss" xml:space="preserve"><value>Dismiss</value></data>
+  <data name="TodaySignInTitle" xml:space="preserve"><value>Needs sign-in</value></data>
+  <data name="TodaySignInLine" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="TodayOpenSettings" xml:space="preserve"><value>Open Settings</value></data>
+  <data name="TodayAiTitle" xml:space="preserve"><value>Hosted AI</value></data>
 </root>

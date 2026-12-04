@@ -11,12 +11,13 @@ namespace LazyMail;
 // engine for Organize, picked by --fixture local or --fixture cloud, and a small window with
 // the controls a UI test needs to make mail arrive. `--seed N` sets how many messages the account
 // starts with (60 by default); `--perf FILE` times the list and the open path on it and writes
-// the numbers to FILE.
+// the numbers to FILE. `--fresh` starts with no account, for the first run.
 static class Fixture
 {
     public static async Task<string> Prepare(CoreHost host)
     {
         var args = Environment.GetCommandLineArgs();
+        if (args.Contains("--fresh")) return "";
         var kind = Text(args, "--fixture") ?? "local";
         var count = Number(args, "--seed") ?? 60;
         var accounts = await host.Read(core => core.Accounts());
@@ -91,7 +92,7 @@ static class Fixture
 
     public static void ShowTools(CoreHost host, string accountId)
     {
-        if (Text(Environment.GetCommandLineArgs(), "--fixture") is null) return;
+        if (Text(Environment.GetCommandLineArgs(), "--fixture") is null || accountId.Length == 0) return;
         // Seeding reports a synced Inbox through the core, as a real sync does.
         var seed = new Button { Content = "Seed more mail" };
         AutomationProperties.SetAutomationId(seed, "FixtureSeedMore");

@@ -73,7 +73,15 @@ public partial class App : Application
 #endif
         Appearance.Apply(Appearance.Current(settings));
         Automation = new AutomationRunner(host, queue);
-        window = new MainWindow(host, settings);
+        var accounts = await host.Read(core => core.Accounts());
+        var saved = settings.Get(LocalKeys.FirstRunDone, false) ? nameof(FirstRunStep.Done) : settings.Get<string?>(LocalKeys.FirstRunStep, null);
+        var firstRun = FirstRunFlow.Open(saved, settings.Get<string?>(LocalKeys.FirstRunAi, null), accounts.Length > 0, flow =>
+        {
+            settings.Set(LocalKeys.FirstRunStep, flow.Step.ToString());
+            settings.Set(LocalKeys.FirstRunAi, flow.Ai.ToString());
+            if (!flow.Active) settings.Set(LocalKeys.FirstRunDone, true);
+        });
+        window = new MainWindow(host, settings, firstRun);
         window.Closed += (_, _) =>
         {
             ThreadWindow.CloseAll();

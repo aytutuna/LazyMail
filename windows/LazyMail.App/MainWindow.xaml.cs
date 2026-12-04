@@ -17,12 +17,16 @@ public sealed partial class MainWindow : Window
     internal CoreHost Host { get; }
     // Kept here, not on the Inbox page, so Undo survives a visit to another page.
     internal MailActions Actions { get; }
+    internal FirstRunFlow FirstRun { get; }
+    internal DownloadWatch Download { get; } = new();
 
-    internal MainWindow(CoreHost host, LocalSettings settings)
+    internal MainWindow(CoreHost host, LocalSettings settings, FirstRunFlow firstRun)
     {
         Host = host;
         Actions = new MailActions(host);
+        FirstRun = firstRun;
         this.settings = settings;
+        host.Event += Download.Apply;
         InitializeComponent();
         Title = Strings.Get("AppName");
         Version.Text = LazymailCoreMethods.CoreVersion();
@@ -37,6 +41,7 @@ public sealed partial class MainWindow : Window
         RestoreLayout();
         Closed += (_, _) =>
         {
+            host.Event -= Download.Apply;
             SaveLayout();
             settingsWindow?.Close();
         };
@@ -82,7 +87,7 @@ public sealed partial class MainWindow : Window
     {
         var page = ((RadioButton)sender).Tag switch
         {
-            "Today" => typeof(TodayPage),
+            "Today" => FirstRun.FillsPage ? typeof(FirstRunPage) : typeof(TodayPage),
             "Inbox" => typeof(InboxPage),
             "Organize" => typeof(OrganizePage),
             _ => null,
@@ -105,7 +110,14 @@ public sealed partial class MainWindow : Window
 
     void OnOpenSettings(object sender, RoutedEventArgs e) => OpenSettings();
 
-    void OpenSettings()
+    internal SettingsContext NewSettingsContext() => new(Host, settings, this, OpenOrganize);
+
+    internal FirstRunContext NewFirstRunContext(Action moved) => new(FirstRun, Download, moved);
+
+    // The first run is over its full-page steps: the Today page takes the rest.
+    internal void ShowToday() => Pages.Navigate(typeof(TodayPage), new PageArgs(Host, settings, this));
+
+    internal void OpenSettings()
     {
         if (settingsWindow is null)
         {
@@ -119,9 +131,13 @@ public sealed partial class MainWindow : Window
     // units and are left out.
     const int LayoutVersion = 2;
 
-    void OpenOrganize()
+    internal void OpenOrganize() => Open("Organize");
+
+    internal void OpenInbox() => Open("Inbox");
+
+    void Open(string tag)
     {
-        Rail.Children.OfType<RadioButton>().First(i => i.Tag as string == "Organize").IsChecked = true;
+        Rail.Children.OfType<RadioButton>().First(i => i.Tag as string == tag).IsChecked = true;
         BringForward();
     }
 
