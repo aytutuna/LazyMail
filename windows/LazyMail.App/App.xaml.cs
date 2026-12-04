@@ -37,10 +37,14 @@ public partial class App : Application
 #if FIXTURE
         // The check script prints this when the app dies, since a crash leaves nothing else to read.
         var note = Path.Combine(Path.GetTempPath(), "alazy-crash.txt");
-        UnhandledException += (_, e) => File.AppendAllText(note, "UNHANDLED " + e.Exception + "
-");
-        AppDomain.CurrentDomain.FirstChanceException += (_, e) => File.AppendAllText(note, "FIRST " + e.Exception + "
-");
+        UnhandledException += (_, e) => File.AppendAllText(note, "UNHANDLED " + e.Exception + Environment.NewLine);
+        var writing = false;
+        AppDomain.CurrentDomain.FirstChanceException += (_, e) =>
+        {
+            if (writing) return;
+            writing = true;
+            try { File.AppendAllText(note, "FIRST " + e.Exception + Environment.NewLine); } finally { writing = false; }
+        };
 #endif
         InitializeComponent();
         Running = this;
