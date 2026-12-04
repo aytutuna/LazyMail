@@ -69,6 +69,24 @@ function Row-Pattern([string] $subject) { ', ' + [regex]::Escape($subject) + ', 
 
 function Subject-Of([string] $name) { ($name -replace '^Unread, ', '') -split ', ' | Select-Object -Index 1 }
 
+# A dialog is found by its title; its buttons are read from the nearest ancestor of the title that holds them.
+function Dialog-Button($window, [string] $title, [string] $name) {
+    $text = $window.FindFirst($Descendants, (New-Object Windows.Automation.AndCondition((Condition $AE::NameProperty $title), (Condition $AE::ControlTypeProperty $ControlType::Text))))
+    if (-not $text) { return }
+    $walker = [Windows.Automation.TreeWalker]::ControlViewWalker
+    $both = New-Object Windows.Automation.AndCondition((Condition $AE::NameProperty $name), (Condition $AE::ControlTypeProperty $ControlType::Button))
+    for ($up = $walker.GetParent($text); $up -and $up -ne $window; $up = $walker.GetParent($up)) {
+        $button = $up.FindFirst($Descendants, $both)
+        if ($button) { return $button }
+    }
+}
+
+function Press-Dialog($window, [string] $title, [string] $name) {
+    $button = Wait-Until { Dialog-Button $window $title $name } "the $name button of the dialog $title" 30
+    $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { -not (Dialog-Button $window $title $name) } "the dialog $title to close" 30 | Out-Null
+}
+
 function Check([bool] $ok, [string] $what) {
     if ($ok) { Write-Host "ok: $what" } else { throw "not ok: $what" }
 }
@@ -186,6 +204,35 @@ try {
     $header = Wait-Until { $window.FindFirst($Descendants, (Condition $AE::AutomationIdProperty 'MessageHeader')) } 'the message line' 30
     Check ($header.Current.Name -match 'message 11 of the demo') "the Trash shows the deleted reply ($($header.Current.Name))"
     Check (@($window.FindAll($Descendants, (Condition $AE::AutomationIdProperty 'MessageHeader'))).Count -eq 1) 'the Trash shows only the deleted message of the conversation'
+
+    # Delete forever asks first: Cancel keeps the conversation, the confirmation removes it from the Trash.
+    $doomed = Wait-Until { Item-Like $window (Row-Pattern $subject) } 'the deleted conversation in the Trash' 30
+    Select-It $doomed
+    Wait-Until { By-Id $window 'ThreadView' } 'the conversation view' 30 | Out-Null
+    Invoke-Id $window 'DeleteForever'
+    Press-Dialog $window 'Delete for good?' 'Cancel'
+    Start-Sleep -Seconds 1
+    Check ($null -ne (Item-Like $window (Row-Pattern $subject))) 'cancelling Delete forever keeps the conversation'
+    Invoke-Id $window 'DeleteForever'
+    Press-Dialog $window 'Delete for good?' 'Delete forever'
+    Wait-Until { -not (Item-Like $window (Row-Pattern $subject)) } 'the conversation to leave the Trash' 30 | Out-Null
+    Check $true 'confirming Delete forever removes the conversation from the Trash'
+
+    # Empty Trash names the demo account's Trash, and only the confirmation empties it.
+    Invoke-Id $window 'EmptyTrash'
+    $line = Wait-Until {
+        foreach ($text in $window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text))) {
+            if ($text.Current.Name -match 'me@demo\.test: Trash, \d+ messages') { return $text.Current.Name }
+        }
+    } 'the dialog naming the Trash of the demo account' 30
+    Check $true "the Empty Trash dialog names the demo account's Trash"
+    Press-Dialog $window 'Empty Trash?' 'Cancel'
+    Start-Sleep -Seconds 1
+    Check ((List-Items $window).Count -gt 0) 'cancelling Empty Trash keeps the Trash as it was'
+    Invoke-Id $window 'EmptyTrash'
+    Press-Dialog $window 'Empty Trash?' 'Empty Trash'
+    Wait-Until { (List-Items $window).Count -eq 0 } 'the Trash to be empty' 30 | Out-Null
+    Check $true 'confirming Empty Trash empties the Trash'
 
     # Back in the Inbox, a conversation with a file offers it for saving.
     $box.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
