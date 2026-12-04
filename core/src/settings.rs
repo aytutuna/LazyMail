@@ -25,6 +25,9 @@ fn device_id(s: &str) -> Result<DeviceId> {
     DeviceId::parse(s).ok_or_else(|| invalid("that is not a device id"))
 }
 
+/// The synced setting that blocks images loading on hover, click or print. Not set means off.
+const BLOCK_LAZY_IMAGES: &str = "privacy.block_lazy_images";
+
 impl Shared {
     fn folder_for(&self, acc: &AccountRt) -> Result<AccountFolder> {
         let address = acc.account.lock().unwrap().address.clone();
@@ -186,6 +189,15 @@ impl Shared {
             None => r.remove(key).await,
         })
         .await
+    }
+
+    pub(crate) async fn block_lazy_images_on(&self) -> Result<bool> {
+        Ok(self.setting(BLOCK_LAZY_IMAGES).await?.as_deref() == Some("on"))
+    }
+
+    pub(crate) async fn set_block_lazy_images(&self, on: bool) -> Result<()> {
+        self.set_setting(BLOCK_LAZY_IMAGES, on.then_some("on"))
+            .await
     }
 
     pub(crate) async fn request_join(&self) -> Result<()> {
