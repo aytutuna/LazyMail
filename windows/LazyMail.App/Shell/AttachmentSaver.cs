@@ -25,7 +25,17 @@ static class AttachmentSaver
             picker.FileTypeChoices.Add(label, [extension]);
             if (await picker.PickSaveFileAsync() is not { } file) return "";
 
-            await Task.Run(() => AttachmentFile.Save(file.Path, data));
+            // The picker has already made the file; one it made empty is not the person's to keep if the write fails.
+            var made = new FileInfo(file.Path).Length == 0;
+            try
+            {
+                await Task.Run(() => AttachmentFile.Save(file.Path, data));
+            }
+            catch
+            {
+                if (made) File.Delete(file.Path);
+                throw;
+            }
             return string.Format(Strings.Get("AttachmentSaved"), file.Name);
         }
         catch (Exception)

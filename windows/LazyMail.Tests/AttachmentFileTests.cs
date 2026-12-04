@@ -187,4 +187,26 @@ public class AttachmentFileTests
             Directory.Delete(folder, true);
         }
     }
+
+    [Fact]
+    public void KeepsTheOldFileAndLeavesNothingBehindWhenTheWriteFails()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "alazy-attach-" + Guid.NewGuid());
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var path = Path.Combine(folder, "a.pdf");
+            File.WriteAllBytes(path, [9, 9]);
+            // A directory in the way of the move makes the last step fail after the data was written.
+            var blocked = Path.Combine(folder, "b.pdf");
+            Directory.CreateDirectory(blocked);
+            Assert.ThrowsAny<Exception>(() => AttachmentFile.Save(blocked, [1, 2, 3]));
+            Assert.Equal<byte>([9, 9], File.ReadAllBytes(path));
+            Assert.Equal([path, blocked], Directory.GetFileSystemEntries(folder).Order().ToArray());
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
 }

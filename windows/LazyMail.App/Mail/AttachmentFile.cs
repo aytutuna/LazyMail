@@ -89,16 +89,28 @@ static class AttachmentFile
         _ => string.Format(Strings.Get("SizeMegabytes"), bytes / 1048576.0),
     };
 
+    // Written beside the target and moved over it, so a failed write leaves neither a cut-off file
+    // nor a truncated one the person chose to replace.
     public static void Save(string path, byte[] data)
     {
-        File.WriteAllBytes(path, data);
+        var temp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".part";
         try
         {
-            File.WriteAllText(path + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
+            File.WriteAllBytes(temp, data);
+            try
+            {
+                File.WriteAllText(temp + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // A drive without alternate streams cannot carry the mark.
+            }
+            File.Move(temp, path, overwrite: true);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch
         {
-            // A drive without alternate streams cannot carry the mark.
+            File.Delete(temp);
+            throw;
         }
     }
 }
