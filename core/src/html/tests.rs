@@ -2537,7 +2537,7 @@ fn a_style_of_comments_does_not_hold_the_tracker_check() {
     assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
 }
 
-const LATE_RULES: [&str; 12] = [
+const LATE_RULES: [&str; 16] = [
     "a:hover{background:url(https://l.example/h.png)}",
     "a:focus{background-image:url(https://l.example/f.png)}",
     "a:focus-within{background:url(https://l.example/w.png)}",
@@ -2548,6 +2548,10 @@ const LATE_RULES: [&str; 12] = [
     r"a:ho\76 er{background:url(https://l.example/e.png)}",
     "a:not(:hover){background:url(https://l.example/n.png)}",
     "a:is(b, :active){background:url(https://l.example/i.png)}",
+    "details[open] p{background:url(https://l.example/o.png)}",
+    "details:open p{background:url(https://l.example/d.png)}",
+    "@media not screen{p{background:url(https://l.example/m.png)}}",
+    "@media (update:none){p{background:url(https://l.example/z.png)}}",
     "@media print{p{background:url(https://l.example/p.png)}}",
     "@media screen and (min-width:1px){@media print{p{background:url(https://l.example/q.png)}}}",
 ];

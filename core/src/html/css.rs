@@ -729,10 +729,11 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
         input: &mut Parser<'i>,
     ) -> Result<String, ParseError<()>> {
         let outer = self.cx.lazy_rule;
+        // Anything that is not plainly a screen query is taken as one that applies when printing.
         self.cx.lazy_rule |= prelude
             .to_ascii_lowercase()
             .split(|c: char| !c.is_ascii_alphanumeric())
-            .any(|w| w == "print");
+            .any(|w| matches!(w, "print" | "not" | "update"));
         let mut inner = Rules {
             cx: &mut *self.cx,
             depth: self.depth + 1,
@@ -750,12 +751,22 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
 
 /// Whether a rule's selector holds a state that only comes about when the person points at,
 /// clicks or targets something, so an image in it loads only then. Escapes are already gone from
-/// the rendered prelude.
+/// the rendered prelude. `[open` is a clicked `details`.
 fn loads_late(selector: &str) -> bool {
     let lower = selector.to_ascii_lowercase();
-    [":hover", ":focus", ":active", ":target", ":checked"]
-        .iter()
-        .any(|state| lower.contains(state))
+    [
+        ":hover",
+        ":focus",
+        ":active",
+        ":target",
+        ":checked",
+        ":open",
+        ":popover-open",
+        ":modal",
+        "[open",
+    ]
+    .iter()
+    .any(|state| lower.contains(state))
 }
 
 /// No `</style` can be written, whatever the tokens held.
