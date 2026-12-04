@@ -457,7 +457,13 @@ impl<F: Folder> Replica<F> {
         // code, since anyone with the mailbox can write there. This only
         // catches a key that has already been replaced.
         if self.rejoin {
-            let request_id = self.join.pending.as_ref().expect("checked above").request_id.clone();
+            let request_id = self
+                .join
+                .pending
+                .as_ref()
+                .expect("checked above")
+                .request_id
+                .clone();
             self.drop_key();
             self.seen.retain(|id, _| *id == request_id);
             return Err(Error::UntrustedKey);
