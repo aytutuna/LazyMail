@@ -45,15 +45,17 @@ static class Toasts
         }
     }
 
-    public static void Show(string title, string text)
+    public static bool Show(string title, string text)
     {
-        if (!ready) return;
+        if (!ready) return false;
         try
         {
             AppNotificationManager.Default.Show(new AppNotificationBuilder().AddText(title).AddText(text).BuildNotification());
+            return true;
         }
         catch (COMException)
         {
+            return false;
         }
     }
 }

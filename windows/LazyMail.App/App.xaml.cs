@@ -85,24 +85,26 @@ public partial class App : Application
 #endif
         Automation = new AutomationRunner(host, queue);
         window = new MainWindow(host, settings);
-        window.Closed += (_, _) =>
-        {
-            tray?.Dispose();
-            Toasts.Stop();
-            host.Dispose();
-        };
-        Toasts.Start(Show);
-        host.Event += async e =>
+        async void Announce(CoreEvent e)
         {
             try
             {
                 if (await host.Alerts.For(e) is { } alert) Toasts.Show(alert);
             }
-            catch (CoreException)
+            catch (Exception)
             {
-                // The account went while the event was on its way; there is nothing to announce.
+                // Toasts are best effort: the account may have gone, or the core may be closing.
             }
+        }
+        window.Closed += (_, _) =>
+        {
+            host.Event -= Announce;
+            tray?.Dispose();
+            Toasts.Stop();
+            host.Dispose();
         };
+        Toasts.Start(Show);
+        host.Event += Announce;
         UseTray(settings.Get(LocalKeys.Tray, true));
         // Written again, so a moved or updated copy is the one that starts.
         if (settings.Get(LocalKeys.StartAtLogin, false))
@@ -146,8 +148,7 @@ public partial class App : Application
     internal void HiddenToTray()
     {
         if (settings!.Get(LocalKeys.TrayHintShown, false)) return;
-        settings.Set(LocalKeys.TrayHintShown, true);
-        Toasts.Show(Strings.Get("AppName"), Strings.Get("TrayHint"));
+        if (Toasts.Show(Strings.Get("AppName"), Strings.Get("TrayHint"))) settings.Set(LocalKeys.TrayHintShown, true);
     }
 
     void RunCommand(int command)
