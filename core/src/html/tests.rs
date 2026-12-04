@@ -2344,6 +2344,7 @@ fn tracking_pixels_are_dropped_counted_and_never_listed() {
         "<img src=\"https://t.example/a.gif\" width=\"1x\" height=\"1x\">",
         "<img src=\"https://t.example/a.gif\" width=\"1;\">",
         "<img src=\"https://t.example/a.gif\" height=\" 0.5abc\">",
+        "<img src=\"https://t.example/a.gif\" width=\"1\" style=\"background:url(https://t.example/b.gif)\">",
     ];
     let picture = "<img src=\"https://a.example/p.png\" width=\"600\">";
     for pixel in pixels {

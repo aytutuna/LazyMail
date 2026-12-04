@@ -600,7 +600,8 @@ impl Writer {
             if a.name.ns == ns!() && &*a.name.local == "data-tracker" {
                 continue;
             }
-            if tracker && a.name.ns == ns!() && matches!(&*a.name.local, "src" | "srcset") {
+            if tracker && a.name.ns == ns!() && matches!(&*a.name.local, "src" | "srcset" | "style")
+            {
                 continue;
             }
             if self.out.len() > self.limit {
