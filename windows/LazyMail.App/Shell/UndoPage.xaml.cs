@@ -76,7 +76,7 @@ public sealed partial class UndoPage : Page
             subjects.TryGetValue(line.MessageId, out var subject);
             Rows.Children.Add(Row(
                 Text(Describe(line, subject)),
-                Small(Strings.Get("UndoButton"), string.Format(Strings.Get("UndoButtonName"), PageParts.When(line.Created)), () => Put(line), "Undo" + line.Source)));
+                Small(Strings.Get("UndoRowButton"), string.Format(Strings.Get("UndoRowButtonName"), PageParts.When(line.Created)), () => Put(line), "Undo" + line.Source)));
         }
         Empty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
     }
