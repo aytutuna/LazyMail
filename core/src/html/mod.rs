@@ -349,6 +349,14 @@ fn plain_media(m: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || " ():,-.".contains(c))
 }
 
+/// What the cleaner leaves for a remote image address it had to cut. It is counted but never
+/// listed or kept, since it can never load.
+const DROPPED: &str = "http://dropped.invalid/";
+
+fn is_dropped(url: &Url) -> bool {
+    url.host_str() == Some("dropped.invalid")
+}
+
 fn image<'a>(
     src: &'a str,
     cids: &Cids,
@@ -368,7 +376,7 @@ fn image<'a>(
         if !is_local(src) {
             remote.fetch_add(1, Ordering::Relaxed);
         }
-        if let Some(url) = web_url(src) {
+        if let Some(url) = web_url(src).filter(|u| !is_dropped(u)) {
             found.lock().unwrap().push(url.to_string());
             return keep.then(|| Cow::Owned(url.into()));
         }
@@ -422,7 +430,7 @@ fn srcset_images(srcset: &str) -> (Option<String>, Vec<String>) {
         if !descriptor.is_empty() && !plain {
             continue;
         }
-        let Some(url) = web_url(address) else {
+        let Some(url) = web_url(address).filter(|u| !is_dropped(u)) else {
             continue;
         };
         let url = String::from(url);

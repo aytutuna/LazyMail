@@ -2342,3 +2342,13 @@ fn tracking_pixels_are_dropped_counted_and_never_listed() {
     let c = allowed("<img src=\"http://192.168.1.1/a.gif\" width=\"1\" height=\"1\">");
     assert_eq!((c.trackers, c.remote_images), (0, 0));
 }
+
+#[test]
+fn a_cut_image_address_is_not_listed_or_kept() {
+    let long = format!("https://a.example/t?{}", "a=1&".repeat(3_000));
+    let c = allowed(&format!(
+        "<img src=\"{long}\"><img srcset=\"{long} 2x\"><img src=\"https://b.example/p.png\">"
+    ));
+    assert_eq!(c.image_addresses, ["https://b.example/p.png"]);
+    assert!(!c.html.contains("dropped.invalid"), "{}", c.html);
+}
