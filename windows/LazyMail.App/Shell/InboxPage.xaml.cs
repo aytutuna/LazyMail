@@ -490,12 +490,7 @@ public sealed partial class InboxPage : Page
                 intro = Strings.Get("EmptyTrashGrewBody");
             }
             if (!emptied) return;
-            if (folders.Count > 0)
-                Say(string.Format(Strings.Get("StatusTrashLeft"), string.Join(", ", folders.Select(f => f.Address))));
-            else
-                Say(failed.Count == 0
-                    ? Strings.Get("StatusTrashEmptied")
-                    : string.Format(Strings.Get("StatusTrashNotEmptied"), string.Join(", ", failed)));
+            Say(TrashReport.Status(folders.Select(f => f.Address).ToList(), failed));
         }
         catch (Exception)
         {

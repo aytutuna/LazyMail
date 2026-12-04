@@ -19,6 +19,7 @@
     <Compile Include="..\LazyMail.App\Mail\MailRow.cs" />
     <Compile Include="..\LazyMail.App\Mail\Pager.cs" />
     <Compile Include="..\LazyMail.App\Mail\Shortcuts.cs" />
+    <Compile Include="..\LazyMail.App\Mail\TrashReport.cs" />
     <Compile Include="..\LazyMail.App\Mail\UndoStack.cs" />
     <Compile Include="..\LazyMail.App\Theme\Colors.cs" />
     <Compile Include="..\LazyMail.App\Theme\Accents.cs" />
