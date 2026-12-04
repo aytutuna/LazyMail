@@ -88,7 +88,9 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
         var buttons = Row(Act("AiTest", () => TestEngine(engine), name: string.Format(Strings.Get("AiTestNamed"), engine.Label)));
         if (engine.Provider is not null)
             buttons.Children.Add(Act("AiRemove", () => RemoveEngine(engine), name: string.Format(Strings.Get("AiRemoveNamed"), engine.Label)));
-        return Card(engine.Label, Caption($"{where} - {engine.Model} - {Status(engine.Status)}"), buttons);
+        // A model is named once one is chosen; before that the caption has nothing to say about it.
+        var caption = string.Join(" - ", new[] { where, engine.Model, Status(engine.Status) }.Where(part => !string.IsNullOrEmpty(part)));
+        return Card(engine.Label, Caption(caption), buttons);
     }
 
     static string Status(AiEngineStatus status) => status switch
