@@ -266,9 +266,9 @@ impl Shared {
                 let reply = i % 3 == 2 && !marked;
                 let subject = if marked {
                     format!("a{stack} stacked marks")
-                } else if base == 0 && i == 16 {
-                    // Unread, with a reply that is already read: the newest message of a
-                    // conversation read does not make the older one so.
+                } else if base == 0 && i % 12 == 4 && i + 12 >= count {
+                    // One of the newest conversations: an unread message with a reply that is
+                    // already read, so a read newest message does not stand for the whole of it.
                     "older mail still unread".into()
                 } else {
                     format!("{} update {}", name, i / SENDERS.len() + 1)
