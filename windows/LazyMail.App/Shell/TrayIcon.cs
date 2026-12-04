@@ -1,8 +1,10 @@
+using System.Collections.Concurrent;
 using System.Runtime.InteropServices;
 
 namespace LazyMail;
 
-// The icon in the notification area. A message-only window owns it and receives its clicks.
+// The icon in the notification area. A hidden window owns it and receives its clicks; it is not
+// message-only because those never get the TaskbarCreated broadcast.
 // The first menu entry is also what a click on the icon runs.
 sealed class TrayIcon : IDisposable
 {
@@ -16,7 +18,10 @@ sealed class TrayIcon : IDisposable
     const uint NimAdd = 0, NimDelete = 2, NimSetVersion = 4;
     const uint NifMessage = 1, NifIcon = 2, NifTip = 4;
     const uint MfString = 0, TpmReturnCmd = 0x100, TpmRightButton = 2;
-    static readonly IntPtr MessageOnly = new(-3);
+    static readonly ConcurrentDictionary<IntPtr, TrayIcon> Live = new();
+    static readonly WindowProc StaticProc = Dispatch;
+    static readonly object ClassLock = new();
+    static bool classRegistered;
 
     delegate IntPtr WindowProc(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
@@ -116,8 +121,6 @@ sealed class TrayIcon : IDisposable
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr GetModuleHandleW(string? name);
 
-    // Held for as long as the window exists, or the native side would call a collected delegate.
-    readonly WindowProc proc;
     readonly IReadOnlyList<(int Id, string Text)> menu;
     readonly Action<int> run;
     readonly string tip;
@@ -130,19 +133,26 @@ sealed class TrayIcon : IDisposable
         this.tip = tip;
         this.menu = menu;
         this.run = run;
-        proc = Handle;
         taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
         var instance = GetModuleHandleW(null);
-        var data = new WindowClassData
+        // One class and one procedure for the whole run, so a later icon never inherits an earlier one's callback.
+        lock (ClassLock)
         {
-            Size = (uint)Marshal.SizeOf<WindowClassData>(),
-            Proc = proc,
-            Instance = instance,
-            ClassName = WindowClass,
-        };
-        // A second icon in the same run finds the class already there, which is fine.
-        RegisterClassExW(ref data);
-        window = CreateWindowExW(0, WindowClass, WindowClass, 0, 0, 0, 0, 0, MessageOnly, IntPtr.Zero, instance, IntPtr.Zero);
+            if (!classRegistered)
+            {
+                var data = new WindowClassData
+                {
+                    Size = (uint)Marshal.SizeOf<WindowClassData>(),
+                    Proc = StaticProc,
+                    Instance = instance,
+                    ClassName = WindowClass,
+                };
+                RegisterClassExW(ref data);
+                classRegistered = true;
+            }
+        }
+        window = CreateWindowExW(0, WindowClass, WindowClass, 0, 0, 0, 0, 0, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
+        Live[window] = this;
         icon = MakeIcon(tile);
         Add();
     }
@@ -167,6 +177,9 @@ sealed class TrayIcon : IDisposable
         data.Version = 4;
         Shell_NotifyIconW(NimSetVersion, ref data);
     }
+
+    static IntPtr Dispatch(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam) =>
+        Live.TryGetValue(hwnd, out var tray) ? tray.Handle(hwnd, message, wParam, lParam) : DefWindowProcW(hwnd, message, wParam, lParam);
 
     IntPtr Handle(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam)
     {
@@ -212,6 +225,7 @@ sealed class TrayIcon : IDisposable
     {
         var data = Data();
         Shell_NotifyIconW(NimDelete, ref data);
+        Live.TryRemove(window, out _);
         DestroyWindow(window);
         DestroyIcon(icon);
     }
