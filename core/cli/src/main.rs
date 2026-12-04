@@ -777,6 +777,7 @@ fn html(core: &Core, account: String, message: i64, images: bool) -> Result<(), 
         if images { "allowed" } else { "left out" },
         m.remote_images
     );
+    println!("trackers removed: {}", m.trackers);
     println!("own colours: {}", m.own_colours);
     println!("shortened: {}", m.shortened);
     for l in &m.links {

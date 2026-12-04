@@ -259,7 +259,9 @@ impl Core {
 
     /// The email's HTML made safe to show: images that come with the email are in place, and the
     /// images on the web are counted and left out, unless `allow_images` is set, which keeps
-    /// them in image positions only. Nothing else in it loads from the network either way.
+    /// them in image positions only, with http addresses upgraded to https. Tracking pixels are
+    /// dropped either way and counted in `trackers`. `image_addresses` lists what the images
+    /// would load from. Nothing else in it loads from the network either way.
     pub fn message_html(
         &self,
         account_id: String,
@@ -272,9 +274,9 @@ impl Core {
         )
     }
 
-    /// The addresses of the email's images on the web, in image positions only (img src and
-    /// srcset, the background attribute, CSS url() in image properties), http and https, each
-    /// once. Meant for allowing their hosts before the images are asked for.
+    /// The `image_addresses` of `message_html` without the rest of it, for the command line: the
+    /// images on the web in image positions only (img src and srcset, the background attribute,
+    /// CSS url() in image properties), as https addresses, each once, trackers left out.
     pub fn message_image_addresses(
         &self,
         account_id: String,

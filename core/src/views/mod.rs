@@ -255,8 +255,7 @@ impl Shared {
             .map(|h| html::clean(&h, Mode::Fragment, Arc::default()).html))
     }
 
-    /// Where the email's remote images would load from, `scheme://host/path` as the browser
-    /// writes it, so the shell can allow those hosts before it asks for the images.
+    /// Where the email's remote images would load from: the `image_addresses` of `message_html`.
     pub(crate) fn message_image_addresses(
         &self,
         account_id: &str,
@@ -306,6 +305,8 @@ impl Shared {
                 html: None,
                 text: text(None),
                 remote_images: 0,
+                trackers: 0,
+                image_addresses: Vec::new(),
                 links: Vec::new(),
                 own_colours: false,
                 shortened: false,
@@ -345,6 +346,8 @@ impl Shared {
             html: Some(cleaned.with_link_slots()),
             text: text(Some(source)),
             remote_images: cleaned.remote_images,
+            trackers: cleaned.trackers,
+            image_addresses: cleaned.image_addresses,
             links: cleaned.links,
             own_colours: cleaned.own_colours,
             shortened: cleaned.shortened,

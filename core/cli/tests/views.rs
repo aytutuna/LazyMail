@@ -83,3 +83,29 @@ fn an_account_lists_its_views_threads_and_html() {
     assert!(!o.status.success());
     assert!(String::from_utf8_lossy(&o.stderr).contains("message"));
 }
+
+#[cfg(feature = "dev-fixture")]
+#[test]
+fn a_seeded_message_lists_its_images_and_not_its_pixel() {
+    let dir = tempfile::tempdir().unwrap();
+    let o = lazymail(
+        dir.path(),
+        &["account", "add", "me@demo.test", "--provider", "local"],
+        "",
+    );
+    let id = out(&o).lines().next().unwrap().to_string();
+    let o = lazymail(dir.path(), &["automation", "seed", &id, "10"], "");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    // The second message the demo makes is HTML with a banner, a background and a 1x1 pixel.
+    let o = lazymail(dir.path(), &["image-addresses", &id, "2"], "");
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let text = out(&o);
+    assert_eq!(text.lines().count(), 2, "{text}");
+    assert!(text.lines().all(|a| a.starts_with("https://")), "{text}");
+    assert!(!text.contains("open-"), "{text}");
+    let o = lazymail(dir.path(), &["html", &id, "2", "--images"], "");
+    let text = out(&o);
+    assert!(text.contains("remote images allowed: 2\n"), "{text}");
+    assert!(text.contains("trackers removed: 1\n"), "{text}");
+    assert!(!text.contains("open-"), "{text}");
+}

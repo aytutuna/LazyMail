@@ -572,7 +572,8 @@ fn web_images_come_back_only_when_allowed() {
         inbox,
         "<w>",
         "<p>hi</p><img src=\"https://cdn.example/a.png\"><script src=\"https://cdn.example/s.js\"></script>\
-         <table><tr><td background=\"http://img.example:8080/b.png\">x</td></tr></table>",
+         <table><tr><td background=\"https://img.example:8080/b.png\">x</td></tr></table>\
+         <img src=\"https://t.example/o.gif\" width=\"1\" height=\"1\"><img src=\"http://printer/p.png\">",
     );
     let shut = core.message_html("a1".into(), id, false).unwrap();
     let open = core.message_html("a1".into(), id, true).unwrap();
@@ -580,14 +581,21 @@ fn web_images_come_back_only_when_allowed() {
     let html = open.html.unwrap();
     assert!(html.contains("src=\"https://cdn.example/a.png\""), "{html}");
     assert!(
-        html.contains("background=\"http://img.example:8080/b.png\""),
+        html.contains("background=\"https://img.example:8080/b.png\""),
         "{html}"
     );
     assert!(!html.contains("script"), "{html}");
     assert_eq!((shut.remote_images, open.remote_images), (2, 2));
+    assert_eq!((shut.trackers, open.trackers), (1, 1));
+    let listed = [
+        "https://cdn.example/a.png",
+        "https://img.example:8080/b.png",
+    ];
+    assert_eq!(shut.image_addresses, listed);
+    assert_eq!(open.image_addresses, listed);
     assert_eq!(
         core.message_image_addresses("a1".into(), id).unwrap(),
-        ["https://cdn.example/a.png", "http://img.example:8080/b.png"]
+        listed
     );
     let plain = body(&core, "a1", inbox, "<x>", "<p>no pictures</p>");
     assert!(core
