@@ -169,6 +169,8 @@ pub(crate) struct AccountRt {
     pub graph: Arc<Graph<Tokens>>,
     /// Rung when something is queued in the Outbox.
     pub wake: Arc<Notify>,
+    /// One Graph sync at a time: the loop and Check mail now would both download the same mail.
+    pub graph_sync: tokio::sync::Mutex<()>,
     pub stop: Mutex<Stop>,
     pub thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -484,6 +486,7 @@ impl Shared {
             imap: Mutex::new(None),
             graph: Arc::new(Graph::new(&id, self.tokens.clone())),
             wake: Arc::new(Notify::new()),
+            graph_sync: tokio::sync::Mutex::new(()),
             stop: Mutex::new(Stop::new()),
             thread: Mutex::new(None),
         });

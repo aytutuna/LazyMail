@@ -212,6 +212,7 @@ impl Shared {
     }
 
     pub(crate) async fn sync_graph(&self, acc: &AccountRt) -> Result<SyncSummary> {
+        let _one_at_a_time = acc.graph_sync.lock().await;
         let store = self.open_store(acc)?;
         let report = self.graph_call(acc, acc.graph.sync(&store)).await?;
         let _ = acc.save();

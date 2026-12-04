@@ -815,6 +815,7 @@ fn graph_rig() -> GraphRig {
         imap: Mutex::new(None),
         graph: Arc::new(graph),
         wake: made.wake.clone(),
+        graph_sync: tokio::sync::Mutex::new(()),
         stop: Mutex::new(lazymail_imap::Stop::new()),
         thread: Mutex::new(None),
     });
