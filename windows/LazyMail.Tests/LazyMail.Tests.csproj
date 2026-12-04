@@ -15,6 +15,12 @@
     <Compile Include="..\LazyMail.App\Controls\LinkPolicy.cs" />
     <Compile Include="..\LazyMail.App\Controls\RequestPolicy.cs" />
     <Compile Include="..\LazyMail.App\Controls\MailPage.cs" />
+    <Compile Include="..\LazyMail.App\Mail\AttachmentFile.cs" />
+    <Compile Include="..\LazyMail.App\Mail\MailRow.cs" />
+    <Compile Include="..\LazyMail.App\Mail\Pager.cs" />
+    <Compile Include="..\LazyMail.App\Mail\Shortcuts.cs" />
+    <Compile Include="..\LazyMail.App\Mail\TrashReport.cs" />
+    <Compile Include="..\LazyMail.App\Mail\UndoStack.cs" />
     <Compile Include="..\LazyMail.App\Theme\Colors.cs" />
     <Compile Include="..\LazyMail.App\Theme\Accents.cs" />
     <Compile Include="..\LazyMail.App\Mail\AutomationScheduler.cs" />
@@ -23,6 +29,7 @@
     <Compile Include="..\LazyMail.App\Mail\RuleDraft.cs" />
     <Compile Include="..\LazyMail.App\Mail\UndoList.cs" />
     <Compile Include="..\LazyMail.App\Generated\*.cs" />
+    <None Include="..\LazyMail.App\Strings\en-US\Resources.resw" Link="Resources.resw" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\LazyMail.App\Theme\Colors.xaml" Link="Colors.xaml" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 

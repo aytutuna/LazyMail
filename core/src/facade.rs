@@ -201,10 +201,32 @@ impl Core {
         self.shared.folders(&account_id)
     }
 
+    /// The account's folders in the order `views` lists them, with the names it shows, for a
+    /// menu that needs no counts: `unread` and `total` are 0.
+    pub fn folder_list(&self, account_id: String) -> Result<Vec<FolderInfo>, CoreError> {
+        self.shared.folder_list(&account_id)
+    }
+
     /// The Inbox, then the folders and labels of the account with their counts. Gmail has no
     /// folder for the Inbox or for a label, so lists are asked for through a view.
     pub fn views(&self, account_id: String) -> Result<Vec<ViewInfo>, CoreError> {
         self.shared.views(&account_id)
+    }
+
+    /// The view that holds a role ("inbox", "sent", "trash"...), found without counting, or
+    /// nothing when the account has none. Opening a mailbox of 100,000 messages needs no counts.
+    pub fn role_view(
+        &self,
+        account_id: String,
+        role: String,
+    ) -> Result<Option<MailView>, CoreError> {
+        let acc = self.shared.account(&account_id)?;
+        crate::views::role_view(&acc, &role)
+    }
+
+    /// The unread count of one view, without counting the others as `views` does.
+    pub fn view_unread(&self, account_id: String, view: MailView) -> Result<u32, CoreError> {
+        self.shared.view_unread(&account_id, &view)
     }
 
     /// A view's messages, newest first. `limit` 0 means 50.
@@ -251,6 +273,31 @@ impl Core {
         thread_id: i64,
     ) -> Result<Vec<MessageSummary>, CoreError> {
         self.shared.thread_messages(&account_id, thread_id)
+    }
+
+    /// The messages of a conversation that one view holds, oldest first: what a row of that
+    /// view's list stands for. In the Trash and Junk it is the deleted mail itself, where
+    /// `thread_messages` shows the rest of the conversation instead.
+    pub fn view_thread_messages(
+        &self,
+        account_id: String,
+        view: MailView,
+        thread_id: i64,
+    ) -> Result<Vec<MessageSummary>, CoreError> {
+        self.shared
+            .view_thread_messages(&account_id, &view, thread_id, false)
+    }
+
+    /// `view_thread_messages` with every copy of a message the view holds, not one per
+    /// Message-ID: what an action on a row has to reach.
+    pub fn view_thread_copies(
+        &self,
+        account_id: String,
+        view: MailView,
+        thread_id: i64,
+    ) -> Result<Vec<MessageSummary>, CoreError> {
+        self.shared
+            .view_thread_messages(&account_id, &view, thread_id, true)
     }
 
     pub fn message(&self, account_id: String, message_id: i64) -> Result<MessageDetail, CoreError> {

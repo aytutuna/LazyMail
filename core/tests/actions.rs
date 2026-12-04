@@ -310,6 +310,65 @@ fn trash_keeps_the_mail_and_delete_forever_removes_it() {
     ));
 }
 
+/// A message in the conversation of `parent`.
+fn reply(subject: &str, parent: &str, hour: u32) -> String {
+    format!(
+        "From: Ann <ann@example.com>\r\nTo: alice@example.test\r\nSubject: {subject}\r\n\
+         Date: Tue, 03 Jan 2023 {hour}:00:00 +0000\r\nMessage-ID: <{}@example.com>\r\n\
+         In-Reply-To: <{parent}>\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n\
+         body of {subject}\r\n",
+        token()
+    )
+}
+
+#[test]
+#[ignore]
+fn a_conversation_with_one_message_in_the_trash_is_deleted_and_restored_by_that_message() {
+    let s = servers();
+    let t = token();
+    let root_id = format!("{t}root@example.com");
+    s.deliver(format!(
+        "From: Ann <ann@example.com>\r\nTo: alice@example.test\r\nSubject: Root {t}\r\n\
+         Date: Tue, 03 Jan 2023 10:00:00 +0000\r\nMessage-ID: <{root_id}>\r\n\
+         Content-Type: text/plain; charset=utf-8\r\n\r\nbody of Root {t}\r\n"
+    ));
+    s.deliver(reply(&format!("First {t}"), &root_id, 11));
+    s.deliver(reply(&format!("Second {t}"), &root_id, 12));
+    let dir = TempDir::new().unwrap();
+    let (core, id) = signed_in(&s, &dir);
+    let root = find(&core, &id, &format!("Root {t}"));
+    let first = find(&core, &id, &format!("First {t}"));
+    let second = find(&core, &id, &format!("Second {t}"));
+    let thread = core.message(id.clone(), root).unwrap().summary.thread_id;
+    let inbox = folder_id(&core, &id, "INBOX");
+    let trash = MailView::Folder {
+        id: folder_id(&core, &id, "Trash"),
+    };
+    let ids = |view: MailView| -> Vec<i64> {
+        core.view_thread_messages(id.clone(), view, thread)
+            .unwrap()
+            .iter()
+            .map(|m| m.id)
+            .collect()
+    };
+    assert_eq!(ids(MailView::Inbox), [root, first, second]);
+
+    // The Trash lists the conversation by the one message in it, and so do its actions.
+    core.trash_message(id.clone(), first).unwrap();
+    assert_eq!(ids(trash.clone()), [first]);
+    assert_eq!(ids(MailView::Inbox), [root, second]);
+    core.move_message(id.clone(), first, inbox).unwrap();
+    assert_eq!((s.exists("INBOX"), s.exists("Trash")), (3, 0));
+    assert!(ids(trash.clone()).is_empty());
+
+    core.trash_message(id.clone(), second).unwrap();
+    for m in ids(trash.clone()) {
+        core.delete_forever(id.clone(), m).unwrap();
+    }
+    assert_eq!((s.exists("INBOX"), s.exists("Trash")), (2, 0));
+    assert_eq!(ids(MailView::Inbox), [root, first]);
+}
+
 #[test]
 #[ignore]
 fn archive_files_the_mail_and_undo_brings_it_back() {

@@ -68,13 +68,17 @@ public partial class App : Application
             stopped.Activate();
             return;
         }
-        Appearance.Apply(Appearance.Current(settings));
 #if FIXTURE
         var demo = await Fixture.Prepare(host);
 #endif
+        Appearance.Apply(Appearance.Current(settings));
         Automation = new AutomationRunner(host, queue);
         window = new MainWindow(host, settings);
-        window.Closed += (_, _) => host.Dispose();
+        window.Closed += (_, _) =>
+        {
+            ThreadWindow.CloseAll();
+            host.Dispose();
+        };
         window.Activate();
 #if FIXTURE
         Fixture.ShowTools(host, demo);

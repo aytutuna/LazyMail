@@ -1,6 +1,7 @@
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:local="using:LazyMail">
 
     <FontFamily x:Key="ContentControlThemeFontFamily">Segoe UI Variable, Segoe UI</FontFamily>
 
@@ -121,11 +122,13 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ContentControl">
                     <Border Background="{ThemeResource AlazySelected}" CornerRadius="16">
-                        <ContentPresenter
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Foreground="{ThemeResource AlazyText}"
-                            Content="{TemplateBinding Content}" />
+                        <local:ClipGrid>
+                            <ContentPresenter
+                                HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Foreground="{ThemeResource AlazyText}"
+                                Content="{TemplateBinding Content}" />
+                        </local:ClipGrid>
                     </Border>
                 </ControlTemplate>
             </Setter.Value>

@@ -1687,6 +1687,21 @@ fn a_folder_remembers_whether_its_role_came_from_the_server_flag() {
 }
 
 #[test]
+fn a_role_goes_to_the_flagged_folder_then_the_least_nested() {
+    let dir = TempDir::new().unwrap();
+    let (store, _, _) = open(&dir);
+    store.upsert_folder("Trash", Some("trash")).unwrap();
+    let deleted = store.upsert_folder("INBOX/Deleted", Some("trash")).unwrap();
+    store.set_special_use(deleted.id, true).unwrap();
+    let name = |s: &Store| s.role_folder("trash").unwrap().unwrap().name;
+    assert_eq!(name(&store), "INBOX/Deleted");
+    store.set_special_use(deleted.id, false).unwrap();
+    store.upsert_folder("Clients/Trash", Some("trash")).unwrap();
+    assert_eq!(name(&store), "Trash");
+    assert!(store.role_folder("sent").unwrap().is_none());
+}
+
+#[test]
 fn renaming_a_folder_or_label_renames_what_is_inside_it() {
     let dir = TempDir::new().unwrap();
     let (store, _, _) = open(&dir);

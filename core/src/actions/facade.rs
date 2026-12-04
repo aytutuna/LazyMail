@@ -86,6 +86,16 @@ impl Core {
         self.shared.action_undo_rows(&account_id)
     }
 
+    /// The undo rows of messages that sit in one folder, as Empty Trash needs to forget them.
+    pub fn action_undo_rows_in_folder(
+        &self,
+        account_id: String,
+        folder_id: i64,
+    ) -> Result<Vec<ActionUndoRow>, CoreError> {
+        self.shared
+            .action_undo_rows_in_folder(&account_id, folder_id)
+    }
+
     pub fn action_undo(&self, account_id: String, entry_id: i64) -> Result<UndoResult, CoreError> {
         self.run(self.shared.action_undo(&account_id, entry_id))
     }
