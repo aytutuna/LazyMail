@@ -16,6 +16,9 @@ public sealed partial class MainWindow : Window
 
     internal CoreHost Host { get; }
 
+    // Set by Quit, so closing the window then ends the app even with the tray on.
+    bool quitting;
+
     internal MainWindow(CoreHost host, LocalSettings settings)
     {
         Host = host;
@@ -32,6 +35,13 @@ public sealed partial class MainWindow : Window
         Root.ActualThemeChanged += (_, _) => MatchCaptionButtons();
         MatchCaptionButtons();
         RestoreLayout();
+        AppWindow.Closing += (_, e) =>
+        {
+            if (quitting || !App.Running!.HidesToTray) return;
+            e.Cancel = true;
+            AppWindow.Hide();
+            App.Running.HiddenToTray();
+        };
         Closed += (_, _) =>
         {
             SaveLayout();
@@ -68,8 +78,15 @@ public sealed partial class MainWindow : Window
         bar.ButtonPressedBackgroundColor = ColorHelper.FromArgb(51, text.R, text.G, text.B);
     }
 
+    internal void Quit()
+    {
+        quitting = true;
+        Close();
+    }
+
     internal void BringForward()
     {
+        AppWindow.Show();
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
             presenter.Restore();
         Activate();

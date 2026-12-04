@@ -1,5 +1,6 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using uniffi.lazymail_core;
 
 namespace LazyMail;
 
@@ -21,8 +22,16 @@ public partial class App : Application
     // Runs the automation pass for the person's accounts while the app is open.
     internal AutomationRunner? Automation { get; private set; }
 
+    const int OpenCommand = 1, CheckCommand = 2, QuitCommand = 3;
+
     private MainWindow? window;
     private Window? stopped;
+    private CoreHost? host;
+    private LocalSettings? settings;
+    private TrayIcon? tray;
+
+    // Closing the window hides it while the tray icon is there.
+    internal bool HidesToTray => tray is not null;
 
     public App()
     {
@@ -42,6 +51,7 @@ public partial class App : Application
     {
         var queue = DispatcherQueue.GetForCurrentThread();
         var settings = new LocalSettings(AppData.SettingsFile);
+        this.settings = settings;
         // A packaged copy keeps the override between launches, so an empty choice has to clear it.
         // An unpackaged one has nothing to clear, and the setting is left alone there when empty.
         var language = settings.Get(LocalKeys.Language, "");
@@ -69,16 +79,94 @@ public partial class App : Application
             return;
         }
         Appearance.Apply(Appearance.Current(settings));
+        this.host = host;
 #if FIXTURE
         var demo = await Fixture.Prepare(host);
 #endif
         Automation = new AutomationRunner(host, queue);
         window = new MainWindow(host, settings);
-        window.Closed += (_, _) => host.Dispose();
-        window.Activate();
+        window.Closed += (_, _) =>
+        {
+            tray?.Dispose();
+            Toasts.Stop();
+            host.Dispose();
+        };
+        Toasts.Start(Show);
+        host.Event += async e =>
+        {
+            try
+            {
+                if (await host.Alerts.For(e) is { } alert) Toasts.Show(alert);
+            }
+            catch (CoreException)
+            {
+                // The account went while the event was on its way; there is nothing to announce.
+            }
+        };
+        UseTray(settings.Get(LocalKeys.Tray, true));
+        // Written again, so a moved or updated copy is the one that starts.
+        if (settings.Get(LocalKeys.StartAtLogin, false)) UseStartAtLogin(true);
+        // A start at login stays in the tray; with no tray there would be nothing to open it from.
+        if (tray is null || !Environment.GetCommandLineArgs().Contains(StartAtLogin.TrayArgument)) window.Activate();
 #if FIXTURE
         Fixture.ShowTools(host, demo);
 #endif
+    }
+
+    internal void UseTray(bool on)
+    {
+        if (on && tray is null)
+        {
+            tray = new TrayIcon(Strings.Get("AppName"), Appearance.Current(settings!).Light,
+                [(OpenCommand, Strings.Get("TrayOpen")), (CheckCommand, Strings.Get("TrayCheck")), (QuitCommand, Strings.Get("TrayQuit"))],
+                RunCommand);
+        }
+        else if (!on && tray is not null)
+        {
+            tray.Dispose();
+            tray = null;
+            // A window hidden to the tray would have no way back.
+            Show();
+        }
+    }
+
+    internal static void UseStartAtLogin(bool on) => StartAtLogin.Default().Set(on, Environment.ProcessPath!);
+
+    // The first time the window goes to the tray, say where the app went.
+    internal void HiddenToTray()
+    {
+        if (settings!.Get(LocalKeys.TrayHintShown, false)) return;
+        settings.Set(LocalKeys.TrayHintShown, true);
+        Toasts.Show(Strings.Get("AppName"), Strings.Get("TrayHint"));
+    }
+
+    void RunCommand(int command)
+    {
+        switch (command)
+        {
+            case OpenCommand:
+                Show();
+                break;
+            case CheckCommand:
+                _ = CheckMail();
+                break;
+            case QuitCommand:
+                window?.Quit();
+                break;
+        }
+    }
+
+    async Task CheckMail()
+    {
+        try
+        {
+            var accounts = await host!.Read(c => c.Accounts());
+            await Task.WhenAll(accounts.Select(a => host.Write(a.Id, c => c.SyncNow(a.Id))));
+        }
+        catch (CoreException)
+        {
+            // A failed account says so through its own events.
+        }
     }
 
     internal void Show() => (window?.DispatcherQueue ?? stopped?.DispatcherQueue)?.TryEnqueue(() =>

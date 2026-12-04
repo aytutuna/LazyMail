@@ -28,6 +28,10 @@
   <data name="SettingsMail" xml:space="preserve"><value>Mail</value></data>
   <data name="SettingsNotifications" xml:space="preserve"><value>Notifications</value></data>
   <data name="SettingsPrivacy" xml:space="preserve"><value>Privacy</value></data>
+  <data name="TrayOpen" xml:space="preserve"><value>Open</value></data>
+  <data name="TrayCheck" xml:space="preserve"><value>Check mail now</value></data>
+  <data name="TrayQuit" xml:space="preserve"><value>Quit</value></data>
+  <data name="TrayHint" xml:space="preserve"><value>Alazy is still running in the tray. Quit it from the tray menu, or turn this off in Settings.</value></data>
   <data name="ToastNewMailOne" xml:space="preserve"><value>New email in {0}</value></data>
   <data name="ToastNewMailMany" xml:space="preserve"><value>{0} new emails in {1}</value></data>
   <data name="ToastRuleMail" xml:space="preserve"><value>{0}: {1}</value></data>

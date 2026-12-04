@@ -39,12 +39,22 @@ sealed class GeneralSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
         into.Children.Add(Toggle("GeneralTray", local.Get(LocalKeys.Tray, true), on =>
         {
             local.Set(LocalKeys.Tray, on);
+            App.Running!.UseTray(on);
             return Task.CompletedTask;
         }));
-        into.Children.Add(Toggle("GeneralStartAtLogin", local.Get(LocalKeys.StartAtLogin, false), on =>
+        into.Children.Add(Toggle("GeneralStartAtLogin", local.Get(LocalKeys.StartAtLogin, false), async on =>
         {
+            try
+            {
+                App.UseStartAtLogin(on);
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                // The switch is back where it was before the message shows.
+                await Rebuild();
+                throw;
+            }
             local.Set(LocalKeys.StartAtLogin, on);
-            return Task.CompletedTask;
         }));
         // The crash reports switch comes back once there is a reporter for it to turn on.
         return Task.CompletedTask;

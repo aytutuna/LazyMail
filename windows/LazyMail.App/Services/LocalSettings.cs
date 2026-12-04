@@ -13,6 +13,7 @@ static class LocalKeys
     public const string WindowMaximized = "window.maximized";
     public const string Tray = "tray";
     public const string StartAtLogin = "startAtLogin";
+    public const string TrayHintShown = "trayHintShown";
     public const string FirstRunDone = "firstRunDone";
     public const string ReadingPaneBelow = "readingPaneBelow";
     public const string Appearance = "appearance";
