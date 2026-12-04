@@ -236,6 +236,10 @@ impl Shared {
                 changed: 0,
             },
         });
+        self.events.emit(CoreEvent::NewMail {
+            account_id: acc.id.clone(),
+            count,
+        });
         Ok(count)
     }
 

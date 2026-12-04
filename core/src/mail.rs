@@ -227,6 +227,7 @@ impl Shared {
                 reason: failure.to_string(),
             });
         }
+        self.announce_inbox(acc);
         Ok(SyncSummary {
             added: report.summary.added as u32,
             removed: report.summary.removed as u32,

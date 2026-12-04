@@ -697,6 +697,7 @@ fn graph_rig() -> GraphRig {
         account: made.account.clone(),
         signin: made.signin.clone(),
         store: made.store.clone(),
+        inbox_mark: Mutex::new(0),
         pinned: None,
         imap: Mutex::new(None),
         graph: Arc::new(graph),

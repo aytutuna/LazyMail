@@ -158,6 +158,8 @@ pub(crate) struct AccountRt {
     pub account: Arc<Mutex<Account>>,
     pub signin: Arc<Mutex<SignIn>>,
     pub store: Arc<Mutex<Store>>,
+    /// The newest arrival number already counted as new Inbox mail.
+    pub inbox_mark: Mutex<i64>,
     pub pinned: Option<Vec<u8>>,
     pub imap: Mutex<Option<Arc<Imap<Tokens>>>>,
     pub graph: Arc<Graph<Tokens>>,
@@ -363,6 +365,34 @@ impl Shared {
     }
 
     /// Opens a second handle on the account's store, for work that keeps it across awaits.
+    /// Tells the app how many messages reached the Inbox since the last time. The count comes from
+    /// the store and not from a folder's sync summary because Gmail has no Inbox folder: its Inbox
+    /// is the mail that carries the \Inbox label, whichever folder row holds it.
+    pub(crate) fn announce_inbox(&self, acc: &AccountRt) {
+        let gmail = crate::views::is_gmail(acc);
+        let count = {
+            let store = acc.store.lock().unwrap();
+            let mut mark = acc.inbox_mark.lock().unwrap();
+            let Ok(last) = store.last_arrival() else {
+                return;
+            };
+            let Ok(scope) = store.inbox_scope(gmail) else {
+                return;
+            };
+            let Ok(found) = store.messages_after(&scope, *mark, 100_000) else {
+                return;
+            };
+            *mark = last;
+            found.iter().filter(|(_, arrival)| *arrival <= last).count() as u32
+        };
+        if count > 0 {
+            self.events.emit(CoreEvent::NewMail {
+                account_id: acc.id.clone(),
+                count,
+            });
+        }
+    }
+
     pub(crate) fn open_store(&self, acc: &AccountRt) -> Result<Store> {
         let key = self.store_key(&acc.dir)?;
         let wrapper: Arc<dyn Wrapper> = self.wrapper.clone();
@@ -407,12 +437,14 @@ impl Shared {
     ) -> Arc<AccountRt> {
         let id = account.id.clone();
         self.tokens.remember(&id, &account.address);
+        let inbox_mark = store.last_arrival().unwrap_or(0);
         let acc = Arc::new(AccountRt {
             id: id.clone(),
             dir: dir.to_path_buf(),
             account: Arc::new(Mutex::new(account)),
             signin: Arc::new(Mutex::new(signin)),
             store: Arc::new(Mutex::new(store)),
+            inbox_mark: Mutex::new(inbox_mark),
             pinned,
             imap: Mutex::new(None),
             graph: Arc::new(Graph::new(&id, self.tokens.clone())),
@@ -585,15 +617,18 @@ async fn forward(shared: Arc<Shared>, acc: Weak<AccountRt>, mut rx: UnboundedRec
                 per_second: p.per_second,
                 remaining_seconds: p.remaining.map(|d| d.as_secs()),
             }),
-            Update::Synced { folder, summary } => shared.events.emit(CoreEvent::FolderSynced {
-                account_id,
-                folder,
-                summary: SyncSummary {
-                    added: summary.added,
-                    removed: summary.removed,
-                    changed: summary.changed,
-                },
-            }),
+            Update::Synced { folder, summary } => {
+                shared.events.emit(CoreEvent::FolderSynced {
+                    account_id,
+                    folder,
+                    summary: SyncSummary {
+                        added: summary.added,
+                        removed: summary.removed,
+                        changed: summary.changed,
+                    },
+                });
+                shared.announce_inbox(&acc);
+            }
             Update::DownloadLimit { resume_at } => shared.events.emit(CoreEvent::DownloadLimit {
                 account_id,
                 resume_at: resume_at

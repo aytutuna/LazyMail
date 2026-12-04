@@ -4,7 +4,7 @@ use lazymail_sync::system_clock;
 
 use super::*;
 use crate::callbacks::{TokenFailure, TokenProvider, TokenResource};
-use crate::{Core, DevKey};
+use crate::{Core, CoreEvent, DevKey};
 
 struct NoTokens;
 
@@ -230,7 +230,7 @@ fn a_gmail_account_lists_its_inbox_and_labels_though_it_has_no_folder_for_them()
 
 #[test]
 fn folders_of_other_servers_and_their_conversations() {
-    let (_dir, core) = core_with(Provider::Other);
+    let (_dir, core) = core_with(Provider::Fastmail);
     let inbox = folder(&core, "INBOX", "inbox");
     let sent = folder(&core, "Sent", "sent");
     let archive = folder(&core, "Archive", "archive");
@@ -294,7 +294,7 @@ fn folders_of_other_servers_and_their_conversations() {
 
 #[test]
 fn a_message_without_html_has_only_its_text() {
-    let (_dir, core) = core_with(Provider::Other);
+    let (_dir, core) = core_with(Provider::Fastmail);
     let inbox = folder(&core, "INBOX", "inbox");
     let id = put(&core, inbox, mail("<a>", 10, true));
     let m = core.message_html("a1".into(), id).unwrap();
@@ -307,7 +307,7 @@ fn a_message_without_html_has_only_its_text() {
 
 #[test]
 fn a_conversation_opens_without_its_deleted_and_spam_mail_and_without_second_copies() {
-    let (_dir, core) = core_with(Provider::Other);
+    let (_dir, core) = core_with(Provider::Fastmail);
     let inbox = folder(&core, "INBOX", "inbox");
     let sent = folder(&core, "Sent", "sent");
     let trash = folder(&core, "Trash", "trash");
@@ -373,7 +373,7 @@ fn a_conversation_opens_without_its_deleted_and_spam_mail_and_without_second_cop
 
 #[test]
 fn an_email_with_only_html_gets_its_text_from_it() {
-    let (_dir, core) = core_with(Provider::Other);
+    let (_dir, core) = core_with(Provider::Fastmail);
     let inbox = folder(&core, "INBOX", "inbox");
     let id = {
         let acc = core.shared.account("a1").unwrap();
@@ -439,7 +439,7 @@ fn body(core: &Core, account: &str, folder: i64, id: &str, html: &str) -> i64 {
 
 #[test]
 fn links_leave_the_shown_html_and_stay_in_the_list() {
-    let (_dir, core) = core_with(Provider::Other);
+    let (_dir, core) = core_with(Provider::Fastmail);
     let inbox = folder(&core, "INBOX", "inbox");
     let id = body(
         &core,
@@ -472,7 +472,7 @@ fn links_leave_the_shown_html_and_stay_in_the_list() {
 
 #[test]
 fn a_quote_keeps_the_real_links_and_cannot_cover_the_page() {
-    let (_dir, core) = core_with(Provider::Other);
+    let (_dir, core) = core_with(Provider::Fastmail);
     let inbox = folder(&core, "INBOX", "inbox");
     let id = body(
         &core,
@@ -500,8 +500,8 @@ fn a_quote_keeps_the_real_links_and_cannot_cover_the_page() {
 
 #[test]
 fn the_unified_list_merges_accounts_by_date_with_one_offset_and_limit() {
-    let (_dir, core) = core_with(Provider::Other);
-    add_account(&core, "a2", "you@example.com", Provider::Other);
+    let (_dir, core) = core_with(Provider::Fastmail);
+    add_account(&core, "a2", "you@example.com", Provider::Fastmail);
     let (in1, in2) = (
         folder(&core, "INBOX", "inbox"),
         folder_in(&core, "a2", "INBOX", "inbox"),
@@ -564,7 +564,7 @@ fn the_unified_list_merges_accounts_by_date_with_one_offset_and_limit() {
 
 #[test]
 fn a_folder_the_server_flagged_comes_before_one_only_named_like_it() {
-    let (_dir, core) = core_with(Provider::Other);
+    let (_dir, core) = core_with(Provider::Fastmail);
     let acc = core.shared.account("a1").unwrap();
     {
         let store = acc.store.lock().unwrap();
@@ -579,4 +579,85 @@ fn a_folder_the_server_flagged_comes_before_one_only_named_like_it() {
     };
     let name = acc.store.lock().unwrap().folder(id).unwrap().unwrap().name;
     assert_eq!(name, "Zeta");
+}
+
+struct Tap(std::sync::mpsc::Sender<CoreEvent>);
+
+impl crate::callbacks::EventListener for Tap {
+    fn on_event(&self, event: CoreEvent) {
+        let _ = self.0.send(event);
+    }
+}
+
+fn new_mail_counts(core: &Core) -> std::sync::mpsc::Receiver<CoreEvent> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    core.set_listener(Some(Box::new(Tap(tx))));
+    rx
+}
+
+fn announced(rx: &std::sync::mpsc::Receiver<CoreEvent>) -> Option<u32> {
+    match rx.recv_timeout(std::time::Duration::from_millis(300)) {
+        Ok(CoreEvent::NewMail { count, .. }) => Some(count),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_gmail_inbox_arrival_is_announced_though_no_folder_is_the_inbox() {
+    let (_dir, core) = core_with(Provider::Gmail);
+    let rx = new_mail_counts(&core);
+    let all = folder(&core, "[Gmail]/All Mail", "all");
+    let acc = core.shared.account("a1").unwrap();
+    put(
+        &core,
+        all,
+        Mail {
+            labels: &["\\Inbox"],
+            ..mail("<1>", 10, false)
+        },
+    );
+    put(
+        &core,
+        all,
+        Mail {
+            labels: &["\\Inbox"],
+            ..mail("<2>", 20, false)
+        },
+    );
+    // My own sent mail lands in the same folder and is not new mail.
+    put(
+        &core,
+        all,
+        Mail {
+            labels: &["\\Sent"],
+            ..mail("<3>", 30, true)
+        },
+    );
+    core.shared.announce_inbox(&acc);
+    assert_eq!(announced(&rx), Some(2));
+    core.shared.announce_inbox(&acc);
+    assert_eq!(announced(&rx), None);
+    put(
+        &core,
+        all,
+        Mail {
+            labels: &["\\Inbox"],
+            ..mail("<4>", 40, false)
+        },
+    );
+    core.shared.announce_inbox(&acc);
+    assert_eq!(announced(&rx), Some(1));
+}
+
+#[test]
+fn only_the_inbox_folder_counts_as_new_mail_on_other_accounts() {
+    let (_dir, core) = core_with(Provider::Fastmail);
+    let rx = new_mail_counts(&core);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let archive = folder(&core, "Archive", "archive");
+    let acc = core.shared.account("a1").unwrap();
+    put(&core, inbox, mail("<1>", 10, false));
+    put(&core, archive, mail("<2>", 20, false));
+    core.shared.announce_inbox(&acc);
+    assert_eq!(announced(&rx), Some(1));
 }

@@ -410,6 +410,13 @@ pub enum CoreEvent {
         folder: String,
         summary: SyncSummary,
     },
+    /// Messages reached the Inbox since the last such event. Gmail has no Inbox folder to report
+    /// through `FolderSynced`, and Graph accounts report no folders at all, so this is the event
+    /// to announce mail by.
+    NewMail {
+        account_id: String,
+        count: u32,
+    },
     NeedsSignIn {
         account_id: String,
         reason: String,
