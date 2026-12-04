@@ -132,7 +132,6 @@ try {
     Check ($null -eq (Item-Like $window ('^Unread, .*' + [regex]::Escape($subject)))) 'a conversation that was shown for a second is no longer unread'
 
     # Showing a conversation whose newest message is already read still marks the older unread one.
-    List-Items $window | ForEach-Object { Write-Host ("row: " + $_.Current.Name) }
     $older = Wait-Until { Item-Like $window '^Unread, .*, Re: older mail still unread, ' } 'a conversation with an unread message under a read one' 30
     $olderName = $older.Current.Name -replace '^Unread, ', ''
     Select-It $older

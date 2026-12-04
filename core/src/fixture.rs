@@ -266,7 +266,7 @@ impl Shared {
                 let reply = i % 3 == 2 && !marked;
                 let subject = if marked {
                     format!("a{stack} stacked marks")
-                } else if base == 0 && i % 12 == 4 && i + 12 >= count {
+                } else if base == 0 && (i - usize::from(reply)) % 12 == 4 && i + 12 >= count {
                     // One of the newest conversations: an unread message with a reply that is
                     // already read, so a read newest message does not stand for the whole of it.
                     "older mail still unread".into()
