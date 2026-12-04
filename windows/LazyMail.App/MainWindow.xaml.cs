@@ -48,7 +48,15 @@ public sealed partial class MainWindow : Window
     async void OnEvent(CoreEvent e)
     {
         if (e is not CoreEvent.RuleNotice notice) return;
-        var synced = await Host.SyncedValues();
+        // An async void handler must not throw; settings that cannot be read leave notices on.
+        Dictionary<string, string>? synced = null;
+        try
+        {
+            synced = await Host.SyncedValues();
+        }
+        catch (Exception)
+        {
+        }
         if (!SettingValue.Bool(synced?.GetValueOrDefault(SyncedKeys.NotifyRules), true)) return;
         Toast.Title = notice.RuleName;
         Toast.Message = string.Format(Strings.Get("RuleToastMessage"), notice.From, notice.Subject);

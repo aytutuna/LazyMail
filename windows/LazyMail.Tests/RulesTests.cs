@@ -18,6 +18,20 @@ public class RulesTests
     }
 
     [Fact]
+    public void A_rule_for_an_account_this_device_lacks_keeps_it_in_the_form()
+    {
+        var mine = new List<string> { "me@x.test" };
+        Assert.Equal(2, RuleDraft.AccountChoices(mine, "other@y.test"));
+        Assert.Equal(["me@x.test", "other@y.test"], mine);
+
+        var same = new List<string> { "Me@X.test" };
+        Assert.Equal(1, RuleDraft.AccountChoices(same, "me@x.test"));
+        Assert.Single(same);
+
+        Assert.Equal(0, RuleDraft.AccountChoices(new List<string> { "me@x.test" }, null));
+    }
+
+    [Fact]
     public void A_rule_comes_back_from_its_form_as_it_went_in()
     {
         var rule = new RuleInfo(

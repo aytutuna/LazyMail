@@ -32,8 +32,10 @@ sealed class RuleForm
         Identify(attachment, "RuleAttachment");
         account = new ComboBox { Header = Strings.Get("RuleAccount"), HorizontalAlignment = HorizontalAlignment.Stretch };
         account.Items.Add(new ComboBoxItem { Content = Strings.Get("RuleAccountAll"), Tag = "" });
-        foreach (var a in accounts) account.Items.Add(new ComboBoxItem { Content = a.Address, Tag = a.Address });
-        account.SelectedIndex = Math.Max(0, account.Items.OfType<ComboBoxItem>().ToList().FindIndex(i => (string)i.Tag == draft.Account));
+        var addresses = accounts.Select(a => a.Address).ToList();
+        var selected = RuleDraft.AccountChoices(addresses, draft.Account);
+        foreach (var address in addresses) account.Items.Add(new ComboBoxItem { Content = address, Tag = address });
+        account.SelectedIndex = selected;
         Identify(account, "RuleAccount");
         label = Check("RuleDoLabel", draft.Label);
         labelName = Box("RuleLabelName", draft.LabelName);

@@ -34,6 +34,20 @@ sealed class RuleDraft
     public bool Forward { get; set; }
     public string ForwardTo { get; set; } = "";
 
+    // The addresses the account box offers, after "every account". A rule for an account this
+    // device does not have gets its own entry, so saving the form keeps it. Returns the index to select.
+    public static int AccountChoices(List<string> addresses, string? rule)
+    {
+        if (rule is null) return 0;
+        var at = addresses.FindIndex(a => string.Equals(a, rule, StringComparison.OrdinalIgnoreCase));
+        if (at < 0)
+        {
+            addresses.Add(rule);
+            at = addresses.Count - 1;
+        }
+        return at + 1;
+    }
+
     // Entries are separated by commas or new lines.
     public static string[] Split(string text) =>
         text.Split([',', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);

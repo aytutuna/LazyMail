@@ -178,7 +178,7 @@ public sealed partial class RulesPage : Page
                 }
                 await host.Write(CoreHost.SettingsQueue, core => core.RuleSave(draft.ToRule()));
             }
-            catch (CoreException e)
+            catch (Exception e)
             {
                 form.Fail(e.Message);
                 args.Cancel = true;
