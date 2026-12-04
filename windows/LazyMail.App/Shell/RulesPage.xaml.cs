@@ -373,17 +373,31 @@ public sealed partial class RulesPage : Page
         var engineId = tasks.FirstOrDefault(t => t.Task == "digest")?.EngineId ?? "hosted";
         var engine = (await host.Read(core => core.AiEngines())).FirstOrDefault(x => x.Id == engineId);
         var kind = engine?.Class ?? AiEngineClass.Hosted;
-        var seenKey = EngineNotice.DigestSeenKey(kind, address);
-        if (EngineNotice.Needed(kind, seenKey is not null && settings.Get(seenKey, false)) == NoticeStep.Ask)
-        {
-            var recipient = kind == AiEngineClass.Hosted || engine is null ? Strings.Get("RecipientHostedModel") : engine.Label;
-            if (!await Confirm(XamlRoot, Strings.Get("DigestNoticeTitle"), string.Format(Strings.Get("DigestNoticeBody"), recipient, address), Strings.Get("DigestNoticeStart"))) return;
-            if (seenKey is not null) settings.Set(seenKey, true);
-        }
         var today = DateTime.Today;
         var start = new DateTimeOffset(today).ToUnixTimeSeconds();
         var end = new DateTimeOffset(today.AddDays(1)).ToUnixTimeSeconds();
         var day = today.ToString("yyyy-MM-dd");
+        var seenKey = EngineNotice.DigestSeenKey(kind, address);
+        if (EngineNotice.Needed(kind, seenKey is not null && settings.Get(seenKey, false)) == NoticeStep.Ask)
+        {
+            var recipient = kind == AiEngineClass.Hosted || engine is null ? Strings.Get("RecipientHostedModel") : engine.Label;
+            var body = string.Format(Strings.Get("DigestNoticeBody"), recipient, address);
+            var sends = true;
+            if (kind == AiEngineClass.Cloud)
+            {
+                // An own key is paid by the person, so the most it can cost comes with the notice.
+                var estimate = await host.Read(core => core.DigestEstimate(id, day, start, end));
+                var cost = EngineNotice.Cost(estimate.MaxCostUsd);
+                body += " " + (cost is null ? Strings.Get("CostUnknown") : string.Format(Strings.Get("CostUpTo"), cost));
+                // An account that does not allow the engine sends nothing, so there is nothing to ask.
+                sends = estimate.ItemsSent > 0;
+            }
+            if (sends)
+            {
+                if (!await Confirm(XamlRoot, Strings.Get("DigestNoticeTitle"), body, Strings.Get("DigestNoticeStart"))) return;
+                if (seenKey is not null) settings.Set(seenKey, true);
+            }
+        }
         var result = await host.Write(id, core => core.DigestBuild(id, day, start, end));
         await RefreshDigestDays();
         // A new digest is shown by the refresh; the other answers say why there is none.
