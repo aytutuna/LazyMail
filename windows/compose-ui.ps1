@@ -64,7 +64,10 @@ function Status-Of($window) { $e = By-Id $window 'ComposeStatus'; if ($e) { $e.C
 
 # A text box, or what the window holds instead when it is missing.
 function Field($window, [string] $id) {
-    $found = By-Id $window $id
+    # A lookup can miss for an instant while the window updates, so it is tried for a few seconds.
+    $found = $null
+    $until = (Get-Date).AddSeconds(10)
+    while (-not $found -and (Get-Date) -lt $until) { $found = By-Id $window $id; if (-not $found) { Start-Sleep -Milliseconds 300 } }
     if (-not $found) {
         $edits = $window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Edit))
         $seen = @(foreach ($e in $edits) { "$($e.Current.AutomationId)=$($e.Current.Name)" }) -join ', '
