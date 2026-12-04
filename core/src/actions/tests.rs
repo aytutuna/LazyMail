@@ -1422,3 +1422,31 @@ fn a_graph_archive_goes_to_the_folder_the_archive_view_shows() {
     assert_eq!(r.folder_of(id), flagged);
     assert_ne!(r.folder_of(id), named);
 }
+
+#[test]
+fn only_the_folder_holding_a_role_is_locked() {
+    let r = graph_rig();
+    let (top, nested) = {
+        let s = r.acc.store.lock().unwrap();
+        (
+            s.upsert_remote_folder("archive-id", "Archive", Some("archive"))
+                .unwrap(),
+            s.upsert_remote_folder("old-id", "Clients/Archive", Some("archive"))
+                .unwrap(),
+        )
+    };
+    r.answer("PATCH", "/me/mailFolders/old-id", serde_json::json!({}));
+    let e = refused(r.core.rename_folder(
+        "o1".into(),
+        MailView::Folder { id: top.id },
+        "Old".into(),
+    ));
+    assert!(e.contains("special"), "{e}");
+    r.core
+        .rename_folder(
+            "o1".into(),
+            MailView::Folder { id: nested.id },
+            "Clients/Old".into(),
+        )
+        .unwrap();
+}

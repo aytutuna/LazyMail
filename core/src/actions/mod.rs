@@ -419,7 +419,13 @@ impl Shared {
                     .unwrap()
                     .folder(*id)?
                     .ok_or_else(|| not_found("folder"))?;
-                if f.role.is_some() {
+                // Only the folder that holds a role is special; a nested "Clients/Archive" is the
+                // person's own.
+                let special = match f.role.as_deref() {
+                    Some(role) => role_folder(acc, role)?.is_some_and(|r| r.id == f.id),
+                    None => false,
+                };
+                if special {
                     return Err(invalid("a special folder cannot be renamed or deleted"));
                 }
                 Target::Folder(f)
