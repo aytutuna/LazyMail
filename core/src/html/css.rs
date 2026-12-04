@@ -9,7 +9,9 @@ use cssparser::{
     TokenSerializationType,
 };
 
-use super::{is_remote, web_url, Mode};
+use std::sync::{Arc, Mutex};
+
+use super::{is_remote, web_url, Found, Mode};
 
 pub(super) struct Css {
     pub text: String,
@@ -17,8 +19,6 @@ pub(super) struct Css {
     pub remote: u32,
     /// Images in rules that only load on hover, click or print, dropped by the strict option.
     pub lazy: u32,
-    /// The web addresses of those images in image properties, as the browser writes them.
-    pub images: Vec<String>,
     /// A kept declaration sets a text or background colour.
     pub colour: bool,
 }
@@ -33,7 +33,7 @@ struct Cx {
     lazy_rule: bool,
     remote: u32,
     lazy: u32,
-    found: Vec<String>,
+    found: Arc<Mutex<Found>>,
     colour: bool,
 }
 
@@ -617,8 +617,8 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
             self.cx.remote += count_remote(&nodes);
         }
         upgrade_urls(&mut nodes);
-        let keep = ok && (web.is_empty() || self.cx.images) && !counted;
-        self.cx.found.extend(web);
+        let listed = web.is_empty() || self.cx.found.lock().unwrap().admit(&web);
+        let keep = ok && (web.is_empty() || self.cx.images && listed);
         if !keep {
             return Ok(None);
         }
@@ -775,7 +775,6 @@ fn finish(cx: Cx, css: String) -> Css {
         text: css.replace("\\<", "\\3c ").replace('<', "\\3c "),
         remote: cx.remote,
         lazy: cx.lazy,
-        images: cx.found,
         colour: cx.colour,
     }
 }
@@ -783,7 +782,7 @@ fn finish(cx: Cx, css: String) -> Css {
 /// A style sheet from a `style` element of an email: the rules that stay, with no external
 /// reference, and the number of images that were dropped. Fonts, imports and every at-rule other
 /// than `@media` go entirely.
-pub(super) fn sheet(css: &str, images: bool, strict: bool) -> Css {
+pub(super) fn sheet(css: &str, images: bool, strict: bool, found: &Arc<Mutex<Found>>) -> Css {
     let css = newlines(css);
     let mut cx = Cx {
         mode: Mode::Email,
@@ -792,7 +791,7 @@ pub(super) fn sheet(css: &str, images: bool, strict: bool) -> Css {
         lazy_rule: false,
         remote: 0,
         lazy: 0,
-        found: Vec::new(),
+        found: found.clone(),
         colour: false,
     };
     let mut parser = Parser::new(&css);
@@ -807,7 +806,12 @@ pub(super) fn sheet(css: &str, images: bool, strict: bool) -> Css {
 }
 
 /// The value of a `style` attribute. In `Mode::Fragment` only the allowed properties stay.
-pub(super) fn declarations(css: &str, mode: Mode, images: bool) -> Css {
+pub(super) fn declarations(
+    css: &str,
+    mode: Mode,
+    images: bool,
+    found: &Arc<Mutex<Found>>,
+) -> Css {
     let css = newlines(css);
     let mut cx = Cx {
         mode,
@@ -816,7 +820,7 @@ pub(super) fn declarations(css: &str, mode: Mode, images: bool) -> Css {
         lazy_rule: false,
         remote: 0,
         lazy: 0,
-        found: Vec::new(),
+        found: found.clone(),
         colour: false,
     };
     let mut parser = Parser::new(&css);

@@ -17,6 +17,35 @@ use ammonia::{Builder, Url};
 
 use crate::types::LinkInfo;
 
+/// Most distinct `scheme://host[:port]` sources one email may list; the allowed sources end up in
+/// a content-policy header.
+const MAX_SOURCES: usize = 256;
+
+/// The image addresses of one email, from at most `MAX_SOURCES` distinct sources.
+#[derive(Default)]
+pub(super) struct Found {
+    list: Vec<String>,
+    sources: HashSet<String>,
+}
+
+impl Found {
+    /// Lists the addresses together, or none of them when they would pass the limit.
+    pub(super) fn admit(&mut self, urls: &[String]) -> bool {
+        let new: HashSet<String> = urls
+            .iter()
+            .filter_map(|u| Url::parse(u).ok())
+            .map(|u| u.origin().ascii_serialization())
+            .filter(|s| !self.sources.contains(s))
+            .collect();
+        if self.sources.len() + new.len() > MAX_SOURCES {
+            return false;
+        }
+        self.sources.extend(new);
+        self.list.extend_from_slice(urls);
+        true
+    }
+}
+
 /// Images that arrive with the email, by content id in lower case, as data: URLs.
 pub(crate) type Cids = HashMap<String, String>;
 
@@ -39,7 +68,8 @@ pub(crate) struct Cleaned {
     pub trackers: u32,
     /// Where the images that were counted would load from, as the browser writes them: img src and
     /// srcset, the background attribute and CSS url() in image properties, http and https only.
-    /// Listed whether or not they were let through.
+    /// Listed whether or not they were let through, from at most 256 distinct sources; images
+    /// from further sources are counted but neither listed nor kept.
     pub image_addresses: Vec<String>,
     pub links: Vec<LinkInfo>,
     /// The email sets text or background colours of its own, in markup or in CSS.
@@ -124,7 +154,7 @@ fn run(
     budget: bound::Budget,
 ) -> Cleaned {
     let images = images && mode == Mode::Email;
-    let found = Arc::new(Mutex::new(Vec::new()));
+    let found = Arc::new(Mutex::new(Found::default()));
     let (html, mut shortened) = bound::bound(html, &budget, mode == Mode::Fragment);
     let html = html.as_str();
     let remote = Arc::new(AtomicU32::new(0));
@@ -204,9 +234,8 @@ fn run(
             kept
         }
         ("img", "srcset") => {
-            let (kept, addresses) = srcset_images(value);
+            let (kept, addresses) = srcset_images(value, |u| seen.lock().unwrap().admit(&[u.to_string()]));
             has_srcset.store(!addresses.is_empty(), Ordering::Relaxed);
-            seen.lock().unwrap().extend(addresses);
             kept.filter(|_| images).map(Cow::Owned)
         }
         // Set on every img, so the filter sees it after the element's own attributes.
@@ -225,8 +254,8 @@ fn run(
         (_, "background") => {
             let url = web_url(value)?;
             counter.fetch_add(1, Ordering::Relaxed);
-            seen.lock().unwrap().push(url.to_string());
-            images.then(|| Cow::Owned(url.into()))
+            let listed = seen.lock().unwrap().admit(&[url.to_string()]);
+            (images && listed).then(|| Cow::Owned(url.into()))
         }
         ("a", "href") => link(value),
         ("font", "size") if mode == Mode::Fragment => font_size(value),
@@ -237,9 +266,8 @@ fn run(
             Some(Cow::Borrowed(value))
         }
         (_, "style") => {
-            let style = css::declarations(value, mode, images);
+            let style = css::declarations(value, mode, images, &seen);
             counter.fetch_add(style.remote, Ordering::Relaxed);
-            seen.lock().unwrap().extend(style.images);
             if style.colour {
                 own.store(true, Ordering::Relaxed);
             }
@@ -250,10 +278,9 @@ fn run(
     let mut html_out = String::new();
     if mode == Mode::Email && html.to_ascii_lowercase().contains("<style") {
         for sheet in style_blocks(html) {
-            let sheet = css::sheet(&sheet, images, strict);
+            let sheet = css::sheet(&sheet, images, strict, &found);
             remote.fetch_add(sheet.remote, Ordering::Relaxed);
             trackers.fetch_add(sheet.lazy, Ordering::Relaxed);
-            found.lock().unwrap().extend(sheet.images);
             if sheet.colour {
                 colours.store(true, Ordering::Relaxed);
             }
@@ -271,7 +298,7 @@ fn run(
         body_html
     });
     let (links, anchors) = links(&html_out);
-    let mut image_addresses = std::mem::take(&mut *found.lock().unwrap());
+    let mut image_addresses = std::mem::take(&mut found.lock().unwrap().list);
     let mut once = HashSet::new();
     image_addresses.retain(|a| once.insert(a.clone()));
     let cids_used = std::mem::take(&mut *used.lock().unwrap());
@@ -432,7 +459,7 @@ fn image<'a>(
     src: &'a str,
     cids: &Cids,
     remote: &AtomicU32,
-    found: &Mutex<Vec<String>>,
+    found: &Mutex<Found>,
     used: &Mutex<HashSet<String>>,
     keep: bool,
 ) -> Option<Cow<'a, str>> {
@@ -449,8 +476,8 @@ fn image<'a>(
     }
     let url = web_url(src)?;
     remote.fetch_add(1, Ordering::Relaxed);
-    found.lock().unwrap().push(url.to_string());
-    keep.then(|| Cow::Owned(url.into()))
+    let listed = found.lock().unwrap().admit(&[url.to_string()]);
+    (keep && listed).then(|| Cow::Owned(url.into()))
 }
 
 /// The candidates of a srcset as a browser reads them: an address runs to the next space, and one
@@ -482,7 +509,10 @@ fn srcset_candidates(srcset: &str) -> Vec<(&str, &str)> {
 /// A srcset cut down to its web candidates, each written as the browser will request it, and
 /// their addresses. A candidate the browser would drop, or whose descriptor is not a plain width
 /// or density, is dropped.
-fn srcset_images(srcset: &str) -> (Option<String>, Vec<String>) {
+fn srcset_images(
+    srcset: &str,
+    mut admit: impl FnMut(&str) -> bool,
+) -> (Option<String>, Vec<String>) {
     let mut kept = Vec::new();
     let mut addresses = Vec::new();
     for (address, descriptor) in srcset_candidates(srcset) {
@@ -499,8 +529,10 @@ fn srcset_images(srcset: &str) -> (Option<String>, Vec<String>) {
         if url.ends_with(',') {
             continue;
         }
-        kept.push(format!("{url} {descriptor}").trim_end().to_string());
-        addresses.push(url);
+        addresses.push(url.clone());
+        if admit(&url) {
+            kept.push(format!("{url} {descriptor}").trim_end().to_string());
+        }
     }
     ((!kept.is_empty()).then(|| kept.join(", ")), addresses)
 }

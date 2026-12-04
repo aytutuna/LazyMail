@@ -836,7 +836,7 @@ fn is_tracker(attrs: &[Attribute]) -> bool {
             .map(|a| &*a.value)
     };
     let remote = get("src").is_some_and(|s| super::web_url(s).is_some())
-        || get("srcset").is_some_and(|s| !super::srcset_images(s).1.is_empty());
+        || get("srcset").is_some_and(|s| !super::srcset_images(s, |_| true).1.is_empty());
     remote
         && (get("width").is_some_and(tiny)
             || get("height").is_some_and(tiny)

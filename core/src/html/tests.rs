@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{bound::Budget, clean, clean_email, run, text_to_html, to_text, Cleaned, Mode};
@@ -2535,6 +2535,28 @@ fn a_style_of_comments_does_not_hold_the_tracker_check() {
     let c = allowed(&html);
     assert!(c.html.contains("<p>x</p>"));
     assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+}
+
+#[test]
+fn only_the_first_256_sources_are_listed_and_the_rest_are_not_kept() {
+    let mut html = String::new();
+    for i in 0..300 {
+        html.push_str(&format!("<img src=\"https://h{i}.example/p.png\">"));
+    }
+    html.push_str("<img src=\"https://h0.example/again.png\"><div style=\"background:url(https://h299.example/b.png)\">x</div>");
+    let c = allowed(&html);
+    let hosts: HashSet<_> = c
+        .image_addresses
+        .iter()
+        .map(|a| a.split('/').nth(2).unwrap().to_string())
+        .collect();
+    assert_eq!(hosts.len(), 256);
+    assert!(c.image_addresses.contains(&"https://h0.example/again.png".to_string()));
+    assert_eq!(c.image_addresses.len(), 257);
+    assert_eq!(c.html.matches("<img").count(), 301);
+    assert_eq!(c.html.matches("src=").count(), 257);
+    assert!(!c.html.contains("h299.example"), "{}", c.html);
+    assert_eq!(c.remote_images, 302);
 }
 
 const LATE_RULES: [&str; 16] = [
