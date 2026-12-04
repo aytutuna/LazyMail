@@ -170,7 +170,12 @@ sealed class AccountsSection(SettingsContext ctx) : SettingsSection(ctx, "Settin
                     : null;
                 var setup = new AccountSetup(address.Text.Trim(), name.Text.Trim(), chosen, checkedPassword,
                     chosen == ProviderKind.Other ? found.Server : null, null, false);
-                added = await Save(c => c.AddAccount(setup));
+                added = await Save(c =>
+                {
+                    var result = c.AddAccount(setup);
+                    Host.Alerts.Quiet(result.Account.Id);
+                    return result;
+                });
                 dialog.Hide();
             }
             catch (Exception e)

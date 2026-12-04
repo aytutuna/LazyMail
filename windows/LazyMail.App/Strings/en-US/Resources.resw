@@ -28,6 +28,9 @@
   <data name="SettingsMail" xml:space="preserve"><value>Mail</value></data>
   <data name="SettingsNotifications" xml:space="preserve"><value>Notifications</value></data>
   <data name="SettingsPrivacy" xml:space="preserve"><value>Privacy</value></data>
+  <data name="ToastNewMailOne" xml:space="preserve"><value>New email in {0}</value></data>
+  <data name="ToastNewMailMany" xml:space="preserve"><value>{0} new emails in {1}</value></data>
+  <data name="ToastRuleMail" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="SettingsMakeSyncMustJoin" xml:space="preserve"><value>{0} already holds settings from another device; nothing was changed.</value></data>
   <data name="SettingsMustJoin" xml:space="preserve"><value>Another device already keeps settings in this mailbox. Open Settings, then Devices, and ask it to let this one in.</value></data>
   <data name="SettingsSetupFailed" xml:space="preserve"><value>Settings could not be set up: {0}</value></data>
