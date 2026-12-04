@@ -2093,7 +2093,7 @@ fn allowed_images_stay_in_image_positions() {
             // Style blocks are written ahead of the body.
             "https://k.example/s.png",
             "https://l.example/b.png",
-            "http://a.example/p.png?x=1&y=2",
+            "https://a.example/p.png?x=1&y=2",
             "https://b.example/s.png",
             "https://d.example/w.png",
             "https://g.example/bg.png",
@@ -2103,7 +2103,7 @@ fn allowed_images_stay_in_image_positions() {
         ]
     );
     for kept in [
-        "src=\"http://a.example/p.png?x=1&amp;y=2\"",
+        "src=\"https://a.example/p.png?x=1&amp;y=2\"",
         "srcset=\"https://b.example/s.png 2x, https://d.example/w.png 640w\"",
         "background=\"https://g.example/bg.png\"",
         "url(&quot;https://h.example/a.png&quot;)",
@@ -2158,6 +2158,14 @@ fn only_http_and_https_addresses_are_allowed_as_images() {
         "http://localhost/p.png",
         "http://localhost./p.png",
         "http://a.localhost/p.png",
+        "http://printer/p.png",
+        "http://nas.local/p.png",
+        "http://router.lan/p.png",
+        "http://app.internal/p.png",
+        "http://wiki.intranet/p.png",
+        "http://hub.home.arpa/p.png",
+        "http://tv.home/p.png",
+        "http://box.localdomain/p.png",
     ] {
         let c = allowed(&format!("<img src=\"{src}\"><td background=\"{src}\">"));
         assert!(!c.html.contains("src"), "{src}: {}", c.html);
@@ -2249,4 +2257,88 @@ fn an_address_is_listed_once() {
     let c = allowed("<img src=\"https://a.example/p.png\"><img src=\"https://a.example/p.png\"><img srcset=\"https://a.example/p.png 1x\">");
     assert_eq!(c.image_addresses, ["https://a.example/p.png"]);
     assert_eq!(c.remote_images, 3);
+}
+
+#[test]
+fn an_image_that_cannot_load_is_not_counted() {
+    for src in [
+        "http://printer/p.png",
+        "https://nas.local/p.png",
+        "http://192.168.1.1/p.png",
+        "http://localhost/p.png",
+    ] {
+        let html = format!(
+            "<img src=\"{src}\"><td background=\"{src}\"><p style=\"background:url({src})\">"
+        );
+        for c in [email(&html), allowed(&html)] {
+            assert_eq!((c.remote_images, c.trackers), (0, 0), "{src}");
+            assert!(c.image_addresses.is_empty(), "{src}");
+        }
+    }
+    let c = email("<img src=\"http://printer/p.png\" srcset=\"http://nas.local/a.png 2x\"><img src=\"https://a.example/p.png\">");
+    assert_eq!(c.remote_images, 1);
+}
+
+#[test]
+fn plain_http_images_are_upgraded_to_https() {
+    let html = "<img src=\"http://a.example/p.png\" srcset=\"http://b.example/s.png 2x\">\
+                <table><tr><td background=\"http://c.example/bg.png\">x</td></tr></table>\
+                <p style=\"background:url(http://d.example/a.png)\">t</p>\
+                <p style=\"list-style-image:url('http://e.example:8080/l.png')\">t</p>\
+                <style>.k{background:url( http://f.example/s.png )}</style>";
+    let c = allowed(html);
+    assert!(!c.html.contains("http://"), "{}", c.html);
+    for kept in [
+        "src=\"https://a.example/p.png\"",
+        "srcset=\"https://b.example/s.png 2x\"",
+        "background=\"https://c.example/bg.png\"",
+        "url(https://d.example/a.png)",
+        "https://e.example:8080/l.png",
+        "url(https://f.example/s.png)",
+    ] {
+        assert!(c.html.contains(kept), "{kept} in {}", c.html);
+    }
+    assert_eq!(c.image_addresses.len(), 6);
+    assert!(c.image_addresses.iter().all(|a| a.starts_with("https://")));
+}
+
+#[test]
+fn tracking_pixels_are_dropped_counted_and_never_listed() {
+    let pixels = [
+        "<img src=\"http://t.example/a.gif\" width=\"1\" height=\"1\">",
+        "<img src=\"https://t.example/a.gif\" width=\"0\">",
+        "<img src=\"https://t.example/a.gif\" height=\"1px\">",
+        "<img src=\"https://t.example/a.gif\" style=\"width:1px;height:auto\">",
+        "<img src=\"https://t.example/a.gif\" style=\"HEIGHT: 0 !important\">",
+        "<img src=\"https://t.example/a.gif\" style=\"display:none\">",
+        "<img src=\"https://t.example/a.gif\" style=\"visibility:hidden\">",
+        "<img src=\"https://t.example/a.gif\" style=\"opacity:0\">",
+        "<img width=\"1\" src=\"https://t.example/a.gif\" alt=\"x\">",
+        "<img srcset=\"https://t.example/a.gif 1x\" width=\"1\">",
+    ];
+    let picture = "<img src=\"https://a.example/p.png\" width=\"600\">";
+    for pixel in pixels {
+        let html = format!("{picture}{pixel}");
+        for c in [email(&html), allowed(&html)] {
+            assert_eq!(c.trackers, 1, "{pixel}");
+            assert_eq!(c.remote_images, 1, "{pixel}");
+            assert_eq!(c.image_addresses, ["https://a.example/p.png"], "{pixel}");
+            assert!(!c.html.contains("t.example"), "{pixel}: {}", c.html);
+            assert!(!c.html.contains("data-tracker"), "{pixel}: {}", c.html);
+        }
+    }
+    // Pictures of a real size, a pixel inside the email and a marker written by the sender.
+    let c = allowed(
+        "<img src=\"https://a.example/a.png\" width=\"2\" height=\"600\">\
+         <img src=\"https://a.example/b.png\" width=\"50%\" style=\"opacity:0.5;width:100px\">\
+         <img src=\"data:image/png;base64,AAAA\" width=\"1\" height=\"1\">\
+         <img src=\"https://a.example/c.png\" data-tracker=\"\">",
+    );
+    assert_eq!(c.trackers, 0);
+    assert_eq!(c.remote_images, 3);
+    assert_eq!(c.image_addresses.len(), 3);
+    assert!(c.html.contains("data:image/png"), "{}", c.html);
+    // A pixel on the reader's own network is no tracker and no image.
+    let c = allowed("<img src=\"http://192.168.1.1/a.gif\" width=\"1\" height=\"1\">");
+    assert_eq!((c.trackers, c.remote_images), (0, 0));
 }

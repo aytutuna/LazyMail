@@ -35,6 +35,8 @@ pub(crate) struct Cleaned {
     /// With the links' real addresses.
     pub html: String,
     pub remote_images: u32,
+    /// Tracking pixels, which are never kept or listed.
+    pub trackers: u32,
     /// Where the images that were counted would load from, as the browser writes them: img src and
     /// srcset, the background attribute and CSS url() in image properties, http and https only.
     /// Listed whether or not they were let through.
@@ -108,13 +110,14 @@ fn run(html: &str, mode: Mode, cids: Arc<Cids>, images: bool, budget: bound::Bud
     let (html, mut shortened) = bound::bound(html, &budget, mode == Mode::Fragment);
     let html = html.as_str();
     let remote = Arc::new(AtomicU32::new(0));
+    let trackers = Arc::new(AtomicU32::new(0));
     let colours = Arc::new(AtomicBool::new(false));
     let mut body = Builder::default();
     body.url_schemes(["http", "https", "mailto", "tel", "cid", "data"].into())
         .add_tags(["font", "tfoot"])
         .add_clean_content_tags(["title"])
         .add_generic_attributes(["style", "dir"])
-        .add_tag_attributes("img", ["border", "srcset"])
+        .add_tag_attributes("img", ["border", "srcset", "data-tracker"])
         .add_tag_attributes("font", ["color", "face", "size"])
         .add_tag_attributes(
             "table",
@@ -166,6 +169,7 @@ fn run(html: &str, mode: Mode, cids: Arc<Cids>, images: bool, budget: bound::Bud
         }
     }
     let counter = remote.clone();
+    let pixels = trackers.clone();
     let own = colours.clone();
     let seen = found.clone();
     let src_remote = AtomicBool::new(false);
@@ -186,6 +190,10 @@ fn run(html: &str, mode: Mode, cids: Arc<Cids>, images: bool, budget: bound::Bud
             kept.filter(|_| images).map(Cow::Owned)
         }
         // Set on every img, so the filter sees it after the element's own attributes.
+        ("img", "data-tracker") => {
+            pixels.fetch_add(1, Ordering::Relaxed);
+            None
+        }
         ("img", "data-end") => {
             let remote = src_remote.swap(false, Ordering::Relaxed);
             let srcset = has_srcset.swap(false, Ordering::Relaxed);
@@ -195,7 +203,7 @@ fn run(html: &str, mode: Mode, cids: Arc<Cids>, images: bool, budget: bound::Bud
             None
         }
         (_, "background") => {
-            if is_remote(value) {
+            if is_remote(value) && !is_local(value) {
                 counter.fetch_add(1, Ordering::Relaxed);
             }
             let url = web_url(value)?;
@@ -253,6 +261,7 @@ fn run(html: &str, mode: Mode, cids: Arc<Cids>, images: bool, budget: bound::Bud
         anchors,
         html: html_out,
         remote_images: remote.load(Ordering::Relaxed),
+        trackers: trackers.load(Ordering::Relaxed),
         own_colours: colours.load(Ordering::Relaxed),
         shortened,
     }
@@ -356,7 +365,9 @@ fn image<'a>(
         return Some(Cow::Owned(src.to_string()));
     }
     if is_remote(&lower) {
-        remote.fetch_add(1, Ordering::Relaxed);
+        if !is_local(src) {
+            remote.fetch_add(1, Ordering::Relaxed);
+        }
         if let Some(url) = web_url(src) {
             found.lock().unwrap().push(url.to_string());
             return keep.then(|| Cow::Owned(url.into()));
@@ -391,11 +402,11 @@ fn srcset_candidates(srcset: &str) -> Vec<(&str, &str)> {
     }
 }
 
-/// Whether a srcset names an image that is not inside the email.
+/// Whether a srcset names an image that is not inside the email and could load.
 fn srcset_remote(srcset: &str) -> bool {
     srcset_candidates(srcset).iter().any(|(address, _)| {
         let lower = address.to_ascii_lowercase();
-        !(lower.starts_with("data:") || lower.starts_with("cid:"))
+        !(lower.starts_with("data:") || lower.starts_with("cid:") || is_local(address))
     })
 }
 
@@ -426,8 +437,20 @@ fn srcset_images(srcset: &str) -> (Option<String>, Vec<String>) {
 }
 
 /// An address on the web: http or https, written out in full with a host, in the form the browser
-/// will request it. `https:page` and `//host/page` are relative to the page and are not one.
+/// will request it, with http upgraded to https. `https:page` and `//host/page` are relative to
+/// the page and are not one.
 pub(super) fn web_url(src: &str) -> Option<Url> {
+    let url = parse_web(src)?;
+    (url.username().is_empty() && url.password().is_none() && public_host(&url)).then_some(url)
+}
+
+/// Whether an address names a host on the reader's own network or machine. Such an image can
+/// never load, so it is neither counted nor listed.
+pub(super) fn is_local(src: &str) -> bool {
+    parse_web(src).is_some_and(|url| !public_host(&url))
+}
+
+fn parse_web(src: &str) -> Option<Url> {
     let s: String = src
         .trim_matches(|c| c <= ' ')
         .chars()
@@ -437,8 +460,12 @@ pub(super) fn web_url(src: &str) -> Option<Url> {
     if !(lower.starts_with("http://") || lower.starts_with("https://")) {
         return None;
     }
-    let url = Url::parse(&s).ok()?;
-    (url.username().is_empty() && url.password().is_none() && public_host(&url)).then_some(url)
+    let mut url = Url::parse(&s).ok()?;
+    // As Chrome does for an image on a page served over https; nothing goes out over plain http.
+    if url.scheme() == "http" {
+        url.set_scheme("https").ok()?;
+    }
+    Some(url)
 }
 
 /// A host the open internet can name. Addresses on the reader's own machine or network are not
@@ -462,7 +489,21 @@ fn public_host(url: &Url) -> bool {
                     || first & 0xffc0 == 0xfec0)
             }
         },
-        Err(_) => !host.is_empty() && host != "localhost" && !host.ends_with(".localhost"),
+        Err(_) => {
+            // A name without a dot, or ending in one networks use for themselves, is not on the
+            // open internet.
+            const LOCAL: [&str; 8] = [
+                ".localhost",
+                ".local",
+                ".lan",
+                ".internal",
+                ".intranet",
+                ".home.arpa",
+                ".home",
+                ".localdomain",
+            ];
+            host.contains('.') && !LOCAL.iter().any(|s| host.ends_with(s))
+        }
     }
 }
 

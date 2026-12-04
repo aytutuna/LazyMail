@@ -9,7 +9,7 @@ use cssparser::{
     TokenSerializationType,
 };
 
-use super::{is_remote, web_url, Mode};
+use super::{is_local, is_remote, web_url, Mode};
 
 pub(super) struct Css {
     pub text: String,
@@ -227,7 +227,7 @@ fn email_bad(name: &str, nodes: &[Node], web: bool) -> bool {
 /// Whether anything inside names a remote address, as a url token or as a string.
 fn names_remote(nodes: &[Node]) -> bool {
     any(nodes, &|n| match n {
-        Tok(Token::UnquotedUrl(u) | Token::QuotedString(u)) => is_remote(u),
+        Tok(Token::UnquotedUrl(u) | Token::QuotedString(u)) => is_remote(u) && !is_local(u),
         _ => false,
     })
 }
@@ -237,7 +237,7 @@ fn count_remote(nodes: &[Node]) -> u32 {
     nodes
         .iter()
         .map(|n| match n {
-            Tok(Token::UnquotedUrl(u)) => is_remote(u) as u32,
+            Tok(Token::UnquotedUrl(u)) => (is_remote(u) && !is_local(u)) as u32,
             Tok(_) => 0,
             Block(open, inner) => match function_name(open) {
                 Some(f) if f == "url" || IMAGE_FUNCTIONS.contains(&unprefixed(&f)) => {
@@ -263,6 +263,33 @@ fn web_images(nodes: &[Node]) -> Vec<String> {
         }
     }
     out
+}
+
+/// The web addresses written as the browser will request them, http upgraded to https.
+fn upgrade_urls(nodes: &mut [Node]) {
+    for n in nodes {
+        match n {
+            Tok(t) => {
+                if let Token::UnquotedUrl(u) = t {
+                    if let Some(url) = web_url(u) {
+                        *t = Token::UnquotedUrl(String::from(url).into());
+                    }
+                }
+            }
+            Block(open, inner) if function_name(open).as_deref() == Some("url") => {
+                for n in inner.iter_mut() {
+                    if let Tok(t) = n {
+                        if let Token::QuotedString(s) = t {
+                            if let Some(url) = web_url(s) {
+                                *t = Token::QuotedString(String::from(url).into());
+                            }
+                        }
+                    }
+                }
+            }
+            Block(_, inner) => upgrade_urls(inner),
+        }
+    }
 }
 
 /// The value without a trailing `!important`, and whether it had one.
@@ -459,7 +486,7 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
         _start: &ParserState,
     ) -> Result<Option<String>, ParseError<()>> {
         let mut bad = false;
-        let (nodes, important) = split_important(collect(input, &mut bad));
+        let (mut nodes, important) = split_important(collect(input, &mut bad));
         let name = lower(&name);
         let fragment = self.cx.mode == Mode::Fragment;
         let picture = !fragment && image_property(&name);
@@ -480,6 +507,7 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
         if !ok || !web.is_empty() {
             self.cx.remote += count_remote(&nodes);
         }
+        upgrade_urls(&mut nodes);
         let keep = ok && (web.is_empty() || self.cx.images);
         self.cx.found.extend(web);
         if !keep {

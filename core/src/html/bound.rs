@@ -591,7 +591,15 @@ impl Writer {
         if attrs.len() > MAX_ATTRS {
             self.cut = true;
         }
+        let tracker = &*name.local == "img" && is_tracker(attrs);
         for a in attrs.iter().take(MAX_ATTRS) {
+            // Only this pass writes the marker.
+            if a.name.ns == ns!() && &*a.name.local == "data-tracker" {
+                continue;
+            }
+            if tracker && a.name.ns == ns!() && matches!(&*a.name.local, "src" | "srcset") {
+                continue;
+            }
             if self.out.len() > self.limit {
                 self.cut = true;
                 break;
@@ -615,6 +623,9 @@ impl Writer {
             self.out.push_str("=\"");
             escape(&mut self.out, &value, true);
             self.out.push('"');
+        }
+        if tracker {
+            self.out.push_str(" data-tracker=\"\"");
         }
         self.out.push('>');
         self.run_len = 0;
@@ -814,4 +825,51 @@ pub(super) fn finish(html: &str) -> (String, bool) {
         marks: true,
     };
     run(html, None, opts)
+}
+
+/// A remote image that is a tracking pixel: 1 pixel or less across, or hidden by its own style.
+/// The writer leaves its address out and marks it, so it is counted and never kept or listed.
+fn is_tracker(attrs: &[Attribute]) -> bool {
+    let get = |name: &str| {
+        attrs
+            .iter()
+            .find(|a| a.name.ns == ns!() && &*a.name.local == name)
+            .map(|a| &*a.value)
+    };
+    let remote = get("src").is_some_and(|s| super::web_url(s).is_some())
+        || get("srcset").is_some_and(|s| !super::srcset_images(s).1.is_empty());
+    remote
+        && (get("width").is_some_and(tiny)
+            || get("height").is_some_and(tiny)
+            || get("style").is_some_and(hides))
+}
+
+fn tiny(size: &str) -> bool {
+    let size = size.trim().to_ascii_lowercase();
+    let size = size.strip_suffix("px").unwrap_or(&size);
+    size.trim()
+        .parse::<f32>()
+        .is_ok_and(|n| (0.0..=1.0).contains(&n))
+}
+
+fn hides(style: &str) -> bool {
+    let mut css = style.to_ascii_lowercase();
+    while let Some(start) = css.find("/*") {
+        let end = css[start..].find("*/").map_or(css.len(), |e| start + e + 2);
+        css.replace_range(start..end, "");
+    }
+    css.split(';').any(|declaration| {
+        let Some((name, value)) = declaration.split_once(':') else {
+            return false;
+        };
+        let value = value.replace("!important", "");
+        let value = value.trim();
+        match name.trim() {
+            "display" => value == "none",
+            "visibility" => matches!(value, "hidden" | "collapse"),
+            "opacity" => value.trim_end_matches('%').parse::<f32>() == Ok(0.0),
+            "width" | "height" => tiny(value),
+            _ => false,
+        }
+    })
 }
