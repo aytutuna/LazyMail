@@ -17,8 +17,6 @@ pub(super) struct Css {
     pub text: String,
     /// Remote images named by the declarations that were dropped or let through.
     pub remote: u32,
-    /// Images in rules that only load on hover, click or print, dropped by the strict option.
-    pub lazy: u32,
     /// A kept declaration sets a text or background colour.
     pub colour: bool,
 }
@@ -32,7 +30,6 @@ struct Cx {
     /// The rules being read load only on hover, click or print.
     lazy_rule: bool,
     remote: u32,
-    lazy: u32,
     found: Arc<Mutex<Found>>,
     colour: bool,
 }
@@ -609,18 +606,9 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
         } else {
             Vec::new()
         };
-        // A late rule must not reveal what an earlier rule hid, or the image would load then.
-        if self.cx.strict
-            && self.cx.lazy_rule
-            && matches!(
-                name.as_str(),
-                "display" | "visibility" | "content-visibility"
-            )
-        {
-            return Ok(None);
-        }
-        if !web.is_empty() && self.cx.strict && self.cx.lazy_rule {
-            self.cx.lazy += count_remote(&nodes);
+        // What a late rule may change is only how already shown things look, never whether
+        // anything renders or loads, whatever an earlier rule hid.
+        if self.cx.strict && self.cx.lazy_rule && !paints_only(&name) {
             return Ok(None);
         }
         if !web.is_empty() {
@@ -739,8 +727,7 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
         input: &mut Parser<'i>,
     ) -> Result<String, ParseError<()>> {
         let outer = self.cx.lazy_rule;
-        // Anything that is not plainly a screen query is taken as one that applies when printing.
-        self.cx.lazy_rule |= !plain_screen(&prelude);
+        self.cx.lazy_rule |= matches_print(&prelude);
         let mut inner = Rules {
             cx: &mut *self.cx,
             depth: self.depth + 1,
@@ -756,14 +743,45 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
     }
 }
 
-/// Every query of an `@media` prelude is `screen` or `all` with no feature to differ on paper.
-fn plain_screen(prelude: &str) -> bool {
+/// Whether an `@media` prelude can match on paper: a query names print, uses not, or has no
+/// media type of its own. A screen or all query, with any features, is not one.
+fn matches_print(prelude: &str) -> bool {
     let lower = prelude.to_ascii_lowercase();
-    lower.split(',').all(|q| {
-        let q = q.trim();
-        let q = q.strip_prefix("only ").unwrap_or(q).trim();
-        matches!(q, "screen" | "all")
+    lower.split(',').any(|q| {
+        let words: Vec<&str> = q
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+            .filter(|w| !w.is_empty())
+            .collect();
+        let kind = words.iter().find(|w| **w != "only");
+        !matches!(kind, Some(&"screen" | &"all"))
+            || words.iter().any(|w| matches!(*w, "print" | "not"))
     })
+}
+
+/// Properties a late rule may set under the strict option: they change colours, weight and
+/// shadows of what is already drawn, and nothing that starts or stops a box or a fetch.
+fn paints_only(name: &str) -> bool {
+    matches!(
+        name,
+        "color"
+            | "background-color"
+            | "border-color"
+            | "border-top-color"
+            | "border-right-color"
+            | "border-bottom-color"
+            | "border-left-color"
+            | "outline-color"
+            | "text-decoration"
+            | "text-decoration-line"
+            | "text-decoration-color"
+            | "text-decoration-style"
+            | "text-decoration-thickness"
+            | "font-weight"
+            | "font-style"
+            | "text-shadow"
+            | "box-shadow"
+            | "opacity"
+    )
 }
 
 /// Whether a rule's selector holds a state that only comes about when the person points at,
@@ -791,7 +809,6 @@ fn finish(cx: Cx, css: String) -> Css {
     Css {
         text: css.replace("\\<", "\\3c ").replace('<', "\\3c "),
         remote: cx.remote,
-        lazy: cx.lazy,
         colour: cx.colour,
     }
 }
@@ -807,7 +824,6 @@ pub(super) fn sheet(css: &str, images: bool, strict: bool, found: &Arc<Mutex<Fou
         strict,
         lazy_rule: false,
         remote: 0,
-        lazy: 0,
         found: found.clone(),
         colour: false,
     };
@@ -831,7 +847,6 @@ pub(super) fn declarations(css: &str, mode: Mode, images: bool, found: &Arc<Mute
         strict: false,
         lazy_rule: false,
         remote: 0,
-        lazy: 0,
         found: found.clone(),
         colour: false,
     };

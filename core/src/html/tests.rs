@@ -2442,6 +2442,9 @@ fn tracking_pixels_are_dropped_counted_and_never_listed() {
     assert_eq!(c.remote_images, 3);
     assert_eq!(c.image_addresses.len(), 3);
     assert!(c.html.contains("data:image/png"), "{}", c.html);
+    // A size that does not start with a digit is no size, as HTML reads it.
+    let c = allowed("<img src=\"https://a.example/d.png\" width=\".5\" height=\"-1\">");
+    assert_eq!((c.trackers, c.remote_images), (0, 1));
     // A pixel on the reader's own network is no tracker and no image.
     let c = allowed("<img src=\"http://192.168.1.1/a.gif\" width=\"1\" height=\"1\">");
     assert_eq!((c.trackers, c.remote_images), (0, 0));
@@ -2578,7 +2581,7 @@ const LATE_RULES: [&str; 18] = [
     "@media (update:none){p{background:url(https://l.example/z.png)}}",
     "@media print{p{background:url(https://l.example/p.png)}}",
     "@media (min-width:700px) and (max-width:760px){p{background:url(https://l.example/w2.png)}}",
-    "@media screen and (max-width:600px){p{background:url(https://l.example/s2.png)}}",
+    "@media screen, print{p{background:url(https://l.example/s2.png)}}",
     "@media screen and (min-width:1px){@media print{p{background:url(https://l.example/q.png)}}}",
 ];
 
@@ -2598,12 +2601,12 @@ fn images_in_hover_click_and_print_rules_stay_by_default() {
 }
 
 #[test]
-fn the_strict_option_drops_and_counts_them_with_the_trackers() {
+fn the_strict_option_drops_them_without_counting_trackers() {
     for rule in LATE_RULES {
         let html = format!("<style>{rule}</style><p>x</p>");
         for images in [false, true] {
             let c = strict(&html, images);
-            assert_eq!((c.remote_images, c.trackers), (0, 1), "{rule}: {}", c.html);
+            assert_eq!((c.remote_images, c.trackers), (0, 0), "{rule}: {}", c.html);
             assert!(!c.html.contains("l.example"), "{rule}: {}", c.html);
             assert!(c.image_addresses.is_empty(), "{rule}");
         }
@@ -2619,7 +2622,7 @@ fn the_strict_option_leaves_other_rules_alone() {
                 a:visited{background:url(https://k.example/v.png)}</style>\
                 <p style=\"background:url(https://k.example/s.png)\">x</p>";
     let c = strict(html, true);
-    assert_eq!((c.remote_images, c.trackers), (4, 1), "{}", c.html);
+    assert_eq!((c.remote_images, c.trackers), (4, 0), "{}", c.html);
     assert_eq!(
         c.image_addresses,
         [
@@ -2638,15 +2641,64 @@ fn the_strict_option_leaves_other_rules_alone() {
 }
 
 #[test]
-fn the_strict_option_keeps_late_rules_from_revealing_images() {
-    let hover = "<style>.w{display:none} a:hover~.w{display:block}</style>                 <a>x</a><div class=w><div style=\"background:url(https://t.example/hover)\">y</div></div>";
-    let print = "<style>.w{display:none} @media print{.w{display:block;visibility:visible}}</style>                 <div class=w><div style=\"background:url(https://t.example/print)\">y</div></div>";
-    for html in [hover, print] {
-        let c = strict(html, true);
-        assert!(c.html.contains(".w{display:none}"), "{}", c.html);
-        assert!(!c.html.contains("display:block"), "{}", c.html);
-        assert!(!c.html.contains("visibility"), "{}", c.html);
+fn the_strict_option_keeps_responsive_screen_rules() {
+    for query in [
+        "screen and (max-width:600px)",
+        "only screen and (max-width:600px)",
+        "all and (min-width:1px)",
+        "screen",
+    ] {
+        let html = format!(
+            "<style>@media {query}{{p{{background:url(https://k.example/r.png)}}}}</style><p>x</p>"
+        );
+        let c = strict(&html, true);
+        assert_eq!(c.remote_images, 1, "{query}: {}", c.html);
+        assert!(c.html.contains("k.example"), "{query}: {}", c.html);
     }
+}
+
+#[test]
+fn the_strict_option_keeps_late_rules_from_revealing_images() {
+    let body =
+        "<a>x</a><div class=w><div style=\"background:url(https://t.example/hover)\">y</div></div>";
+    let sheets = [
+        ".w{display:none} a:hover~.w{display:block}",
+        ".w{display:none} @media print{.w{display:block;visibility:visible}}",
+        ".w{display:none} a:hover~.w{all:unset}",
+        ".w{display:none} @media print{.w{all:unset}}",
+        ".w{display:var(--d,none)} a:hover~.w{--d:block}",
+        ".w{display:var(--d,none)} @media print{.w{--d:block}}",
+        ".w{display:none} a:hover~.w{content-visibility:visible;position:static;width:auto}",
+    ];
+    for sheet in sheets {
+        let c = strict(&format!("<style>{sheet}</style>{body}"), true);
+        for bad in [
+            "display:block",
+            "visibility",
+            "all:",
+            "--d:",
+            "position",
+            "width:auto",
+        ] {
+            assert!(!c.html.contains(bad), "{sheet}: {}", c.html);
+        }
+        assert!(
+            c.html.contains(".w{display:none}") || c.html.contains(".w{display:var(--d,none)}"),
+            "{sheet}: {}",
+            c.html
+        );
+    }
+    // What only recolours stays.
+    let c = strict(
+        "<style>a:hover{color:red;opacity:0.5;box-shadow:0 0 1px #000;font-weight:bold}</style>",
+        true,
+    );
+    assert!(
+        c.html
+            .contains("a:hover{color:red;opacity:0.5;box-shadow:0 0 1px #000;font-weight:bold}"),
+        "{}",
+        c.html
+    );
 }
 
 #[test]

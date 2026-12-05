@@ -285,7 +285,6 @@ fn run(
         for sheet in style_blocks(html) {
             let sheet = css::sheet(&sheet, images, strict, &found);
             remote.fetch_add(sheet.remote, Ordering::Relaxed);
-            trackers.fetch_add(sheet.lazy, Ordering::Relaxed);
             if sheet.colour {
                 colours.store(true, Ordering::Relaxed);
             }
