@@ -242,6 +242,7 @@ sealed class FirstRunSection : SettingsSection
         host.ModelFetch.Start();
         try
         {
+            var before = await host.Read(FirstRunModel.TaskEngines);
             foreach (var wanted in new[] { main, vision }.OfType<AiModelInfo>().Where(m => !m.Installed))
             {
                 host.Downloading.Add(wanted.Id);
@@ -251,11 +252,14 @@ sealed class FirstRunSection : SettingsSection
                 }
                 finally
                 {
-                    host.Downloading.Remove(wanted.Id);
+                    host.EndDownload(wanted.Id);
                 }
             }
             await host.Write(AiSection.ModelQueue, c => c.AiLoadModel(main.Id));
-            await SaveAi(c => UseOnAllTasks(c, "builtin"));
+            await SaveAi(c =>
+            {
+                foreach (var task in ModelCheck.TasksToPoint(FirstRunModel.TaskEngines(c), before)) c.AiSetTaskEngine(task, ModelCheck.BuiltIn);
+            });
             run.Flow.PointedEngines();
             host.ModelFetch.Done();
         }

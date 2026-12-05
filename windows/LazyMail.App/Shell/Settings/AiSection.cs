@@ -8,7 +8,7 @@ namespace LazyMail;
 sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
 {
     // The kinds of task the engines are chosen for: Organize, rules and the daily digest.
-    internal static readonly string[] Tasks = ["organize", "rules", "digest"];
+    internal static string[] Tasks => ModelCheck.Tasks;
 
     // Progress lines of the downloads running now, kept so an event updates one line and not the whole page.
     readonly Dictionary<string, TextBlock> progress = [];
@@ -261,7 +261,7 @@ sealed class AiSection(SettingsContext ctx) : AiPanels(ctx, "SettingsAi")
         }
         finally
         {
-            Host.Downloading.Remove(model.Id);
+            Host.EndDownload(model.Id);
             await Rebuild();
         }
     }

@@ -138,6 +138,7 @@ public partial class App : Application
 #endif
         // After the window: loading a model that is installed reads all of it.
         await ResumeFirstRun(host, firstRun);
+        await ResumeModel(host);
     }
 
     // What a restart can have cut short: the cloud allowance is written after the step is saved, and
@@ -153,6 +154,19 @@ public partial class App : Application
         catch (CoreException)
         {
             // The first run shows what is missing once its screens read the core again.
+        }
+    }
+
+    // The built-in model is not loaded again by the core after a restart, whatever the first run's state.
+    static async Task ResumeModel(CoreHost host)
+    {
+        try
+        {
+            await FirstRunModel.Resume(host);
+        }
+        catch (CoreException)
+        {
+            // Reading the models failed; the AI page shows them again when opened.
         }
     }
 
