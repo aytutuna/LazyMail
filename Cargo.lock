@@ -1874,6 +1874,7 @@ dependencies = [
  "lazymail-store",
  "lazymail-sync",
  "lazymail-testserver",
+ "mail-parser 1.0.2",
  "rustls",
  "serde",
  "serde_json",

@@ -275,6 +275,8 @@ pub struct MessageDetail {
     pub summary: MessageSummary,
     pub to: String,
     pub cc: String,
+    /// The Reply-To header's addresses as displayed, comma separated; empty when there is none.
+    pub reply_to: String,
     pub message_id: Option<String>,
     pub in_reply_to: Option<String>,
     pub references: Vec<String>,

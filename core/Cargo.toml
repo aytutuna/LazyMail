@@ -28,6 +28,7 @@ lazymail-rules = { path = "rules" }
 lazymail-smtp = { path = "smtp" }
 lazymail-store = { path = "store" }
 lazymail-sync = { path = "sync" }
+mail-parser = { version = "1.0.2", default-features = false }
 rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

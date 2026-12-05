@@ -22,6 +22,25 @@ pub(crate) fn summary(m: &Message) -> MessageSummary {
     }
 }
 
+/// The addresses of the Reply-To header in a stored header block, shown like `to` and `cc`.
+fn reply_to(headers: Option<&str>) -> String {
+    let Some(p) = headers.and_then(|h| mail_parser::MessageParser::default().parse(h.as_bytes()))
+    else {
+        return String::new();
+    };
+    let Some(list) = p.reply_to() else {
+        return String::new();
+    };
+    list.mailboxes()
+        .filter_map(|b| match (b.name(), b.address()) {
+            (Some(n), Some(a)) if !n.is_empty() => Some(format!("{n} <{a}>")),
+            (_, Some(a)) => Some(a.to_string()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn query(r: &SearchRequest) -> SearchQuery {
     SearchQuery {
         text: r.text.clone(),
@@ -61,6 +80,7 @@ impl Shared {
             .ok_or_else(|| not_found("message"))?;
         Ok(MessageDetail {
             summary: summary(&m),
+            reply_to: reply_to(m.headers.as_deref()),
             to: m.to,
             cc: m.cc,
             message_id: m.message_id,
@@ -234,5 +254,25 @@ impl Shared {
             removed: report.summary.removed as u32,
             changed: report.summary.updated as u32,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reply_to;
+
+    #[test]
+    fn reply_to_comes_from_the_stored_headers() {
+        let headers = "From: Shop <noreply@shop.test>\r\nReply-To: Support <support@shop.test>,\r\n list@shop.test\r\nSubject: Order\r\n";
+        assert_eq!(
+            reply_to(Some(headers)),
+            "Support <support@shop.test>, list@shop.test"
+        );
+    }
+
+    #[test]
+    fn no_reply_to_gives_nothing() {
+        assert_eq!(reply_to(Some("From: a@x.test\r\nSubject: hi\r\n")), "");
+        assert_eq!(reply_to(None), "");
     }
 }
