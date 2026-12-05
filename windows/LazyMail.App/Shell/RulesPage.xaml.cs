@@ -221,6 +221,7 @@ public sealed partial class RulesPage : Page
         catch (CoreException e)
         {
             FiltersExpander.Header = string.Format(Strings.Get("FiltersFailed"), e.Message);
+            ServerPlanButton.IsEnabled = false;
         }
     }
 
@@ -247,6 +248,7 @@ public sealed partial class RulesPage : Page
         var left = await host.Write(CoreHost.SettingsQueue, core => core.RulesServerApply(id, chosen, release));
         Status.Text = left.Length == 0 ? Strings.Get("PlanWritten") : string.Format(Strings.Get("PlanWrittenLeft"), string.Join(", ", left));
         await RefreshRules();
+        await RefreshFilters();
     });
 
     // Archive by sender
