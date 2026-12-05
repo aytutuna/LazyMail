@@ -2,7 +2,7 @@ use rusqlite::Connection;
 
 use crate::{Error, Result};
 
-const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8];
+const MIGRATIONS: &[&str] = &[V1, V2, V3, V4, V5, V6, V7, V8, V9];
 
 pub fn migrate(conn: &Connection) -> Result<()> {
     let current: u32 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
@@ -274,4 +274,9 @@ ALTER TABLE folders ADD COLUMN special_use INTEGER NOT NULL DEFAULT 0;
 // The delimiter the server's listing gave for a folder, to tell nesting from a name with a '.' in it.
 const V8: &str = "
 ALTER TABLE folders ADD COLUMN delimiter TEXT;
+";
+
+// Labels made with no message under them yet, so Gmail's New folder shows up before mail is filed.
+const V9: &str = "
+CREATE TABLE label_names (label TEXT PRIMARY KEY) WITHOUT ROWID;
 ";

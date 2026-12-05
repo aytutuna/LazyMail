@@ -133,6 +133,17 @@ impl Store {
         Ok(folders.into_iter().next())
     }
 
+    /// The delimiter the server's listing gave for the folder, if it has been listed.
+    pub fn folder_delimiter(&self, id: i64) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT delimiter FROM folders WHERE id = ?1", [id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .flatten())
+    }
+
     fn delimiters(&self) -> Result<std::collections::HashMap<i64, String>> {
         let mut st = self
             .conn
@@ -234,10 +245,35 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Remembers a label made on the server, so it is listed before any message carries it.
+    pub fn add_label_name(&self, label: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO label_names (label) VALUES (?1)",
+            [label],
+        )?;
+        Ok(())
+    }
+
+    /// The labels remembered with `add_label_name` that are still there.
+    pub fn label_names(&self) -> Result<Vec<String>> {
+        let mut st = self.conn.prepare("SELECT label FROM label_names")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     /// Changes a label on every message that has it, and the labels inside it (`old/rest`).
     pub fn rename_label(&self, old: &str, new: &str) -> Result<()> {
         self.atomic(|s| {
             let inside = "label = ?1 OR substr(label, 1, length(?1) + 1) = ?1 || '/'";
+            s.conn.execute(
+                &format!(
+                    "UPDATE OR IGNORE label_names SET label = ?2 || substr(label, length(?1) + 1)
+                     WHERE {inside}"
+                ),
+                params![old, new],
+            )?;
+            s.conn
+                .execute(&format!("DELETE FROM label_names WHERE {inside}"), [old])?;
             s.conn.execute(
                 &format!(
                     "UPDATE OR IGNORE labels SET label = ?2 || substr(label, length(?1) + 1)
@@ -255,6 +291,8 @@ impl Store {
     pub fn drop_label(&self, label: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM labels WHERE label = ?1", [label])?;
+        self.conn
+            .execute("DELETE FROM label_names WHERE label = ?1", [label])?;
         Ok(())
     }
 

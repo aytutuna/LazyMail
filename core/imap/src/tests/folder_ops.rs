@@ -143,10 +143,13 @@ async fn a_gmail_label_is_made_renamed_and_deleted_on_the_server_and_on_its_mess
         .unwrap()
         .is_none());
     let folders = store.lock().unwrap().folders().unwrap().len();
+    // Until a message carries it, the label is kept by name.
+    assert_eq!(store.lock().unwrap().label_names().unwrap(), ["Receipts"]);
 
     conn.rename_folder(&store, None, "Receipts", "Bills")
         .await
         .unwrap();
+    assert_eq!(store.lock().unwrap().label_names().unwrap(), ["Bills"]);
     assert_eq!(
         store.lock().unwrap().labels(id).unwrap(),
         vec!["Bills".to_string(), "\\Inbox".to_string()]
@@ -157,6 +160,7 @@ async fn a_gmail_label_is_made_renamed_and_deleted_on_the_server_and_on_its_mess
         vec!["\\Inbox".to_string()]
     );
     assert_eq!(store.lock().unwrap().folders().unwrap().len(), folders);
+    assert!(store.lock().unwrap().label_names().unwrap().is_empty());
     drop(conn);
     replay.finish().unwrap();
 }
@@ -176,6 +180,12 @@ async fn a_folder_is_made_renamed_emptied_and_deleted() {
          C: <tag> STORE 1:* +FLAGS.SILENT (\\Deleted)\n\
          S: <tag> OK Success\n\
          C: <tag> EXPUNGE\n\
+         S: <tag> OK Success\n\
+         C: <tag> LIST \"\" \"*\"\n\
+         S: * LIST (\\HasChildren) \".\" \"Old\"\n\
+         S: * LIST (\\HasNoChildren) \".\" \"Old.2024\"\n\
+         S: <tag> OK Success\n\
+         C: <tag> DELETE \"Old.2024\"\n\
          S: <tag> OK Success\n\
          C: <tag> DELETE \"Old\"\n\
          S: <tag> OK Success\n",
@@ -220,6 +230,7 @@ async fn a_folder_is_made_renamed_emptied_and_deleted() {
         .await
         .unwrap();
     assert!(store.lock().unwrap().folder(made.id).unwrap().is_none());
+    assert!(store.lock().unwrap().folder(kid.id).unwrap().is_none());
     drop(conn);
     replay.finish().unwrap();
 }

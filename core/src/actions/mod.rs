@@ -50,6 +50,12 @@ enum Target {
     Label(String),
 }
 
+/// Whether `new` is a folder inside `old`.
+fn is_inside(old: &str, new: &str, sep: &str) -> bool {
+    new.strip_prefix(old)
+        .is_some_and(|rest| rest.starts_with(sep))
+}
+
 impl Target {
     fn name(&self) -> &str {
         match self {
@@ -501,14 +507,17 @@ impl Shared {
         let acc = self.account(account_id)?;
         let target = self.target(&acc, view)?;
         let old = target.name();
-        // The store keeps no delimiter or parent ids, so a folder's path is read from its name:
-        // Gmail and Graph nest with '/', other servers may use '.' as well.
-        let nest: &[char] = if is_gmail(&acc) || acc.mode() == MailAccess::Graph {
-            &['/']
-        } else {
-            &['/', '.']
+        // An IMAP folder nests by the delimiter its listing gave; Gmail and Graph use '/'.
+        let sep = match &target {
+            Target::Folder(f) if acc.mode() == MailAccess::Imap => acc
+                .store
+                .lock()
+                .unwrap()
+                .folder_delimiter(f.id)?
+                .unwrap_or_else(|| "/".into()),
+            _ => "/".into(),
         };
-        if name.starts_with(old) && name[old.len()..].starts_with(nest) {
+        if is_inside(old, name, &sep) {
             return Err(invalid("a folder cannot be moved inside itself"));
         }
         match (acc.mode(), &target) {

@@ -702,6 +702,27 @@ fn a_gmail_label_goes_on_through_the_server_and_the_store() {
     assert_eq!(r.labels(id), vec!["Receipts".to_string()]);
 }
 
+#[test]
+fn a_label_made_with_no_mail_is_listed_with_nothing_in_it() {
+    let r = rig();
+    r.acc.store.lock().unwrap().add_label_name("Taxes").unwrap();
+    let views = r.core.views("g1".into()).unwrap();
+    let taxes = views.iter().find(|v| v.name == "Taxes").unwrap();
+    assert_eq!(
+        (&taxes.view, taxes.total),
+        (
+            &MailView::Label {
+                name: "Taxes".into()
+            },
+            0
+        )
+    );
+    message(&r.acc.store, &["Taxes"]);
+    let views = r.core.views("g1".into()).unwrap();
+    let all: Vec<_> = views.iter().filter(|v| v.name == "Taxes").collect();
+    assert_eq!((all.len(), all[0].total), (1, 1));
+}
+
 /// A message of Alazy's own settings, as the sync leaves it in the store.
 fn settings_message(store: &Mutex<Store>, folder: &str, labels: &[&str]) -> i64 {
     let s = store.lock().unwrap();
@@ -1257,6 +1278,15 @@ fn only_an_existing_folder_counts_as_already_there() {
     assert!(!is_already_exists("[NONEXISTENT] Unknown parent"));
     assert!(!is_already_exists("Mailbox doesn't exist"));
     assert!(!is_already_exists("parent does not exist"));
+}
+
+#[test]
+fn a_folder_is_inside_another_only_by_the_servers_delimiter() {
+    assert!(is_inside("Work", "Work/Acme", "/"));
+    assert!(is_inside("INBOX.Work", "INBOX.Work.Acme", "."));
+    assert!(!is_inside("Work", "Work.old", "/"));
+    assert!(!is_inside("Work", "Work/Acme", "."));
+    assert!(!is_inside("Work", "Workshop", "/"));
 }
 
 #[test]

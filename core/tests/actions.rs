@@ -473,7 +473,21 @@ fn folders_are_made_renamed_and_deleted_and_a_folder_with_mail_asks_first() {
     let asked = invalid(core.delete_folder(id.clone(), made.view.clone(), false));
     assert!(asked.contains("1 folders"), "{asked}");
     assert!(s.lists("ZWork/Inner"));
-    core.delete_folder(id.clone(), inner.view, true).unwrap();
+    drop(inner);
+
+    // Once confirmed, the folders inside go first and then the folder itself.
+    core.delete_folder(id.clone(), made.view.clone(), true)
+        .unwrap();
+    assert!(!s.lists("ZWork") && !s.lists("ZWork/Inner"));
+    assert!(core
+        .folders(id.clone())
+        .unwrap()
+        .iter()
+        .all(|f| !f.name.starts_with("ZWork")));
+    let made = core.create_folder(id.clone(), "ZWork".into()).unwrap();
+    let MailView::Folder { id: made_id } = made.view else {
+        panic!("{made:?}")
+    };
 
     core.move_message(id.clone(), filed, made_id).unwrap();
     let asked = invalid(core.delete_folder(id.clone(), made.view.clone(), false));

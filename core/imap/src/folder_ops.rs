@@ -11,7 +11,7 @@ use crate::utf7;
 
 impl Connection {
     /// Makes the folder on the server and a row for it in the store. On Gmail the folder is a
-    /// label, which the store keeps only on messages, so no row is made there.
+    /// label, which the store keeps on messages and, until one carries it, by name.
     pub async fn make_folder(
         &mut self,
         store: &Mutex<Store>,
@@ -19,6 +19,7 @@ impl Connection {
     ) -> Result<Option<Folder>> {
         self.create_folder(name).await?;
         if self.is_gmail() {
+            store.lock().unwrap().add_label_name(name)?;
             return Ok(None);
         }
         let role = role_of(&RemoteFolder {
@@ -82,38 +83,62 @@ impl Connection {
         }
     }
 
-    /// How many folders the server lists under the folder. Servers differ on whether a delete
-    /// takes them along, so the caller asks about them as it does about mail.
-    pub async fn folders_inside(&mut self, name: &str) -> Result<u32> {
+    /// The folders the server lists inside the folder, deepest first.
+    async fn folders_under(&mut self, name: &str) -> Result<Vec<String>> {
         let all = self.list_folders().await?;
         let Some(sep) = all
             .iter()
             .find(|f| f.name == name)
             .and_then(|f| f.delimiter.clone())
         else {
-            return Ok(0);
+            return Ok(Vec::new());
         };
         let prefix = format!("{name}{sep}");
-        Ok(all.iter().filter(|f| f.name.starts_with(&prefix)).count() as u32)
+        let mut inner: Vec<String> = all
+            .into_iter()
+            .map(|f| f.name)
+            .filter(|n| n.starts_with(&prefix))
+            .collect();
+        inner.sort_by_key(|n| std::cmp::Reverse(n.len()));
+        Ok(inner)
+    }
+
+    /// How many folders the server lists under the folder. Servers differ on whether a delete
+    /// takes them along, so the caller asks about them as it does about mail.
+    pub async fn folders_inside(&mut self, name: &str) -> Result<u32> {
+        Ok(self.folders_under(name).await?.len() as u32)
     }
 
     /// Deletes a folder, or a Gmail label when `folder_id` is none, with its mail on the
-    /// server; the store forgets it too.
+    /// server; the store forgets it too. The folders inside go first, deepest first, since
+    /// servers refuse a folder that has children or keep it as a shell.
     pub async fn delete_folder(
         &mut self,
         store: &Mutex<Store>,
         folder_id: Option<i64>,
         name: &str,
     ) -> Result<()> {
-        if self.current.as_deref() == Some(name) {
-            self.current = None;
-        }
-        self.exec(&format!("DELETE {}", quote(&utf7::encode(name))?))
-            .await?;
-        let s = store.lock().unwrap();
-        match folder_id {
-            Some(id) => s.remove_folder(id)?,
-            None => s.drop_label(name)?,
+        let mut doomed = match folder_id {
+            Some(_) => self.folders_under(name).await?,
+            None => Vec::new(),
+        };
+        doomed.push(name.to_string());
+        for n in doomed {
+            if self.current.as_deref() == Some(n.as_str()) {
+                self.current = None;
+            }
+            self.exec(&format!("DELETE {}", quote(&utf7::encode(&n))?))
+                .await?;
+            let s = store.lock().unwrap();
+            match folder_id {
+                Some(id) if n == name => s.remove_folder(id)?,
+                Some(_) => {
+                    if let Some(f) = s.folders()?.into_iter().find(|f| f.name == n) {
+                        s.remove_folder(f.id)?;
+                    }
+                }
+                None => s.drop_label(&n)?,
+            }
         }
         Ok(())
     }

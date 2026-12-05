@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use lazymail_accounts::Provider;
-use lazymail_store::Counts;
+use lazymail_store::{Counts, LabelCount};
 
 use crate::error::{not_found, Result};
 use crate::html::{self, Cids, Mode};
@@ -150,9 +150,20 @@ impl Shared {
                 total: c.map_or(0, |c| c.total),
             });
         }
-        // TODO(4b): a Gmail label made with no message under it is not listed until a message
-        // carries it; the store keeps labels only on messages.
-        for l in store.label_counts()? {
+        let mut labels = store.label_counts()?;
+        // A label made with New folder has no message under it yet.
+        for name in store.label_names()? {
+            if !labels.iter().any(|l| l.label == name) {
+                labels.push(LabelCount {
+                    label: name,
+                    counts: Counts {
+                        total: 0,
+                        unread: 0,
+                    },
+                });
+            }
+        }
+        for l in labels {
             if l.label == "\\Inbox" {
                 continue;
             }
