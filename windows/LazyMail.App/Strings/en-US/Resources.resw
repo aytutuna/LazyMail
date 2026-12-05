@@ -527,6 +527,12 @@
   <data name="FirstRunOrganizeProgress" xml:space="preserve"><value>Downloaded {0} of {1} messages in this folder.</value></data>
   <data name="FirstRunOrganizeStarting" xml:space="preserve"><value>Starting the download.</value></data>
   <data name="FirstRunOrganizeBody" xml:space="preserve"><value>Your mail has downloaded. Alazy can look at who writes to you and plan folders for it. Nothing is moved until you confirm.</value></data>
+  <data name="FirstRunSetupState" xml:space="preserve"><value>the settings are in the state {0}.</value></data>
+  <data name="FirstRunOrganizeModelRunning" xml:space="preserve"><value>Your mail has downloaded, but the model for this computer is still downloading. Organize can start when it is ready.</value></data>
+  <data name="FirstRunOrganizeModelFailed" xml:space="preserve"><value>The model for this computer could not be downloaded: {0} Organize waits until it is installed; Settings > AI offers the download again.</value></data>
+  <data name="TodayModelTitle" xml:space="preserve"><value>Model on this computer</value></data>
+  <data name="TodayModelRunning" xml:space="preserve"><value>The model is downloading. AI tasks start using it once it is installed.</value></data>
+  <data name="TodayModelFailed" xml:space="preserve"><value>The model could not be downloaded: {0}</value></data>
   <data name="FirstRunOrganizeOpen" xml:space="preserve"><value>Open Organize</value></data>
   <data name="FirstRunOrganizeLater" xml:space="preserve"><value>Not now</value></data>
   <data name="TodayInboxTitle" xml:space="preserve"><value>Inbox</value></data>

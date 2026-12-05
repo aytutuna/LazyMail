@@ -81,16 +81,38 @@ sealed class FirstRunFlow
     public bool FillsPage => Step <= FirstRunStep.Join;
 
     // `step` and `ai` are what was saved last time. Mail accounts without a saved step belong to a
-    // person who was never asked, so they are not asked now.
-    public static FirstRunFlow Open(string? step, string? ai, bool hasAccounts, Action<FirstRunFlow> save)
+    // person who was never asked, so they are not asked now. `state` is what the core says about the
+    // settings of `accountId`, the first account, if there is one.
+    public static FirstRunFlow Open(string? step, string? ai, string? accountId, SettingsState state, Action<FirstRunFlow> save)
     {
         var choice = Enum.TryParse<AiChoice>(ai, out var parsed) ? parsed : AiChoice.Hosted;
+        var hasAccounts = accountId is not null;
         if (!Enum.TryParse<FirstRunStep>(step, out var saved)) saved = hasAccounts ? FirstRunStep.Done : FirstRunStep.Welcome;
         if (saved == FirstRunStep.Done) return new FirstRunFlow(saved, choice, save);
-        // An account made before the restart is not made again.
-        if (hasAccounts && saved is FirstRunStep.Welcome or FirstRunStep.Ai or FirstRunStep.Account) saved = FirstRunStep.Tray;
         if (!hasAccounts && saved > FirstRunStep.Account) saved = FirstRunStep.Welcome;
-        return new FirstRunFlow(saved, choice, save);
+        var flow = new FirstRunFlow(saved, choice, save);
+        // An account made before the restart is not made again; what the settings sync came to is read again.
+        if (hasAccounts && saved is FirstRunStep.Welcome or FirstRunStep.Ai or FirstRunStep.Account)
+        {
+            flow.AccountId = accountId;
+            switch (state)
+            {
+                case SettingsState.NoKey:
+                    flow.Step = FirstRunStep.Join;
+                    break;
+                case SettingsState.Ready:
+                    flow.Step = FirstRunStep.Backup;
+                    break;
+                case SettingsState.NoSyncAccount:
+                    flow.Step = FirstRunStep.Tray;
+                    break;
+                default:
+                    flow.Step = FirstRunStep.Account;
+                    flow.FailedDetail = string.Format(Strings.Get("FirstRunSetupState"), state);
+                    break;
+            }
+        }
+        return flow;
     }
 
     public void Begin() => Move(FirstRunStep.Welcome, FirstRunStep.Ai);
@@ -250,4 +272,45 @@ sealed class DownloadWatch
     }
 
     static string Key(string account, string folder) => account + "\n" + folder;
+}
+
+enum ModelFetchState
+{
+    None,
+    Running,
+    Failed,
+}
+
+// The built-in model that "Use this computer" fetches in the first run. The task engines are pointed
+// at the built-in one only after it is installed, so until then Today and the Organize step say what
+// is going on instead of offering work that has no model to run on.
+sealed class ModelFetch
+{
+    public ModelFetchState State { get; private set; }
+
+    public string? Failure { get; private set; }
+
+    // Raised on the UI thread after the state changed.
+    public event Action? Changed;
+
+    public void Start()
+    {
+        State = ModelFetchState.Running;
+        Failure = null;
+        Changed?.Invoke();
+    }
+
+    public void Done()
+    {
+        State = ModelFetchState.None;
+        Failure = null;
+        Changed?.Invoke();
+    }
+
+    public void Fail(string detail)
+    {
+        State = ModelFetchState.Failed;
+        Failure = detail;
+        Changed?.Invoke();
+    }
 }

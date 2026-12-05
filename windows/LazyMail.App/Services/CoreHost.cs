@@ -31,6 +31,8 @@ sealed class CoreHost : IDisposable
     // Models being downloaded now. A download goes on when Settings closes, so the set outlives the page.
     public HashSet<string> Downloading { get; } = [];
 
+    public ModelFetch ModelFetch { get; } = new();
+
     // Fed before the window exists, so a sync that started with the core is not missed.
     public DownloadWatch Download { get; } = new();
 

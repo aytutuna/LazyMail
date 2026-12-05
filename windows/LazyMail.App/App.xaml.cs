@@ -86,7 +86,8 @@ public partial class App : Application
         Automation = new AutomationRunner(host, queue);
         var accounts = await host.Read(core => core.Accounts());
         var saved = settings.Get(LocalKeys.FirstRunDone, false) ? nameof(FirstRunStep.Done) : settings.Get<string?>(LocalKeys.FirstRunStep, null);
-        var firstRun = FirstRunFlow.Open(saved, settings.Get<string?>(LocalKeys.FirstRunAi, null), accounts.Length > 0, flow =>
+        var state = accounts.Length > 0 ? await host.Read(core => core.SettingsState()) : SettingsState.NoSyncAccount;
+        var firstRun = FirstRunFlow.Open(saved, settings.Get<string?>(LocalKeys.FirstRunAi, null), accounts.FirstOrDefault()?.Id, state, flow =>
         {
             settings.Set(LocalKeys.FirstRunStep, flow.Step.ToString());
             settings.Set(LocalKeys.FirstRunAi, flow.Ai.ToString());

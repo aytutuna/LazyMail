@@ -80,10 +80,10 @@ sealed class FirstRunSection : SettingsSection
                 await FillBackup(into);
                 break;
             case FirstRunStep.Tray:
-                YesNo(into, "FirstRunTrayBody", "FirstRunTrayYes", "FirstRunTrayNo", LocalKeys.Tray, run.Flow.TrayAnswered);
+                YesNo(into, "FirstRunTrayBody", "FirstRunTrayYes", "FirstRunTrayNo", LocalKeys.Tray, true, run.Flow.TrayAnswered, on => App.Running!.UseTray(on));
                 break;
             case FirstRunStep.Crash:
-                YesNo(into, "FirstRunCrashBody", "FirstRunCrashYes", "FirstRunCrashNo", LocalKeys.CrashReports, run.Flow.CrashAnswered);
+                YesNo(into, "FirstRunCrashBody", "FirstRunCrashYes", "FirstRunCrashNo", LocalKeys.CrashReports, false, run.Flow.CrashAnswered);
                 break;
             case FirstRunStep.Organize:
                 await FillOrganize(into);
@@ -91,17 +91,19 @@ sealed class FirstRunSection : SettingsSection
         }
     }
 
-    // A yes or no that is kept on this PC and moves the flow on.
-    void YesNo(StackPanel into, string bodyKey, string yesKey, string noKey, string setting, Action moveOn)
+    // A yes or no that is kept on this PC and moves the flow on. The primary button is the answer
+    // that fits the question: yes for the tray, no for crash reports, which are opt-in.
+    void YesNo(StackPanel into, string bodyKey, string yesKey, string noKey, string setting, bool primaryYes, Action moveOn, Action<bool>? apply = null)
     {
         into.Children.Add(Note(Strings.Get(bodyKey)));
         Button Answer(string key, bool value) => Act(key, () =>
         {
             Ctx.Local.Set(setting, value);
+            apply?.Invoke(value);
             moveOn();
             run.Moved();
             return Task.CompletedTask;
-        }, primary: value);
+        }, primary: value == primaryYes);
         into.Children.Add(Row(Answer(yesKey, true), Answer(noKey, false)));
     }
 
@@ -221,7 +223,7 @@ sealed class FirstRunSection : SettingsSection
             var main = models.Where(m => m.InCatalogue && m.Tier == tier).OrderByDescending(m => m.Recommended).FirstOrDefault();
             return (main, models.FirstOrDefault(m => m.InCatalogue && m.Tier == AiTier.Vision));
         }
-        catch (CoreException.Unsupported)
+        catch (CoreException)
         {
             return (null, null);
         }
@@ -235,7 +237,6 @@ sealed class FirstRunSection : SettingsSection
 
     async Task SetUpBuiltIn(AiModelInfo main, AiModelInfo? vision)
     {
-        await SaveAi(c => UseOnAllTasks(c, "builtin"));
         _ = Download(main, vision);
     }
 
@@ -243,6 +244,7 @@ sealed class FirstRunSection : SettingsSection
     async Task Download(AiModelInfo main, AiModelInfo? vision)
     {
         var host = Host;
+        host.ModelFetch.Start();
         try
         {
             foreach (var wanted in new[] { main, vision }.OfType<AiModelInfo>().Where(m => !m.Installed))
@@ -258,10 +260,13 @@ sealed class FirstRunSection : SettingsSection
                 }
             }
             await host.Write(AiSection.ModelQueue, c => c.AiLoadModel(main.Id));
+            await SaveAi(c => UseOnAllTasks(c, "builtin"));
+            host.ModelFetch.Done();
         }
-        catch (CoreException)
+        catch (CoreException e)
         {
             // The AI page lists the model as missing and offers the download again.
+            host.ModelFetch.Fail(e.Message);
         }
     }
 
@@ -480,6 +485,17 @@ sealed class FirstRunSection : SettingsSection
             into.Children.Add(downloadLine);
             into.Children.Add(Act("FirstRunOrganizeLater", Finish));
             return;
+        }
+        switch (Host.ModelFetch.State)
+        {
+            case ModelFetchState.Running:
+                into.Children.Add(Note(Strings.Get("FirstRunOrganizeModelRunning")));
+                into.Children.Add(Act("FirstRunOrganizeLater", Finish));
+                return;
+            case ModelFetchState.Failed:
+                into.Children.Add(Notice(string.Format(Strings.Get("FirstRunOrganizeModelFailed"), Host.ModelFetch.Failure)));
+                into.Children.Add(Act("FirstRunOrganizeLater", Finish));
+                return;
         }
         into.Children.Add(Note(Strings.Get("FirstRunOrganizeBody")));
         into.Children.Add(Row(

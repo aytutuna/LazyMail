@@ -5,7 +5,7 @@ namespace LazyMail.Tests;
 public class FirstRunTests
 {
     static FirstRunFlow Fresh(List<FirstRunStep>? saved = null) =>
-        FirstRunFlow.Open(null, null, hasAccounts: false, flow => saved?.Add(flow.Step));
+        FirstRunFlow.Open(null, null, null, SettingsState.NoSyncAccount, flow => saved?.Add(flow.Step));
 
     static FirstRunFlow AtAccount()
     {
@@ -166,26 +166,38 @@ public class FirstRunTests
     }
 
     [Theory]
-    [InlineData(null, false, FirstRunStep.Welcome)]
+    [InlineData(null, false, "NoSyncAccount", FirstRunStep.Welcome)]
     // Accounts from before the first run existed belong to a person who was never asked.
-    [InlineData(null, true, FirstRunStep.Done)]
-    [InlineData("Done", false, FirstRunStep.Done)]
-    [InlineData("Ai", false, FirstRunStep.Ai)]
-    // The account is made; the steps that need it are what is left.
-    [InlineData("Account", true, FirstRunStep.Tray)]
-    [InlineData("Join", true, FirstRunStep.Join)]
-    [InlineData("Backup", true, FirstRunStep.Backup)]
+    [InlineData(null, true, "Ready", FirstRunStep.Done)]
+    [InlineData("Done", false, "NoSyncAccount", FirstRunStep.Done)]
+    [InlineData("Ai", false, "NoSyncAccount", FirstRunStep.Ai)]
+    // The account is made; what its settings came to decides where the run carries on.
+    [InlineData("Account", true, "NoKey", FirstRunStep.Join)]
+    [InlineData("Account", true, "Ready", FirstRunStep.Backup)]
+    [InlineData("Account", true, "NoSyncAccount", FirstRunStep.Tray)]
+    [InlineData("Account", true, "NeedsRejoin", FirstRunStep.Account)]
+    [InlineData("Account", true, "KeyConflict", FirstRunStep.Account)]
+    [InlineData("Join", true, "NoKey", FirstRunStep.Join)]
+    [InlineData("Backup", true, "Ready", FirstRunStep.Backup)]
     // An account that is gone starts over.
-    [InlineData("Backup", false, FirstRunStep.Welcome)]
-    [InlineData("nonsense", false, FirstRunStep.Welcome)]
-    public void ARestartCarriesOnFromTheSavedStep(string? saved, bool hasAccounts, FirstRunStep expected) =>
-        Assert.Equal(expected, FirstRunFlow.Open(saved, null, hasAccounts, _ => { }).Step);
+    [InlineData("Backup", false, "NoSyncAccount", FirstRunStep.Welcome)]
+    [InlineData("nonsense", false, "NoSyncAccount", FirstRunStep.Welcome)]
+    public void ARestartCarriesOnFromTheSavedStep(string? saved, bool hasAccounts, string state, FirstRunStep expected) =>
+        Assert.Equal(expected, FirstRunFlow.Open(saved, null, hasAccounts ? "a1" : null, Enum.Parse<SettingsState>(state), _ => { }).Step);
+
+    [Fact]
+    public void ARestartAfterAFailedSetupShowsTheFailedScreenForTheAccount()
+    {
+        var flow = FirstRunFlow.Open("Account", null, "a1", SettingsState.KeyConflict, _ => { });
+        Assert.Equal("a1", flow.AccountId);
+        Assert.NotNull(flow.FailedDetail);
+    }
 
     [Fact]
     public void TheSavedChoiceOfAiComesBack()
     {
-        Assert.Equal(AiChoice.Later, FirstRunFlow.Open("Tray", "Later", true, _ => { }).Ai);
-        Assert.Equal(AiChoice.Hosted, FirstRunFlow.Open("Tray", "nonsense", true, _ => { }).Ai);
+        Assert.Equal(AiChoice.Later, FirstRunFlow.Open("Tray", "Later", "a1", SettingsState.Ready, _ => { }).Ai);
+        Assert.Equal(AiChoice.Hosted, FirstRunFlow.Open("Tray", "nonsense", "a1", SettingsState.Ready, _ => { }).Ai);
     }
 
     [Fact]
@@ -309,5 +321,24 @@ public class FirstRunTests
         var watch = new DownloadWatch();
         watch.Apply(new CoreEvent.FolderSynced("a2", "INBOX", new SyncSummary(0, 0, 0)));
         Assert.False(watch.Finished(Folders("INBOX")));
+    }
+
+    [Fact]
+    public void TheModelFetchSaysWhenItRunsAndWhenItFails()
+    {
+        var fetch = new ModelFetch();
+        var changes = 0;
+        fetch.Changed += () => changes++;
+        Assert.Equal(ModelFetchState.None, fetch.State);
+        fetch.Start();
+        Assert.Equal(ModelFetchState.Running, fetch.State);
+        fetch.Fail("no space");
+        Assert.Equal(ModelFetchState.Failed, fetch.State);
+        Assert.Equal("no space", fetch.Failure);
+        fetch.Start();
+        Assert.Null(fetch.Failure);
+        fetch.Done();
+        Assert.Equal(ModelFetchState.None, fetch.State);
+        Assert.Equal(4, changes);
     }
 }
