@@ -213,6 +213,32 @@ public static extern uint GetWindowThreadProcessId(System.IntPtr window, out int
     Write-Host 'Quit in the tray menu ended the app'
 }
 
+# A copy started with --tray, as the Run value does at sign-in, shows no window until Open.
+function Test-TrayStart([string] $exe, [int] $seconds) {
+    $process = Start-Process $exe -ArgumentList '--tray' -PassThru
+    try {
+        $deadline = (Get-Date).AddSeconds($seconds)
+        do {
+            Start-Sleep -Milliseconds 300
+            if ($process.HasExited) { throw "$exe stopped with exit code $($process.ExitCode) when started with --tray" }
+            $tray = [Smoke.Tray]::FindWindowEx([IntPtr]::Zero, [IntPtr]::Zero, 'AlazyTray', [NullString]::Value)
+        } while ($tray -eq [IntPtr]::Zero -and (Get-Date) -lt $deadline)
+        if ($tray -eq [IntPtr]::Zero) { throw 'the tray icon has no window after a start with --tray' }
+        Start-Sleep -Seconds 2
+        $process.Refresh()
+        if ($process.MainWindowHandle -ne 0) { throw 'a start with --tray showed the main window' }
+        Send-TrayCommand $process 1
+        do {
+            Start-Sleep -Milliseconds 300
+            $process.Refresh()
+        } while ($process.MainWindowHandle -eq 0 -and (Get-Date) -lt $deadline)
+        if ($process.MainWindowHandle -eq 0) { throw 'Open did not show the window after a start with --tray' }
+        Write-Host 'a start with --tray stays in the tray until Open'
+    } finally {
+        Stop-App $process
+    }
+}
+
 function Close-Window([Windows.Automation.AutomationElement] $window) {
     $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
 }
@@ -313,6 +339,7 @@ try {
     } finally {
         Stop-App $process
     }
+    Test-TrayStart $Exe $Seconds
 
     $data = Join-Path $local 'Alazy\core'
     $before = @(Get-ChildItem $data -Recurse -File).Count
