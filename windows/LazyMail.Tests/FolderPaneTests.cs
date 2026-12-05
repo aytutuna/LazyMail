@@ -8,11 +8,11 @@ public class FolderPaneTests
     static AccountInfo Account(string id, string address, ProviderKind provider = ProviderKind.Other) =>
         new(id, address, "", provider, MailAccessKind.Imap, new AccountStatus.SignedIn(), false);
 
-    static ViewInfo Inbox(uint unread = 0) => new(new CoreView.Inbox(), "Inbox", "inbox", unread, 10);
+    static ViewInfo Inbox(uint unread = 0) => new(new CoreView.Inbox(), "Inbox", "inbox", unread, 10, null);
 
-    static ViewInfo Folder(long id, string name, string? role = null, uint unread = 0) => new(new CoreView.Folder(id), name, role, unread, 5);
+    static ViewInfo Folder(long id, string name, string? role = null, uint unread = 0, string? delimiter = null) => new(new CoreView.Folder(id), name, role, unread, 5, delimiter);
 
-    static ViewInfo Label(string label, string name, string? role = null) => new(new CoreView.Label(label), name, role, 0, 3);
+    static ViewInfo Label(string label, string name, string? role = null) => new(new CoreView.Label(label), name, role, 0, 3, "/");
 
     static string[] Names(PaneLayout layout) => layout.Entries.Select(e => e.Text).ToArray();
 
@@ -27,6 +27,24 @@ public class FolderPaneTests
         Assert.Equal(1, acme.Depth);
         Assert.Equal("Clients/Acme", acme.Name);
         Assert.Equal(new Place("", "a", new CoreView.Folder(4)), acme.Place);
+    }
+
+    [Fact]
+    public void AFolderNestsByTheDelimiterOfItsServer()
+    {
+        var layout = FolderPane.Build([(Account("a", "me@x.test"), [Inbox(), Folder(3, "INBOX.Clients", delimiter: "."), Folder(4, "INBOX.Clients.Acme", delimiter: "."), Folder(5, "Notes/2024", delimiter: ".")])]);
+        var acme = layout.Entries.Single(e => e.Name == "INBOX.Clients.Acme");
+        Assert.Equal((2, "Acme"), (acme.Depth, acme.Text));
+        var slash = layout.Entries.Single(e => e.Name == "Notes/2024");
+        Assert.Equal((0, "Notes/2024"), (slash.Depth, slash.Text));
+    }
+
+    [Fact]
+    public void ATypedSlashBecomesTheServersDelimiter()
+    {
+        Assert.Equal("Clients.Acme", FolderPane.ForServer("Clients/Acme", [Inbox(), Folder(1, "Clients", delimiter: ".")]));
+        Assert.Equal("Clients/Acme", FolderPane.ForServer("Clients/Acme", [Inbox(), Label("x", "x")]));
+        Assert.Equal("Clients/Acme", FolderPane.ForServer("Clients/Acme", []));
     }
 
     [Fact]

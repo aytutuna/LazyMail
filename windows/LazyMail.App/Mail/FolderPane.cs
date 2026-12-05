@@ -13,10 +13,12 @@ enum PaneKind
 // One line of the folders pane. A header names a group and cannot be chosen.
 sealed record PaneEntry(PaneKind Kind, string Name, Place? Place = null, uint Unread = 0, string? Address = null, ViewInfo? View = null, bool Editable = false)
 {
-    // A folder inside another is drawn by its last part, set in from the edge.
-    public int Depth => Kind == PaneKind.Folder ? Name.Count(c => c == '/') : 0;
+    string Delimiter => View?.Delimiter is { Length: > 0 } d ? d : "/";
 
-    public string Text => Kind == PaneKind.Folder ? Name[(Name.LastIndexOf('/') + 1)..] : Name;
+    // A folder inside another is drawn by its last part, set in from the edge.
+    public int Depth => Kind == PaneKind.Folder ? Name.Split(Delimiter).Length - 1 : 0;
+
+    public string Text => Kind == PaneKind.Folder ? Name[(Name.LastIndexOf(Delimiter, StringComparison.Ordinal) is var at and >= 0 ? at + Delimiter.Length : 0)..] : Name;
 
     public bool IsHeader => Kind == PaneKind.Header;
 
@@ -77,6 +79,13 @@ static class FolderPane
             entries.AddRange(own);
         }
         return new PaneLayout(entries, archive);
+    }
+
+    // What a typed name's '/' becomes on this account: the delimiter its server's folders nest by.
+    public static string ForServer(string typed, IEnumerable<ViewInfo> views)
+    {
+        var delimiter = views.Select(v => v.Delimiter).FirstOrDefault(d => d is { Length: > 0 }) ?? "/";
+        return typed.Replace("/", delimiter);
     }
 
     // The core refuses the special folders and Gmail's own labels; the pane does not offer them.

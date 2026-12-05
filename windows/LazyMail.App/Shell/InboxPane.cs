@@ -143,13 +143,12 @@ public sealed partial class InboxPage
         content.Children.Add(new TextBlock { Text = Strings.Get("FolderNameHint"), Style = (Style)Application.Current.Resources["AlazyCaption"], TextWrapping = TextWrapping.Wrap });
         if (!await Ask(Strings.Get("NewFolderTitle"), content, Strings.Get("FolderCreate"), name)) return;
         var account = accounts[which?.SelectedIndex ?? 0];
-        var wanted = name.Text.Trim();
         try
         {
+            var wanted = FolderPane.ForServer(name.Text.Trim(), await host.Read(c => c.Views(account.Id)));
             var made = await host.Write(account.Id, c => c.CreateFolder(account.Id, wanted));
             await RefreshPane();
             Say(string.Format(Strings.Get("StatusFolderMade"), wanted));
-            // A label no message carries yet is not listed by the core; the new folder is still opened.
             var madePlace = new Place(made.Role ?? "", account.Id, made.View);
             if (layout.Entries.Any(x => x.Place == madePlace)) SetPlace(madePlace);
         }
@@ -167,10 +166,10 @@ public sealed partial class InboxPage
         AutomationProperties.SetName(name, Strings.Get("FolderName"));
         var content = new StackPanel { Spacing = 8, Children = { name, new TextBlock { Text = Strings.Get("FolderNameHint"), Style = (Style)Application.Current.Resources["AlazyCaption"], TextWrapping = TextWrapping.Wrap } } };
         if (!await Ask(Strings.Get("RenameFolderTitle"), content, Strings.Get("FolderRename"), name)) return;
-        var wanted = name.Text.Trim();
-        if (wanted == entry.Name) return;
         try
         {
+            var wanted = FolderPane.ForServer(name.Text.Trim(), await host.Read(c => c.Views(accountId)));
+            if (wanted == entry.Name) return;
             await host.Write(accountId, c => c.RenameFolder(accountId, view.View, wanted));
             // A label is known by its name, so the open list follows it there.
             if (place == entryPlace && view.View is CoreView.Label) place = source.Place = entryPlace with { View = new CoreView.Label(wanted) };
