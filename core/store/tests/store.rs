@@ -1636,7 +1636,18 @@ fn rules_progress_new_mail_and_digests() {
         .messages_from("nobody@example.com", &scope)
         .unwrap()
         .is_empty());
-    assert_eq!(store.messages_between(200, 400).unwrap(), vec![b, c]);
+    assert_eq!(
+        store.messages_between(200, 400, None, None).unwrap(),
+        vec![b, c]
+    );
+    assert_eq!(
+        store.messages_between(200, 400, None, Some(b)).unwrap(),
+        vec![b]
+    );
+    assert_eq!(
+        store.messages_between(200, 400, Some(b), None).unwrap(),
+        vec![c]
+    );
 
     store.put_digest("2026-11-28", b"one", 10).unwrap();
     store.put_digest("2026-11-29", b"two", 20).unwrap();

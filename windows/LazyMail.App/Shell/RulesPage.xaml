@@ -1,0 +1,118 @@
+<Page
+    x:Class="LazyMail.RulesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ap="using:Microsoft.UI.Xaml.Automation">
+    <ScrollViewer x:Name="Scroller" Padding="{StaticResource AlazyPagePadding}">
+        <StackPanel Margin="0,0,0,12" Spacing="10" MaxWidth="860" HorizontalAlignment="Left">
+            <TextBlock x:Uid="RulesTitle" Style="{StaticResource AlazyTitle}" Margin="2,0,0,4" />
+            <ComboBox
+                x:Name="AccountPicker"
+                x:Uid="RulesAccount"
+                Visibility="Collapsed"
+                ap:AutomationProperties.AutomationId="RulesAccount"
+                SelectionChanged="OnAccountChanged" />
+            <InfoBar
+                x:Name="Problem"
+                x:Uid="RulesProblem"
+                Severity="Error"
+                ap:AutomationProperties.AutomationId="RulesProblem" />
+            <TextBlock
+                x:Name="Status"
+                Style="{StaticResource AlazyBody}"
+                ap:AutomationProperties.AutomationId="RulesStatus" />
+
+            <Border Style="{StaticResource AlazyCard}" Padding="{StaticResource AlazyCardPadding}">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="RulesHeading" Style="{StaticResource AlazyHeading}" />
+                    <TextBlock x:Uid="RulesIntro" Style="{StaticResource AlazyBodySecondary}" />
+                    <TextBlock
+                        x:Name="NoRules"
+                        x:Uid="NoRules"
+                        Style="{StaticResource AlazyBody}"
+                        ap:AutomationProperties.AutomationId="RulesNone" />
+                    <StackPanel
+                        x:Name="RuleRows"
+                        Spacing="10"
+                        ap:AutomationProperties.AutomationId="RulesList" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Uid="NewRuleButton"
+                            Style="{StaticResource AlazyPrimaryButton}"
+                            ap:AutomationProperties.AutomationId="RulesNew"
+                            Click="OnNewRule" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource AlazyCard}" Padding="{StaticResource AlazyCardPadding}">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="ServerHeading" Style="{StaticResource AlazyHeading}" />
+                    <TextBlock x:Uid="ServerIntro" Style="{StaticResource AlazyBodySecondary}" />
+                    <StackPanel
+                        x:Name="ServerChoices"
+                        Spacing="4"
+                        ap:AutomationProperties.AutomationId="RulesServerChoices" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Name="ServerPlanButton"
+                            x:Uid="ServerPlanButton"
+                            ap:AutomationProperties.AutomationId="RulesServerPlan"
+                            Click="OnServerPlan" />
+                    </StackPanel>
+                    <Expander
+                        x:Name="FiltersExpander"
+                        HorizontalAlignment="Stretch"
+                        ap:AutomationProperties.AutomationId="RulesServerFilters">
+                        <StackPanel x:Name="FilterRows" Spacing="4" />
+                    </Expander>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource AlazyCard}" Padding="{StaticResource AlazyCardPadding}">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="ArchiveHeading" Style="{StaticResource AlazyHeading}" />
+                    <TextBlock x:Uid="ArchiveIntro" Style="{StaticResource AlazyBodySecondary}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBox
+                            x:Name="ArchiveSender"
+                            x:Uid="ArchiveSender"
+                            Width="300"
+                            ap:AutomationProperties.AutomationId="RulesArchiveSender" />
+                        <Button
+                            x:Uid="ArchiveSenderButton"
+                            ap:AutomationProperties.AutomationId="RulesArchive"
+                            Click="OnArchive" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <Border Style="{StaticResource AlazyCard}" Padding="{StaticResource AlazyCardPadding}">
+                <StackPanel Spacing="8">
+                    <TextBlock x:Uid="DigestHeading" Style="{StaticResource AlazyHeading}" />
+                    <TextBlock x:Uid="DigestIntro" Style="{StaticResource AlazyBodySecondary}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <ComboBox
+                            x:Name="DigestDay"
+                            x:Uid="DigestDay"
+                            Width="200"
+                            ap:AutomationProperties.AutomationId="RulesDigestDay"
+                            SelectionChanged="OnDigestDayChanged" />
+                        <Button
+                            x:Uid="DigestBuildButton"
+                            ap:AutomationProperties.AutomationId="RulesDigestBuild"
+                            Click="OnDigestBuild" />
+                    </StackPanel>
+                    <TextBlock
+                        x:Name="DigestStatus"
+                        Style="{StaticResource AlazyBody}"
+                        ap:AutomationProperties.AutomationId="RulesDigestStatus" />
+                    <StackPanel
+                        x:Name="DigestRows"
+                        Spacing="8"
+                        ap:AutomationProperties.AutomationId="RulesDigestRows" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

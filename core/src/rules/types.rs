@@ -274,6 +274,8 @@ pub struct RuleUndoRow {
     pub entry_id: i64,
     /// What it put back: flags, a label, a draft or a move.
     pub kind: String,
+    /// The message it changed, 0 when the entry does not say.
+    pub message_id: i64,
     pub created: i64,
     pub expires: i64,
 }
@@ -338,12 +340,21 @@ impl From<rules::Digest> for DigestInfo {
     }
 }
 
+/// An estimate with the arrival number it counted through. Passing `through` to `digest_build`
+/// keeps the digest to the newsletters the estimate showed. For a day that already has its digest
+/// the estimate counts only the newsletters that came after it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct DigestEstimate {
+    pub estimate: crate::AiEstimate,
+    pub through: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum DigestResult {
     Built {
         digest: DigestInfo,
     },
-    /// The day already has its digest.
+    /// The day has its digest and no newsletter has come since.
     Exists,
     NotMainComputer,
     /// Model work waits for the charger.

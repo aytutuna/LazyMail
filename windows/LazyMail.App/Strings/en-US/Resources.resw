@@ -474,4 +474,163 @@
   <data name="CostUpTo" xml:space="preserve"><value>It can cost up to {0}.</value></data>
   <data name="CostUnknown" xml:space="preserve"><value>The price of this model is not known.</value></data>
   <data name="CostStart" xml:space="preserve"><value>Start</value></data>
+  <data name="NavRulesLabel.Text" xml:space="preserve"><value>Rules</value></data>
+  <data name="NavRules.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Rules</value></data>
+  <data name="NavUndoLabel.Text" xml:space="preserve"><value>Undo</value></data>
+  <data name="NavUndo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Undo</value></data>
+  <data name="UndoTitle.Text" xml:space="preserve"><value>Undo</value></data>
+  <data name="UndoAccount.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Account</value></data>
+  <data name="UndoAccount.Header" xml:space="preserve"><value>Account</value></data>
+  <data name="UndoProblem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Problem</value></data>
+  <data name="UndoIntro.Text" xml:space="preserve"><value>Everything you, the organizer and your rules changed in the last 30 days, newest first. Undo puts a change back unless the message was changed again since.</value></data>
+  <data name="UndoEmpty.Text" xml:space="preserve"><value>Nothing to undo.</value></data>
+  <data name="UndoMore.Content" xml:space="preserve"><value>Show older changes</value></data>
+  <data name="UndoRowButton" xml:space="preserve"><value>Undo</value></data>
+  <data name="UndoRowButtonName" xml:space="preserve"><value>Undo the change of {0}</value></data>
+  <data name="UndoLine" xml:space="preserve"><value>{0}, {1}</value></data>
+  <data name="UndoLineOf" xml:space="preserve"><value>{0}: {1}, {2}</value></data>
+  <data name="UndoOwnMove" xml:space="preserve"><value>You moved a message</value></data>
+  <data name="UndoOwnArchive" xml:space="preserve"><value>You archived a message</value></data>
+  <data name="UndoOwnTrash" xml:space="preserve"><value>You deleted a message</value></data>
+  <data name="UndoOwnArchiveSender" xml:space="preserve"><value>You archived {0} from one sender</value></data>
+  <data name="UndoOwnLabelAdd" xml:space="preserve"><value>You put a label on a message</value></data>
+  <data name="UndoOwnLabelRemove" xml:space="preserve"><value>You took a label off a message</value></data>
+  <data name="UndoOrganizerRun" xml:space="preserve"><value>The organizer made {0} and {1}</value></data>
+  <data name="UndoRuleFlags" xml:space="preserve"><value>A rule changed whether a message is read or flagged</value></data>
+  <data name="UndoRuleLabel" xml:space="preserve"><value>A rule put a label on a message</value></data>
+  <data name="UndoRuleDraft" xml:space="preserve"><value>A rule saved a draft</value></data>
+  <data name="UndoRuleMove" xml:space="preserve"><value>A rule moved a message</value></data>
+  <data name="UndoRestored" xml:space="preserve"><value>Put back.</value></data>
+  <data name="UndoSkipped" xml:space="preserve"><value>Left as it is: {0}</value></data>
+  <data name="UndoOrganizerDone" xml:space="preserve"><value>Put back {0}. Left alone {1}, changed or gone since.</value></data>
+  <data name="RulesTitle.Text" xml:space="preserve"><value>Rules</value></data>
+  <data name="RulesAccount.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Account</value></data>
+  <data name="RulesAccount.Header" xml:space="preserve"><value>Account</value></data>
+  <data name="RulesProblem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Problem</value></data>
+  <data name="RulesNoAccount" xml:space="preserve"><value>Add an account to make rules.</value></data>
+  <data name="RulesHeading.Text" xml:space="preserve"><value>Your rules</value></data>
+  <data name="RulesIntro.Text" xml:space="preserve"><value>A rule looks at new mail in the Inbox and does what you chose. Rules run by themselves, in this order, on your main computer or on the mail server. Alazy never writes a rule without your OK.</value></data>
+  <data name="NoRules.Text" xml:space="preserve"><value>You have no rules yet.</value></data>
+  <data name="NewRuleButton.Content" xml:space="preserve"><value>New rule</value></data>
+  <data name="RuleOff" xml:space="preserve"><value> (off)</value></data>
+  <data name="RuleOnServer" xml:space="preserve"><value> (runs on the server)</value></data>
+  <data name="RuleSummary" xml:space="preserve"><value>If {0}: {1}</value></data>
+  <data name="RuleServerNote" xml:space="preserve"><value>The server runs this rule. Put it back on this computer before you change, turn off or remove it.</value></data>
+  <data name="RuleTurnOff" xml:space="preserve"><value>Turn off</value></data>
+  <data name="RuleTurnOffName" xml:space="preserve"><value>Turn off {0}</value></data>
+  <data name="RuleTurnOn" xml:space="preserve"><value>Turn on</value></data>
+  <data name="RuleTurnOnName" xml:space="preserve"><value>Turn on {0}</value></data>
+  <data name="RuleEdit" xml:space="preserve"><value>Edit</value></data>
+  <data name="RuleEditName" xml:space="preserve"><value>Edit {0}</value></data>
+  <data name="RuleRemove" xml:space="preserve"><value>Remove</value></data>
+  <data name="RuleRemoveName" xml:space="preserve"><value>Remove {0}</value></data>
+  <data name="RuleRemoveTitle" xml:space="preserve"><value>Remove {0}?</value></data>
+  <data name="RuleRemoveBody" xml:space="preserve"><value>The rule stops running. Mail it already changed stays as it is; the Undo page can put those changes back.</value></data>
+  <data name="RuleRelease" xml:space="preserve"><value>Put back here</value></data>
+  <data name="RuleReleaseName" xml:space="preserve"><value>Put {0} back on this computer</value></data>
+  <data name="RuleReleaseTitle" xml:space="preserve"><value>Put {0} back on this computer?</value></data>
+  <data name="RuleReleaseBody" xml:space="preserve"><value>Use this when the server's rules cannot be rewritten. Alazy stops counting the rule as the server's, without touching the server. If you leave the server's copy in place, the rule runs twice.</value></data>
+  <data name="RuleReleased" xml:space="preserve"><value>The rule runs on this computer now.</value></data>
+  <data name="RuleReleasedBy" xml:space="preserve"><value>The rule runs on this computer now. Remove this from the server by hand: {0}</value></data>
+  <data name="RuleNewTitle" xml:space="preserve"><value>New rule</value></data>
+  <data name="RuleEditTitle" xml:space="preserve"><value>Edit rule</value></data>
+  <data name="RuleName" xml:space="preserve"><value>Name</value></data>
+  <data name="RuleWhenHeading" xml:space="preserve"><value>When a message has</value></data>
+  <data name="RuleFrom" xml:space="preserve"><value>From (names or addresses, separated by commas)</value></data>
+  <data name="RuleTo" xml:space="preserve"><value>To or Cc (separated by commas)</value></data>
+  <data name="RuleSubject" xml:space="preserve"><value>Subject words (separated by commas)</value></data>
+  <data name="RuleWords" xml:space="preserve"><value>Words in the text (separated by commas)</value></data>
+  <data name="RuleAttachment" xml:space="preserve"><value>Attachment</value></data>
+  <data name="RuleAttachmentAny" xml:space="preserve"><value>Either way</value></data>
+  <data name="RuleAttachmentWith" xml:space="preserve"><value>With an attachment</value></data>
+  <data name="RuleAttachmentWithout" xml:space="preserve"><value>Without an attachment</value></data>
+  <data name="RuleAccount" xml:space="preserve"><value>Only for this account</value></data>
+  <data name="RuleAccountAll" xml:space="preserve"><value>Every account</value></data>
+  <data name="RuleThenHeading" xml:space="preserve"><value>Then</value></data>
+  <data name="RuleDoLabel" xml:space="preserve"><value>Put a label on it</value></data>
+  <data name="RuleLabelName" xml:space="preserve"><value>Label name</value></data>
+  <data name="RuleDoMove" xml:space="preserve"><value>Move it to a folder</value></data>
+  <data name="RuleFolder" xml:space="preserve"><value>Folder name</value></data>
+  <data name="RuleDoFlag" xml:space="preserve"><value>Flag it</value></data>
+  <data name="RuleDoMarkRead" xml:space="preserve"><value>Mark it read</value></data>
+  <data name="RuleDoNotify" xml:space="preserve"><value>Tell me about it</value></data>
+  <data name="RuleDoForward" xml:space="preserve"><value>Save a draft that forwards it</value></data>
+  <data name="RuleForwardTo" xml:space="preserve"><value>Forward to (nothing is sent)</value></data>
+  <data name="RuleProblemName" xml:space="preserve"><value>Give the rule a name.</value></data>
+  <data name="RuleProblemCondition" xml:space="preserve"><value>Choose at least one thing to look for.</value></data>
+  <data name="RuleProblemAction" xml:space="preserve"><value>Choose at least one thing to do.</value></data>
+  <data name="RuleProblemLabel" xml:space="preserve"><value>Name the label.</value></data>
+  <data name="RuleProblemFolder" xml:space="preserve"><value>Name the folder.</value></data>
+  <data name="RuleProblemForward" xml:space="preserve"><value>Enter the address to forward to.</value></data>
+  <data name="RuleWhenFrom" xml:space="preserve"><value>from {0}</value></data>
+  <data name="RuleWhenTo" xml:space="preserve"><value>sent to {0}</value></data>
+  <data name="RuleWhenSubject" xml:space="preserve"><value>the subject has {0}</value></data>
+  <data name="RuleWhenWords" xml:space="preserve"><value>the text has {0}</value></data>
+  <data name="RuleWhenWithAttachment" xml:space="preserve"><value>it has an attachment</value></data>
+  <data name="RuleWhenWithoutAttachment" xml:space="preserve"><value>it has no attachment</value></data>
+  <data name="RuleWhenAccount" xml:space="preserve"><value>for {0} only</value></data>
+  <data name="RuleThenLabel" xml:space="preserve"><value>label {0}</value></data>
+  <data name="RuleThenMove" xml:space="preserve"><value>move to {0}</value></data>
+  <data name="RuleThenFlag" xml:space="preserve"><value>flag</value></data>
+  <data name="RuleThenMarkRead" xml:space="preserve"><value>mark read</value></data>
+  <data name="RuleThenNotify" xml:space="preserve"><value>tell me</value></data>
+  <data name="RuleThenForward" xml:space="preserve"><value>save a draft forwarding to {0}</value></data>
+  <data name="ServerHeading.Text" xml:space="preserve"><value>Rules on the server</value></data>
+  <data name="ServerIntro.Text" xml:space="preserve"><value>Tick the rules the mail server should run, so they work with every device off. You see exactly what would be written before anything is. Rules that the server cannot run stay on this computer.</value></data>
+  <data name="ServerPlanButton.Content" xml:space="preserve"><value>Review what would be written</value></data>
+  <data name="ServerChoiceName" xml:space="preserve"><value>Run {0} on the server</value></data>
+  <data name="FiltersHeader" xml:space="preserve"><value>Filters already on the server ({0})</value></data>
+  <data name="FiltersNone" xml:space="preserve"><value>This account's server cannot run rules itself.</value></data>
+  <data name="FilterRow" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="FilterRowOff" xml:space="preserve"><value>{0} (off): {1}</value></data>
+  <data name="PlanTitle" xml:space="preserve"><value>Write rules to the server</value></data>
+  <data name="PlanWrite" xml:space="preserve"><value>Write to the server</value></data>
+  <data name="PlanNoRules" xml:space="preserve"><value>No rule will run on the server.</value></data>
+  <data name="PlanRules" xml:space="preserve"><value>The server will run: {0}.</value></data>
+  <data name="PlanBack" xml:space="preserve"><value>These go back to this computer: {0}.</value></data>
+  <data name="PlanStays" xml:space="preserve"><value>{0} stays on this computer: {1}</value></data>
+  <data name="PlanGraph" xml:space="preserve"><value>Outlook rules that will be made: {0}.</value></data>
+  <data name="PlanOutlookNote" xml:space="preserve"><value>A script or rule you made yourself on the server is never replaced.</value></data>
+  <data name="PlanWritten" xml:space="preserve"><value>The server's rules are up to date.</value></data>
+  <data name="PlanWrittenLeft" xml:space="preserve"><value>The server's rules are up to date, but these old rules could not be removed and still run there: {0}</value></data>
+  <data name="ArchiveHeading.Text" xml:space="preserve"><value>Archive by sender</value></data>
+  <data name="ArchiveIntro.Text" xml:space="preserve"><value>Moves all the Inbox mail from one sender to Archive. Flagged mail stays. You can undo it.</value></data>
+  <data name="ArchiveSender.PlaceholderText" xml:space="preserve"><value>sender@example.com</value></data>
+  <data name="ArchiveSender.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Sender to archive</value></data>
+  <data name="ArchiveSenderButton.Content" xml:space="preserve"><value>Archive their mail</value></data>
+  <data name="ArchivePrimary" xml:space="preserve"><value>Archive</value></data>
+  <data name="ArchiveTitle" xml:space="preserve"><value>Archive mail from this sender?</value></data>
+  <data name="ArchiveBody" xml:space="preserve"><value>{0} from {1} in the Inbox will move to {2}.</value></data>
+  <data name="ArchiveKept" xml:space="preserve"><value>{0} flagged stay where they are.</value></data>
+  <data name="ArchiveNothing" xml:space="preserve"><value>No mail from {0} in the Inbox.</value></data>
+  <data name="ArchiveDone" xml:space="preserve"><value>Archived {0}. Could not move {1}.</value></data>
+  <data name="DigestHeading.Text" xml:space="preserve"><value>Newsletter digest</value></data>
+  <data name="DigestIntro.Text" xml:space="preserve"><value>The day's newsletters with a short summary each. Alazy reads them on your main computer, when you build it, and only when it is plugged in.</value></data>
+  <data name="DigestDay.Header" xml:space="preserve"><value>Day</value></data>
+  <data name="DigestDay.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Day of the digest</value></data>
+  <data name="DigestBuildButton.Content" xml:space="preserve"><value>Make yesterday's digest</value></data>
+  <data name="DigestNone" xml:space="preserve"><value>No digest yet.</value></data>
+  <data name="DigestOf" xml:space="preserve"><value>Digest of {0}: {1}.</value></data>
+  <data name="DigestEntry" xml:space="preserve"><value>{0}: {1}</value></data>
+  <data name="DigestNoSummary" xml:space="preserve"><value>No summary: the engine did not read this one.</value></data>
+  <data name="NewslettersOne" xml:space="preserve"><value>1 newsletter</value></data>
+  <data name="Newsletters" xml:space="preserve"><value>{0} newsletters</value></data>
+  <data name="DigestNotMain" xml:space="preserve"><value>Another computer makes the digest.</value></data>
+  <data name="DigestOnBattery" xml:space="preserve"><value>The digest waits until this computer is plugged in.</value></data>
+  <data name="DigestExists" xml:space="preserve"><value>Yesterday's digest is already made.</value></data>
+  <data name="DigestNoticeTitle" xml:space="preserve"><value>Send yesterday's newsletters for summaries?</value></data>
+  <data name="DigestNoticeBody" xml:space="preserve"><value>Alazy sends the text of yesterday's newsletters in {1} to {0} so it can write the summaries. Nothing else leaves this computer.</value></data>
+  <data name="DigestNoticeStart" xml:space="preserve"><value>Make the digest</value></data>
+  <data name="UnsubscribeButton" xml:space="preserve"><value>Unsubscribe</value></data>
+  <data name="UnsubscribeName" xml:space="preserve"><value>Unsubscribe from {0}</value></data>
+  <data name="ArchiveEntry" xml:space="preserve"><value>Archive their mail</value></data>
+  <data name="ArchiveEntryName" xml:space="preserve"><value>Archive the mail from {0}</value></data>
+  <data name="UnsubscribeTitle" xml:space="preserve"><value>Unsubscribe from {0}?</value></data>
+  <data name="UnsubscribeOneClick" xml:space="preserve"><value>Alazy will send the unsubscribe request to {0}. You will not see a page.</value></data>
+  <data name="UnsubscribeMailto" xml:space="preserve"><value>Alazy will queue a message to {0} in your Outbox. It goes out with your other mail.</value></data>
+  <data name="UnsubscribeLink" xml:space="preserve"><value>Alazy will show you the address on {0}. You finish there.</value></data>
+  <data name="UnsubscribeNone" xml:space="preserve"><value>{0} offers no way to unsubscribe.</value></data>
+  <data name="UnsubscribePosted" xml:space="preserve"><value>Unsubscribed from {0}.</value></data>
+  <data name="UnsubscribeQueued" xml:space="preserve"><value>The request to unsubscribe from {0} is in your Outbox.</value></data>
+  <data name="FiltersFailed" xml:space="preserve"><value>The server's filters could not be read: {0}</value></data>
 </root>

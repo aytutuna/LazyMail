@@ -109,7 +109,36 @@ static class Fixture
             });
             inbox.Text = $"Inbox: {n}";
         };
-        new Window { Title = "Fixture tools", Content = new StackPanel { Children = { seed, count, inbox } } }.Activate();
+        // Things the person does from the inbox, which this build has no page for yet.
+        var move = new Button { Content = "Move one message" };
+        AutomationProperties.SetAutomationId(move, "FixtureMoveOne");
+        move.Click += async (_, _) => await host.Read(core =>
+        {
+            var folders = core.Folders(accountId);
+            var from = folders.First(f => f.Role == "inbox");
+            var to = folders.First(f => f.Role == "archive");
+            var first = core.Messages(accountId, new uniffi.lazymail_core.MailView.Folder(from.Id), 0, 1)[0];
+            core.MoveMessage(accountId, first.Id, to.Id);
+        });
+        var label = new Button { Content = "Label one message" };
+        AutomationProperties.SetAutomationId(label, "FixtureLabelOne");
+        label.Click += async (_, _) => await host.Read(core =>
+        {
+            var from = core.Folders(accountId).First(f => f.Role == "inbox");
+            var first = core.Messages(accountId, new uniffi.lazymail_core.MailView.Folder(from.Id), 0, 1)[0];
+            core.EditLabel(accountId, first.Id, "Trips", true);
+        });
+        var ruleRows = new TextBlock { Text = "Rule rows: ?" };
+        AutomationProperties.SetAutomationId(ruleRows, "FixtureRuleRows");
+        var countRules = new Button { Content = "Count the rule rows" };
+        AutomationProperties.SetAutomationId(countRules, "FixtureCountRuleRows");
+        countRules.Click += async (_, _) =>
+        {
+            ruleRows.Text = "Rule rows: ?";
+            var n = await host.Read(core => core.RulesUndoRows(accountId).Length);
+            ruleRows.Text = $"Rule rows: {n}";
+        };
+        new Window { Title = "Fixture tools", Content = new StackPanel { Children = { seed, count, inbox, move, label, countRules, ruleRows } } }.Activate();
     }
 }
 #endif

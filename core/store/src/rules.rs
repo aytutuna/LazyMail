@@ -150,12 +150,22 @@ impl Store {
                 .all(|f| f.sync.uidnext.is_some() || f.sync.delta_link.is_some()))
     }
 
-    /// Messages dated in `from..to` (Unix seconds), oldest first, in every folder.
-    pub fn messages_between(&self, from: i64, to: i64) -> Result<Vec<i64>> {
-        let mut st = self
-            .conn
-            .prepare("SELECT id FROM messages WHERE date >= ?1 AND date < ?2 ORDER BY date, id")?;
-        let rows = st.query_map(params![from, to], |r| r.get(0))?;
+    /// Messages dated in `from..to` (Unix seconds), oldest first, in every folder. With
+    /// `after`, only those that arrived after that arrival number; with `through`, only those that
+    /// had arrived by it.
+    pub fn messages_between(
+        &self,
+        from: i64,
+        to: i64,
+        after: Option<i64>,
+        through: Option<i64>,
+    ) -> Result<Vec<i64>> {
+        let mut st = self.conn.prepare(
+            "SELECT id FROM messages WHERE date >= ?1 AND date < ?2
+             AND arrival > coalesce(?3, -1) AND arrival <= coalesce(?4, arrival)
+             ORDER BY date, id",
+        )?;
+        let rows = st.query_map(params![from, to, after, through], |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
