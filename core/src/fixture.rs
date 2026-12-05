@@ -211,7 +211,7 @@ fn html_body(i: usize, subject: &str) -> String {
          <p>Thanks for being with us. Here is what happened this week.</p>\
          <img src=\"cid:logo{i}\" alt=\"Logo\">\
          <img src=\"{pictures}/banner-{i}.png\" width=\"600\" alt=\"Banner\">\
-         <img src=\"http://images.example.test/open-{i}.gif\" width=\"1\" height=\"1\" alt=\"\">\
+         <img src=\"{pictures}/open-{i}.gif\" width=\"1\" height=\"1\" alt=\"\">\
          <p><a href=\"https://shop.example.test/view/{i}\">View in your browser</a></p>\
          </div></body></html>"
     )

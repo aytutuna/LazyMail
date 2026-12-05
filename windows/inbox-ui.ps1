@@ -2,7 +2,8 @@
 # conversations, selecting one shows it, a message that is read stops being unread, archive takes
 # a conversation out of the Inbox and Undo brings it back, the same by keyboard, delete goes to
 # the Trash, and an attachment is offered for saving. An email whose picture lives on the web
-# shows how many were blocked, and the listener that serves that picture sees no request. The
+# is shown with its images hidden and its tracking pixel counted, and the server of that picture sees
+# no request until Allow images is pressed, and then only the one picture of that email. The
 # fixture build has a demo account with generated mail, so no mail server is needed.
 # Run with Windows PowerShell 5.1.
 #   powershell windows/inbox-ui.ps1 -Exe <path to the fixture LazyMail.exe> [-Seconds 90]
@@ -91,13 +92,97 @@ function Check([bool] $ok, [string] $what) {
     if ($ok) { Write-Host "ok: $what" } else { throw "not ok: $what" }
 }
 
+# Serves one pixel over TLS and remembers which paths were asked for: a request is a picture the
+# app fetched. Only the fixture app trusts its certificate.
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Net;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Threading;
+
+public sealed class PictureServer : IDisposable
+{
+    static readonly byte[] Pixel = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+    readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+    readonly X509Certificate2 certificate;
+    readonly List<string> paths = new List<string>();
+
+    public PictureServer(X509Certificate2 certificate)
+    {
+        this.certificate = certificate;
+        listener.Start();
+        new Thread(Accept) { IsBackground = true }.Start();
+    }
+
+    public int Port { get { return ((IPEndPoint)listener.LocalEndpoint).Port; } }
+
+    public string[] Paths()
+    {
+        lock (paths) return paths.ToArray();
+    }
+
+    void Accept()
+    {
+        while (true)
+        {
+            TcpClient client;
+            try { client = listener.AcceptTcpClient(); }
+            catch (Exception) { return; }
+            ThreadPool.QueueUserWorkItem(delegate { Answer(client); });
+        }
+    }
+
+    void Answer(TcpClient client)
+    {
+        using (client)
+        {
+            try
+            {
+                using (var tls = new SslStream(client.GetStream(), false))
+                {
+                    tls.AuthenticateAsServer(certificate, false, SslProtocols.Tls12, false);
+                    var head = new StringBuilder();
+                    var one = new byte[1];
+                    while (head.Length < 8192 && tls.Read(one, 0, 1) == 1)
+                    {
+                        head.Append((char)one[0]);
+                        var n = head.Length;
+                        if (n >= 4 && head[n - 4] == '\r' && head[n - 3] == '\n' && head[n - 2] == '\r' && head[n - 1] == '\n') break;
+                    }
+                    var line = head.ToString().Split(' ');
+                    // A connection opened ahead of time and never used sends nothing.
+                    if (line.Length < 2) return;
+                    lock (paths) paths.Add(line[1]);
+                    var reply = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: " + Pixel.Length + "\r\nConnection: close\r\n\r\n";
+                    var bytes = Encoding.ASCII.GetBytes(reply);
+                    tls.Write(bytes, 0, bytes.Length);
+                    tls.Write(Pixel, 0, Pixel.Length);
+                    tls.Flush();
+                }
+            }
+            catch (Exception) { }
+        }
+    }
+
+    public void Dispose() { listener.Stop(); }
+}
+'@
+
+# The demo mails point their remote pictures at images.example.test, which the fixture app maps to
+# this PC. A key of the older kind, because SslStream cannot serve with a CNG one.
+$certificate = New-SelfSignedCertificate -DnsName 'images.example.test' -CertStoreLocation Cert:\CurrentUser\My -KeyAlgorithm RSA -KeyLength 2048 -KeySpec KeyExchange -Provider 'Microsoft Enhanced RSA and AES Cryptographic Provider'
+$pictures = New-Object PictureServer($certificate)
+
 $local = Join-Path ([IO.Path]::GetTempPath()) ("alazy-inbox-" + [guid]::NewGuid())
 New-Item -ItemType Directory $local | Out-Null
 $env:LOCALAPPDATA = $local
-# The demo mails point their remote pictures here; any connection to it is a request for one.
-$pictures = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, 0)
-$pictures.Start()
-$env:LAZYMAIL_DEMO_IMAGES = 'http://127.0.0.1:' + $pictures.LocalEndpoint.Port
+$env:LAZYMAIL_DEMO_IMAGES = 'https://images.example.test:' + $pictures.Port
+$env:ALAZY_FIXTURE_IMAGE_HOST = 'images.example.test'
 $process = Start-Process $Exe -ArgumentList '--fixture', 'local', '--seed', '59' -PassThru
 try {
     $window = Wait-Until {
@@ -296,28 +381,42 @@ try {
     Wait-Until { (& $headers) -eq 2 } 'the reply to appear in the open conversation' 30 | Out-Null
     Check ((& $headers) -eq 2) 'new mail in the open conversation shows in the reading pane'
 
-    # An email with a picture on the web shows the blocked count and fetches nothing.
-    $blockedText = $null
+    # An email with a picture on the web is shown with its images hidden, its tracking pixel counted
+    # and nothing fetched.
+    $hiddenText = $null
     foreach ($item in (List-Items $window)) {
         # A row the list has just replaced is gone from the tree; the next one is tried.
         try { Select-It $item } catch { continue }
         $deadline = (Get-Date).AddSeconds(3)
-        while (-not $blockedText -and (Get-Date) -lt $deadline) {
+        while (-not $hiddenText -and (Get-Date) -lt $deadline) {
             Start-Sleep -Milliseconds 300
             foreach ($text in $window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text))) {
-                if ($text.Current.Name -match '^Images from the web are blocked \(\d+\)$') { $blockedText = $text.Current.Name }
+                if ($text.Current.Name -eq 'Images are hidden to protect your privacy') { $hiddenText = $text.Current.Name }
             }
         }
-        if ($blockedText) { break }
+        if ($hiddenText) { break }
     }
-    Check ($null -ne $blockedText) "an email with a picture on the web shows the blocked count ($blockedText)"
+    Check ($null -ne $hiddenText) 'an email with a picture on the web says its images are hidden'
+    $allow = Wait-Until { By-Id $window 'AllowImages' } 'the Allow images button' 30
+    Check ($allow.Current.Name -eq 'Allow images') 'the notice has an Allow images button'
+    $trackers = Wait-Until { By-Id $window 'TrackersRemoved' } 'the tracker count' 30
+    Check ($trackers.Current.Name -match '^\d+ trackers? removed$') "the tracking pixel is counted ($($trackers.Current.Name))"
     Start-Sleep -Seconds 2
-    $hits = 0
-    while ($pictures.Pending()) { $pictures.AcceptTcpClient().Close(); $hits++ }
-    Check ($hits -eq 0) 'no picture was requested from the web'
+    Check ($pictures.Paths().Count -eq 0) "no picture was requested before Allow ($($pictures.Paths() -join ', '))"
+
+    # Allow images loads that email's picture and nothing else: not the tracking pixel, not another email's.
+    $allow.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until { $pictures.Paths().Count -ge 1 } 'the picture of the email to be requested' 30 | Out-Null
+    Wait-Until { -not (By-Id $window 'AllowImages') } 'the Allow images button to go' 30 | Out-Null
+    Start-Sleep -Seconds 3
+    $asked = @($pictures.Paths())
+    Check ($asked.Count -eq 1 -and $asked[0] -match '^/banner-\d+\.png$') "exactly the email's own picture was requested ($($asked -join ', '))"
+    Check (-not ($asked -match '/open-')) 'the tracking pixel was not requested'
+    Check ($null -ne (By-Id $window 'TrackersRemoved')) 'the tracker count stays after the images were allowed'
     Write-Host 'all inbox checks passed'
 } finally {
-    $pictures.Stop()
+    $pictures.Dispose()
+    Remove-Item "Cert:\CurrentUser\My\$($certificate.Thumbprint)" -ErrorAction SilentlyContinue
     if (-not $process.HasExited) {
         [void]$process.CloseMainWindow()
         if (-not $process.WaitForExit(5000)) { $process.Kill(); $process.WaitForExit() }
