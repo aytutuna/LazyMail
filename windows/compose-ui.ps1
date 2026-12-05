@@ -188,26 +188,29 @@ try {
     Wait-Until { if ((Outbox-Rows $outbox 'Plan for Friday').Count -eq 0) { $true } } 'the message to leave the Outbox' 30 | Out-Null
     Write-Host 'removed from the Outbox'
 
-    # With the paste setting on, pasted HTML arrives as the plain text from the same clipboard.
+    # With the paste setting on, pasted HTML arrives as the plain text from the same clipboard. The page
+    # may still be loading when the switch is pressed, so the first pastes can still arrive as HTML;
+    # once a plain paste shows, one more must add only its text.
     Invoke-It (By-Name $main 'New mail' $ControlType::Button)
     $third = Wait-Until { Window-Named $process 'New message' } 'a compose window for the plain paste' 30
+    function Paste-Again($window) {
+        Press-Id $window 'FixturePastePlain'
+        Start-Sleep -Seconds 2
+        Press-Id $window 'FixturePasteHtml'
+        Start-Sleep -Milliseconds 1500
+        Press-Id $window 'FixtureReadEditor'
+        Start-Sleep -Milliseconds 800
+        Value-Of $window 'FixtureEditorHtml'
+    }
     $plainText = ''
     $deadline = (Get-Date).AddSeconds($Seconds)
-    while ($plainText -notmatch 'plain words' -and (Get-Date) -lt $deadline) {
-        # The page may still be loading, so the switch is pressed again with each paste.
-        Press-Id $third 'FixturePastePlain'
-        Start-Sleep -Seconds 2
-        Press-Id $third 'FixturePasteHtml'
-        Start-Sleep -Milliseconds 1500
-        Press-Id $third 'FixtureReadEditor'
-        Start-Sleep -Milliseconds 800
-        $plainText = Value-Of $third 'FixtureEditorHtml'
-    }
-    Write-Host "editor holds: $plainText"
+    while ($plainText -notmatch 'plain words' -and (Get-Date) -lt $deadline) { $plainText = Paste-Again $third }
     if ($plainText -notmatch 'plain words') { throw 'the plain text never reached the editor' }
-    foreach ($bad in 'visible words', '<a ', '<script') {
-        if ($plainText.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "pasting as plain text still kept '$bad': $plainText" }
-    }
+    $before = [regex]::Matches($plainText, 'visible words').Count
+    $plainText = Paste-Again $third
+    Write-Host "editor holds: $plainText"
+    if ([regex]::Matches($plainText, 'visible words').Count -ne $before) { throw "pasting as plain text still kept the HTML: $plainText" }
+    if ([regex]::Matches($plainText, 'plain words').Count -lt 2) { throw "the second plain paste is missing: $plainText" }
     $third.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
     Wait-Until { if (-not (Window-Named $process 'New message')) { $true } } 'the plain paste window to close' 30 | Out-Null
 
