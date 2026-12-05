@@ -245,6 +245,8 @@
   <data name="MailWriteFormat" xml:space="preserve"><value>New messages are written in</value></data>
   <data name="MailWriteRich" xml:space="preserve"><value>Rich text</value></data>
   <data name="MailWritePlain" xml:space="preserve"><value>Plain text</value></data>
+  <data name="MailWriteSame" xml:space="preserve"><value>Same as above</value></data>
+  <data name="MailWriteFormatNamed" xml:space="preserve"><value>New messages from {0} are written in</value></data>
   <data name="MailPastePlain" xml:space="preserve"><value>Always paste as plain text</value></data>
   <data name="NotifyBody" xml:space="preserve"><value>Choose which accounts show a notification for new mail while Alazy is running.</value></data>
   <data name="NotifyAccount" xml:space="preserve"><value>Notifications</value></data>

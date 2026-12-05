@@ -53,7 +53,7 @@ public class SettingsModelTests
         string[] shared =
         [
             SyncedKeys.Conversations, SyncedKeys.MarkRead, SyncedKeys.WriteFormat, SyncedKeys.PastePlain,
-            SyncedKeys.NotifyRules, SyncedKeys.NotifyAccount("a@x.com"),
+            SyncedKeys.NotifyRules, SyncedKeys.NotifyAccount("a@x.com"), SyncedKeys.WriteFormatAccount("a@x.com"),
         ];
         var local = LocalKeyNames().ToHashSet();
         foreach (var key in shared)
@@ -62,6 +62,21 @@ public class SettingsModelTests
             Assert.DoesNotContain(key, local);
         }
         Assert.Equal(shared.Length, shared.Distinct().Count());
+    }
+
+    [Fact]
+    public void AnAccountsOwnWriteFormatBeatsTheAppWideOne()
+    {
+        var values = new Dictionary<string, string>
+        {
+            [SyncedKeys.WriteFormat] = "plain",
+            [SyncedKeys.WriteFormatAccount("work@x.com")] = "rich",
+            [SyncedKeys.WriteFormatAccount("odd@x.com")] = "default",
+        };
+        Assert.Equal("rich", MailPrefs.WriteFormat(values, "Work@X.com"));
+        Assert.Equal("plain", MailPrefs.WriteFormat(values, "home@x.com"));
+        Assert.Equal("plain", MailPrefs.WriteFormat(values, "odd@x.com"));
+        Assert.Equal("rich", MailPrefs.WriteFormat(null, "home@x.com"));
     }
 
     [Fact]

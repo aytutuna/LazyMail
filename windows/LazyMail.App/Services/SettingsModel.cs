@@ -12,13 +12,18 @@ static class SyncedKeys
     public const string PastePlain = "mail.pastePlain";
     public const string NotifyRules = "notify.rules";
     const string NotifyAccountPrefix = "notify.account.";
+    const string WriteFormatAccountPrefix = "mail.writeFormat.account.";
 
     // By address: the core's account ids are made up per device, so another PC would not find the setting.
     public static string NotifyAccount(string address) => NotifyAccountPrefix + address.ToLowerInvariant();
 
+    // One account can write in another format than the app-wide setting; absent or "default" follows it.
+    public static string WriteFormatAccount(string address) => WriteFormatAccountPrefix + address.ToLowerInvariant();
+
     public static bool IsSynced(string key) =>
         key is Conversations or MarkRead or WriteFormat or PastePlain or NotifyRules
-        || key.StartsWith(NotifyAccountPrefix, StringComparison.Ordinal);
+        || key.StartsWith(NotifyAccountPrefix, StringComparison.Ordinal)
+        || key.StartsWith(WriteFormatAccountPrefix, StringComparison.Ordinal);
 }
 
 // What the inbox takes from the synced Mail settings; a missing store gives the defaults.
@@ -29,6 +34,14 @@ static class MailPrefs
 
     public static string MarkRead(IReadOnlyDictionary<string, string>? values) =>
         LazyMail.MarkRead.Parse(values?.GetValueOrDefault(SyncedKeys.MarkRead));
+
+    // The format new messages from this account start in: its own setting, else the app-wide one.
+    public static string WriteFormat(IReadOnlyDictionary<string, string>? values, string address)
+    {
+        var own = values?.GetValueOrDefault(SyncedKeys.WriteFormatAccount(address));
+        if (own is "rich" or "plain") return own;
+        return values?.GetValueOrDefault(SyncedKeys.WriteFormat) == "plain" ? "plain" : "rich";
+    }
 }
 
 static class MarkRead
