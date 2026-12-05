@@ -190,7 +190,7 @@ public class FirstRunTests
     {
         var flow = FirstRunFlow.Open("Account", null, "a1", SettingsState.KeyConflict, _ => { });
         Assert.Equal("a1", flow.AccountId);
-        Assert.NotNull(flow.FailedDetail);
+        Assert.Equal(SettingsState.KeyConflict, flow.FailedState);
     }
 
     [Fact]

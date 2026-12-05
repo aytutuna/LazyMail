@@ -75,6 +75,9 @@ sealed class FirstRunFlow
     // Set while the Account step shows what went wrong with the settings sync.
     public string? FailedDetail { get; private set; }
 
+    // Set instead of the detail when a restart finds the settings in a state that needs the person.
+    public SettingsState? FailedState { get; private set; }
+
     public bool Active => Step != FirstRunStep.Done;
 
     // Steps 1 to 3 fill the page; from step 4 on the Today page shows the rest.
@@ -108,7 +111,7 @@ sealed class FirstRunFlow
                     break;
                 default:
                     flow.Step = FirstRunStep.Account;
-                    flow.FailedDetail = string.Format(Strings.Get("FirstRunSetupState"), state);
+                    flow.FailedState = state;
                     break;
             }
         }
@@ -141,6 +144,7 @@ sealed class FirstRunFlow
     void Settle(AccountOutcome outcome)
     {
         FailedDetail = null;
+        FailedState = null;
         switch (outcome)
         {
             case AccountOutcome.Created created:

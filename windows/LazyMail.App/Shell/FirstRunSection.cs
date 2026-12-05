@@ -289,7 +289,7 @@ sealed class FirstRunSection : SettingsSection
     {
         if (run.Flow.AccountId is not null)
         {
-            into.Children.Add(Notice(string.Format(Strings.Get("FirstRunSetupFailed"), run.Flow.FailedDetail)));
+            into.Children.Add(Notice(string.Format(Strings.Get("FirstRunSetupFailed"), run.Flow.FailedState is { } state ? Strings.Get("FirstRunSetup" + state) : run.Flow.FailedDetail)));
             into.Children.Add(Row(
                 Act("FirstRunTryAgain", TryAgain, primary: true),
                 Act("FirstRunContinueWithoutSync", ContinueWithoutSync)));

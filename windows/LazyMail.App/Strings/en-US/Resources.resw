@@ -527,7 +527,8 @@
   <data name="FirstRunOrganizeProgress" xml:space="preserve"><value>Downloaded {0} of {1} messages in this folder.</value></data>
   <data name="FirstRunOrganizeStarting" xml:space="preserve"><value>Starting the download.</value></data>
   <data name="FirstRunOrganizeBody" xml:space="preserve"><value>Your mail has downloaded. Alazy can look at who writes to you and plan folders for it. Nothing is moved until you confirm.</value></data>
-  <data name="FirstRunSetupState" xml:space="preserve"><value>the settings are in the state {0}.</value></data>
+  <data name="FirstRunSetupNeedsRejoin" xml:space="preserve"><value>another device has replaced the settings key since this one last synced.</value></data>
+  <data name="FirstRunSetupKeyConflict" xml:space="preserve"><value>two devices started different settings keys.</value></data>
   <data name="FirstRunOrganizeModelRunning" xml:space="preserve"><value>Your mail has downloaded, but the model for this computer is still downloading. Organize can start when it is ready.</value></data>
   <data name="FirstRunOrganizeModelFailed" xml:space="preserve"><value>The model for this computer could not be downloaded: {0} Organize waits until it is installed; Settings > AI offers the download again.</value></data>
   <data name="TodayModelTitle" xml:space="preserve"><value>Model on this computer</value></data>
