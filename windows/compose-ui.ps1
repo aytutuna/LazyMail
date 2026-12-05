@@ -188,6 +188,26 @@ try {
     Wait-Until { if ((Outbox-Rows $outbox 'Plan for Friday').Count -eq 0) { $true } } 'the message to leave the Outbox' 30 | Out-Null
     Write-Host 'removed from the Outbox'
 
+    # A message whose draft cannot be saved is not lost on closing: the window asks first.
+    Invoke-It (By-Name $main 'New mail' $ControlType::Button)
+    $second = Wait-Until { Window-Named $process 'New message' } 'a second compose window' 30
+    Press-Id $second 'FixtureFailSaves'
+    Set-Text (Field $second 'ComposeTo') 'ann@example.test'
+    Set-Text (Field $second 'ComposeSubject') 'Kept on closing'
+    $second = Wait-Until { Window-Named $process 'Kept on closing' } 'the compose window to take its subject as title' 30
+    $second.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+    Wait-Until { By-Name $second 'Save again' $ControlType::Button } 'the question about the unsaved draft' 30 | Out-Null
+    Write-Host 'asked before closing'
+    Invoke-It (By-Name $second 'Cancel' $ControlType::Button)
+    Start-Sleep -Seconds 1
+    if (-not (Window-Named $process 'Kept on closing')) { throw 'the compose window closed after Cancel' }
+    if ((Value-Of $second 'ComposeSubject') -ne 'Kept on closing') { throw 'the subject was lost after Cancel' }
+    Write-Host 'kept open after Cancel'
+    $second.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+    Invoke-It (Wait-Until { By-Name $second 'Close without saving' $ControlType::Button } 'the Close without saving button' 30)
+    Wait-Until { if (-not (Window-Named $process 'Kept on closing')) { $true } } 'the compose window to close' 30 | Out-Null
+    Write-Host 'closed without saving'
+
     # With the paste setting on, pasted HTML arrives as the plain text from the same clipboard. The page
     # may still be loading when the switch is pressed, so the first pastes can still arrive as HTML;
     # once a plain paste shows, one more must add only its text.
@@ -213,26 +233,6 @@ try {
     if ([regex]::Matches($plainText, 'plain words').Count -lt 2) { throw "the second plain paste is missing: $plainText" }
     $third.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
     Wait-Until { if (-not (Window-Named $process 'New message')) { $true } } 'the plain paste window to close' 30 | Out-Null
-
-    # A message whose draft cannot be saved is not lost on closing: the window asks first.
-    Invoke-It (By-Name $main 'New mail' $ControlType::Button)
-    $second = Wait-Until { Window-Named $process 'New message' } 'a second compose window' 30
-    Press-Id $second 'FixtureFailSaves'
-    Set-Text (Field $second 'ComposeTo') 'ann@example.test'
-    Set-Text (Field $second 'ComposeSubject') 'Kept on closing'
-    $second = Wait-Until { Window-Named $process 'Kept on closing' } 'the compose window to take its subject as title' 30
-    $second.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
-    Wait-Until { By-Name $second 'Save again' $ControlType::Button } 'the question about the unsaved draft' 30 | Out-Null
-    Write-Host 'asked before closing'
-    Invoke-It (By-Name $second 'Cancel' $ControlType::Button)
-    Start-Sleep -Seconds 1
-    if (-not (Window-Named $process 'Kept on closing')) { throw 'the compose window closed after Cancel' }
-    if ((Value-Of $second 'ComposeSubject') -ne 'Kept on closing') { throw 'the subject was lost after Cancel' }
-    Write-Host 'kept open after Cancel'
-    $second.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
-    Invoke-It (Wait-Until { By-Name $second 'Close without saving' $ControlType::Button } 'the Close without saving button' 30)
-    Wait-Until { if (-not (Window-Named $process 'Kept on closing')) { $true } } 'the compose window to close' 30 | Out-Null
-    Write-Host 'closed without saving'
 } finally {
     if (-not $process.HasExited) {
         [void]$process.CloseMainWindow()
