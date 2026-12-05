@@ -1,5 +1,5 @@
 use clap::Subcommand;
-use lazymail_core::{ActionKind, Core, UndoResult};
+use lazymail_core::{ActionKind, Core, FolderHolds, UndoResult};
 
 use crate::{find_folder, find_view, Failure};
 
@@ -103,7 +103,16 @@ pub fn act(core: &Core, cmd: ActCmd) -> Result<(), Failure> {
             yes,
         } => {
             let view = find_view(core, &account, &folder)?;
-            core.delete_folder(account, view, yes)?;
+            let seen = yes.then_some(FolderHolds {
+                messages: u32::MAX,
+                folders: u32::MAX,
+            });
+            if let Some(h) = core.delete_folder(account, view, seen)? {
+                println!(
+                    "holds {} messages and {} folders; pass --yes to delete them too",
+                    h.messages, h.folders
+                );
+            }
         }
         ActCmd::Empty {
             account,

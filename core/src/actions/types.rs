@@ -17,3 +17,10 @@ pub struct ActionUndoRow {
     pub created: i64,
     pub expires: i64,
 }
+
+/// What a folder or label holds on the server: messages, and for a folder the folders inside.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
+pub struct FolderHolds {
+    pub messages: u32,
+    pub folders: u32,
+}

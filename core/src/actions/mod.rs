@@ -554,12 +554,15 @@ impl Shared {
         })
     }
 
+    /// Deletes the folder when the server holds no more than `seen`, what the person was shown.
+    /// Without `seen`, or when the server holds more, nothing is deleted and what it holds is
+    /// returned.
     pub(crate) async fn delete_folder(
         &self,
         account_id: &str,
         view: &MailView,
-        confirm: bool,
-    ) -> Result<()> {
+        seen: Option<FolderHolds>,
+    ) -> Result<Option<FolderHolds>> {
         let acc = self.account(account_id)?;
         let target = self.target(&acc, view)?;
         if let Target::Folder(f) = &target {
@@ -578,64 +581,56 @@ impl Shared {
         }
         let _job = self.begin_job(&acc.id)?;
         // The question is asked about what the server holds, which the store may not have
-        // downloaded yet, so the count and the delete share one connection. Holds
-        // (messages, folders inside) when the question has to be asked.
-        let asked = match (acc.mode(), &target) {
+        // downloaded yet, so the count and the delete share one connection.
+        let ok = |h: FolderHolds| {
+            seen.is_some_and(|s| h.messages <= s.messages && h.folders <= s.folders)
+        };
+        match (acc.mode(), &target) {
             (MailAccess::Imap, t) => {
                 on_imap(&acc, async |c| {
-                    let held = c.message_count(t.name()).await?;
-                    let inside = match t {
-                        Target::Folder(_) => c.folders_inside(t.name()).await?,
-                        Target::Label(_) => 0,
+                    let held = FolderHolds {
+                        messages: c.message_count(t.name()).await?,
+                        folders: match t {
+                            Target::Folder(_) => c.folders_inside(t.name()).await?,
+                            Target::Label(_) => 0,
+                        },
                     };
-                    if (held > 0 || inside > 0) && !confirm {
-                        return Ok(Some((held, inside)));
+                    if held != FolderHolds::default() && !ok(held) {
+                        return Ok(Some(held));
                     }
                     c.delete_folder(&acc.store, t.folder_id(), t.name()).await?;
                     Ok(None)
                 })
-                .await?
+                .await
             }
             (MailAccess::Graph, Target::Folder(f)) => {
                 let store = self.open_store(&acc)?;
                 // Graph deletes the folders inside along with it.
-                let (held, inside) = self
+                let (messages, folders) = self
                     .graph_call(&acc, acc.graph.folder_counts(&store, f.id))
                     .await?;
-                if (held > 0 || inside > 0) && !confirm {
-                    Some((held, inside))
-                } else {
-                    self.graph_call(&acc, acc.graph.delete_folder(&store, f.id))
-                        .await?;
-                    None
+                let held = FolderHolds { messages, folders };
+                if held != FolderHolds::default() && !ok(held) {
+                    return Ok(Some(held));
                 }
+                self.graph_call(&acc, acc.graph.delete_folder(&store, f.id))
+                    .await?;
+                Ok(None)
             }
             #[cfg(feature = "dev-fixture")]
             (MailAccess::None, Target::Folder(f)) => {
                 let store = acc.store.lock().unwrap();
-                let held = store.folder_message_ids(f.id)?.len() as u32;
-                if held > 0 && !confirm {
-                    Some((held, 0))
-                } else {
-                    store.remove_folder(f.id)?;
-                    None
+                let held = FolderHolds {
+                    messages: store.folder_message_ids(f.id)?.len() as u32,
+                    folders: 0,
+                };
+                if held.messages > 0 && !ok(held) {
+                    return Ok(Some(held));
                 }
+                store.remove_folder(f.id)?;
+                Ok(None)
             }
-            _ => return Err(invalid("this account cannot delete that")),
-        };
-        match (asked, &target) {
-            (None, _) => Ok(()),
-            (Some((held, _)), Target::Label(l)) => Err(invalid(format!(
-                "{l} is on {held} messages; confirm to take it off them (the mail stays)"
-            ))),
-            (Some((held, 0)), Target::Folder(f)) => Err(invalid(format!(
-                "{} holds {held} messages; confirm to delete it with them",
-                f.name
-            ))),
-            (Some((held, inside)), Target::Folder(f)) => Err(invalid(format!(
-                "{} holds {held} messages and {inside} folders; confirm to delete it with them",
-                f.name
-            ))),
+            _ => Err(invalid("this account cannot delete that")),
         }
     }
 

@@ -43,14 +43,16 @@ impl Core {
     }
 
     /// Deletes a folder with the mail in it, or takes a Gmail label off its messages (the mail
-    /// stays in All Mail). One that holds mail on the server is refused unless `confirm` is set.
+    /// stays in All Mail). A folder or label that holds mail or folders on the server is not
+    /// deleted unless `seen` says at least as much: the call then returns what the server holds,
+    /// to be shown and passed back as `seen`. It returns nothing once the delete is done.
     pub fn delete_folder(
         &self,
         account_id: String,
         view: MailView,
-        confirm: bool,
-    ) -> Result<(), CoreError> {
-        self.run(self.shared.delete_folder(&account_id, &view, confirm))
+        seen: Option<FolderHolds>,
+    ) -> Result<Option<FolderHolds>, CoreError> {
+        self.run(self.shared.delete_folder(&account_id, &view, seen))
     }
 
     /// Deletes every message in the account's Trash or Junk folder for good and returns how

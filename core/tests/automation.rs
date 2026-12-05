@@ -685,11 +685,12 @@ fn the_demo_account_makes_renames_and_deletes_folders_and_edits_labels() {
 
     core.move_message(id.clone(), message, folder_id(&made.view))
         .unwrap();
-    assert!(core
-        .delete_folder(id.clone(), made.view.clone(), false)
-        .is_err());
+    let asked = core
+        .delete_folder(id.clone(), made.view.clone(), None)
+        .unwrap();
+    assert_eq!(asked.map(|h| h.messages), Some(1));
     assert!(named(&core, "Bills").is_some());
-    core.delete_folder(id.clone(), made.view.clone(), true)
+    core.delete_folder(id.clone(), made.view.clone(), asked)
         .unwrap();
     assert!(named(&core, "Bills").is_none());
     assert!(core.message(id.clone(), message).is_err());

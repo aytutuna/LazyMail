@@ -374,6 +374,10 @@ fn sorted(mut v: Vec<String>) -> Vec<String> {
     v
 }
 
+fn holds(messages: u32, folders: u32) -> FolderHolds {
+    FolderHolds { messages, folders }
+}
+
 fn refused<T: std::fmt::Debug>(e: std::result::Result<T, CoreError>) -> String {
     match e {
         Err(CoreError::Invalid { detail }) => detail,
@@ -671,17 +675,17 @@ fn deleting_a_gmail_label_says_the_mail_stays() {
         login(),
         select_n("Receipts", 4, 3),
     ));
-    let e = refused(r.core.delete_folder(
-        "g1".into(),
-        MailView::Label {
-            name: "Receipts".into(),
-        },
-        false,
-    ));
-    assert!(
-        e.contains("3 messages") && e.contains("the mail stays"),
-        "{e}"
-    );
+    let held = r
+        .core
+        .delete_folder(
+            "g1".into(),
+            MailView::Label {
+                name: "Receipts".into(),
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(held, Some(holds(3, 0)));
     replay.finish().unwrap();
 }
 
@@ -978,11 +982,11 @@ fn a_graph_folder_holding_mail_is_not_deleted_or_emptied_unasked() {
         serde_json::json!({ "totalItemCount": 2 }),
     );
 
-    let e = refused(
-        r.core
-            .delete_folder("o1".into(), MailView::Folder { id: projects.id }, false),
-    );
-    assert!(e.contains("4 messages"), "{e}");
+    let held = r
+        .core
+        .delete_folder("o1".into(), MailView::Folder { id: projects.id }, None)
+        .unwrap();
+    assert_eq!(held, Some(holds(4, 0)));
     let e = refused(r.core.empty_folder("o1".into(), trash, false));
     assert!(e.contains("2 messages"), "{e}");
 
@@ -1024,7 +1028,7 @@ fn a_folder_cannot_be_renamed_into_itself_and_alazy_is_kept_in_any_case() {
         let e = refused(r.core.rename_folder("g1".into(), view.clone(), name.into()));
         assert!(e.contains("settings"), "{e}");
         let label = MailView::Label { name: name.into() };
-        let e = refused(r.core.delete_folder("g1".into(), label, false));
+        let e = refused(r.core.delete_folder("g1".into(), label, None));
         assert!(e.contains("settings"), "{e}");
     }
 }
@@ -1105,8 +1109,13 @@ fn a_graph_folder_with_folders_inside_asks_before_it_is_deleted() {
         serde_json::json!({ "totalItemCount": 0, "childFolderCount": 1 }),
     );
     let view = MailView::Folder { id: clients.id };
-    let e = refused(r.core.delete_folder("o1".into(), view.clone(), false));
-    assert!(e.contains("1 folders"), "{e}");
+    let held = r.core.delete_folder("o1".into(), view.clone(), None);
+    assert_eq!(held.unwrap(), Some(holds(0, 1)));
+    // The person was shown less than the server holds, so nothing goes.
+    let held = r
+        .core
+        .delete_folder("o1".into(), view.clone(), Some(holds(0, 0)));
+    assert_eq!(held.unwrap(), Some(holds(0, 1)));
     assert!(r.requests().iter().all(|(m, _)| m == "GET"));
 
     r.rt.block_on(
@@ -1116,7 +1125,8 @@ fn a_graph_folder_with_folders_inside_asks_before_it_is_deleted() {
             .expect(1)
             .mount(&r.server),
     );
-    r.core.delete_folder("o1".into(), view, true).unwrap();
+    let done = r.core.delete_folder("o1".into(), view, Some(holds(0, 1)));
+    assert_eq!(done.unwrap(), None);
     let s = r.acc.store.lock().unwrap();
     assert!(s.folder(clients.id).unwrap().is_none());
     assert!(s.folder(acme.id).unwrap().is_none());
@@ -1133,8 +1143,8 @@ fn a_folder_with_a_role_folder_inside_is_not_deleted() {
             .unwrap()
     };
     let view = MailView::Folder { id: clients.id };
-    for confirm in [false, true] {
-        let e = refused(r.core.delete_folder("o1".into(), view.clone(), confirm));
+    for seen in [None, Some(holds(9, 9))] {
+        let e = refused(r.core.delete_folder("o1".into(), view.clone(), seen));
         assert!(e.contains("Clients/Sent"), "{e}");
     }
     assert!(r.requests().is_empty());

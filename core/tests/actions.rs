@@ -12,8 +12,8 @@ use std::sync::{Mutex, MutexGuard};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use common::{open, Time};
 use lazymail_core::{
-    AccountSetup, ActionKind, ConnectionSecurity, Core, CoreError, MailView, ProviderKind,
-    SearchRequest, ServerConfig, UndoResult,
+    AccountSetup, ActionKind, ConnectionSecurity, Core, CoreError, FolderHolds, MailView,
+    ProviderKind, SearchRequest, ServerConfig, UndoResult,
 };
 use tempfile::TempDir;
 
@@ -217,6 +217,14 @@ fn folder_id(core: &Core, account: &str, name: &str) -> i64 {
         .find(|f| f.name == name)
         .unwrap_or_else(|| panic!("no folder {name}"))
         .id
+}
+
+fn holds(messages: u32, folders: u32) -> FolderHolds {
+    FolderHolds { messages, folders }
+}
+
+fn everything() -> FolderHolds {
+    holds(u32::MAX, u32::MAX)
 }
 
 fn invalid(e: Result<impl std::fmt::Debug, CoreError>) -> String {
@@ -462,7 +470,7 @@ fn folders_are_made_renamed_and_deleted_and_a_folder_with_mail_asks_first() {
     let trash = folder_id(&core, &id, "Trash");
     for view in [MailView::Inbox, MailView::Folder { id: trash }] {
         invalid(core.rename_folder(id.clone(), view.clone(), "Elsewhere".into()));
-        invalid(core.delete_folder(id.clone(), view, true));
+        invalid(core.delete_folder(id.clone(), view, Some(everything())));
     }
     invalid(core.create_folder(id.clone(), " padded ".into()));
 
@@ -470,14 +478,24 @@ fn folders_are_made_renamed_and_deleted_and_a_folder_with_mail_asks_first() {
     let inner = core
         .create_folder(id.clone(), "ZWork/Inner".into())
         .unwrap();
-    let asked = invalid(core.delete_folder(id.clone(), made.view.clone(), false));
-    assert!(asked.contains("1 folders"), "{asked}");
+    let asked = core
+        .delete_folder(id.clone(), made.view.clone(), None)
+        .unwrap();
+    assert_eq!(asked, Some(holds(0, 1)));
+    assert!(s.lists("ZWork/Inner"));
+    // What the person saw is out of date: the server holds a folder they were not told about.
+    let stale = core
+        .delete_folder(id.clone(), made.view.clone(), Some(holds(0, 0)))
+        .unwrap();
+    assert_eq!(stale, Some(holds(0, 1)));
     assert!(s.lists("ZWork/Inner"));
     drop(inner);
 
     // Once confirmed, the folders inside go first and then the folder itself.
-    core.delete_folder(id.clone(), made.view.clone(), true)
+    let done = core
+        .delete_folder(id.clone(), made.view.clone(), Some(holds(0, 1)))
         .unwrap();
+    assert_eq!(done, None);
     assert!(!s.lists("ZWork") && !s.lists("ZWork/Inner"));
     assert!(core
         .folders(id.clone())
@@ -490,10 +508,18 @@ fn folders_are_made_renamed_and_deleted_and_a_folder_with_mail_asks_first() {
     };
 
     core.move_message(id.clone(), filed, made_id).unwrap();
-    let asked = invalid(core.delete_folder(id.clone(), made.view.clone(), false));
-    assert!(asked.contains("1 messages"), "{asked}");
+    let asked = core
+        .delete_folder(id.clone(), made.view.clone(), None)
+        .unwrap();
+    assert_eq!(asked, Some(holds(1, 0)));
     assert!(s.lists("ZWork"));
-    core.delete_folder(id.clone(), made.view, true).unwrap();
+    let stale = core
+        .delete_folder(id.clone(), made.view.clone(), Some(holds(0, 0)))
+        .unwrap();
+    assert_eq!(stale, Some(holds(1, 0)));
+    assert!(s.lists("ZWork"));
+    core.delete_folder(id.clone(), made.view, Some(holds(1, 0)))
+        .unwrap();
     assert!(!s.lists("ZWork"));
     assert!(core
         .folders(id.clone())
