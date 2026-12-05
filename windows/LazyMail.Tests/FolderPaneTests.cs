@@ -51,11 +51,19 @@ public class FolderPaneTests
     public void DeletingAFolderSaysWhatTheServerHolds()
     {
         var clients = Folder(3, "Clients");
-        var body = FolderPane.DeleteBody(clients, new FolderHolds(15, 2));
-        Assert.Equal(string.Format(Strings.Get("DeleteFolderInsideBody"), "Clients", 15, 2), body);
-        Assert.Contains("2 folders", body);
-        Assert.Equal(string.Format(Strings.Get("DeleteFolderBody"), "Clients", 5), FolderPane.DeleteBody(clients, new FolderHolds(5, 0)));
-        Assert.Equal(string.Format(Strings.Get("DeleteLabelBody"), "Receipts", 3), FolderPane.DeleteBody(Label("Receipts", "Receipts"), new FolderHolds(3, 0)));
+        Assert.Equal("Clients holds 15 messages and 2 folders inside it. Deleting it deletes them all.", FolderPane.DeleteBody("Clients", clients, new FolderHolds(15, 2)));
+        Assert.Equal("Clients holds 1 message and 1 folder inside it. Deleting it deletes them all.", FolderPane.DeleteBody("Clients", clients, new FolderHolds(1, 1)));
+        Assert.Equal("Clients holds 5 messages. Deleting it deletes them too.", FolderPane.DeleteBody("Clients", clients, new FolderHolds(5, 0)));
+        Assert.Equal("Clients holds 1 message. Deleting it deletes them too.", FolderPane.DeleteBody("Clients", clients, new FolderHolds(1, 0)));
+        Assert.Equal("Receipts is on 3 messages. Deleting it takes the label off them; the mail stays.", FolderPane.DeleteBody("Receipts", Label("Receipts", "Receipts"), new FolderHolds(3, 0)));
+    }
+
+    [Fact]
+    public void FoldersFollowTheirParentWhateverTheirNamesSortLike()
+    {
+        var layout = FolderPane.Build([(Account("a", "me@x.test"), [Inbox(), Folder(1, "Work-old"), Folder(2, "Work/Acme"), Folder(3, "Work stuff"), Folder(4, "Work")])]);
+        Assert.Equal(["Work", "Acme", "Work stuff", "Work-old"], Names(layout).Skip(2));
+        Assert.Equal([0, 1, 0, 0], layout.Entries.Skip(2).Select(e => e.Depth));
     }
 
     [Fact]

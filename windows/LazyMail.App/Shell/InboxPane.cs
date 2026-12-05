@@ -194,7 +194,7 @@ public sealed partial class InboxPage
                 var asked = seen;
                 var held = await host.Write(accountId, c => c.DeleteFolder(accountId, view.View, asked));
                 if (held is null) break;
-                var body = new TextBlock { Text = FolderPane.DeleteBody(view, held), TextWrapping = TextWrapping.Wrap };
+                var body = new TextBlock { Text = FolderPane.DeleteBody(entry.Text, view, held), TextWrapping = TextWrapping.Wrap };
                 if (!await Ask(string.Format(Strings.Get("DeleteFolderTitle"), entry.Text), body, Strings.Get("FolderDelete"))) return;
                 seen = held;
             }

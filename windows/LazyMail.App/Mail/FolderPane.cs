@@ -41,6 +41,25 @@ sealed record PaneLayout(List<PaneEntry> Entries, string ArchiveRole)
     }
 }
 
+// Folders in tree order: a folder is followed by what is inside it, so "Work stuff" and "Work-old"
+// cannot sit between "Work" and "Work/Acme".
+sealed class ByParts : IComparer<PaneEntry>
+{
+    public int Compare(PaneEntry? a, PaneEntry? b)
+    {
+        var x = Parts(a!);
+        var y = Parts(b!);
+        for (var i = 0; i < Math.Min(x.Length, y.Length); i++)
+        {
+            var c = string.Compare(x[i], y[i], StringComparison.OrdinalIgnoreCase);
+            if (c != 0) return c;
+        }
+        return x.Length.CompareTo(y.Length);
+    }
+
+    static string[] Parts(PaneEntry e) => e.Name.Split(e.View?.Delimiter is { Length: > 0 } d ? d : "/");
+}
+
 // The folders pane: the mailboxes of every account together, then each account's own folders and
 // labels. With one account its folders follow the mailboxes under one heading.
 static class FolderPane
@@ -75,6 +94,7 @@ static class FolderPane
                 own.Add(new PaneEntry(PaneKind.Folder, view.Name, place, view.Unread, accounts.Count > 1 ? account.Address : null, view, IsEditable(view)));
             }
             if (own.Count == 0) continue;
+            own = [.. own.Order(new ByParts())];
             entries.Add(new PaneEntry(PaneKind.Header, accounts.Count > 1 ? account.Address : Strings.Get("PaneFolders")));
             entries.AddRange(own);
         }
@@ -88,14 +108,17 @@ static class FolderPane
         return typed.Replace("/", delimiter);
     }
 
-    // What a delete says it takes along, from the counts the server gave.
-    public static string DeleteBody(ViewInfo view, FolderHolds held)
+    // What a delete says it takes along, from the counts the server gave. `name` is the one the pane shows.
+    public static string DeleteBody(string name, ViewInfo view, FolderHolds held)
     {
-        if (view.View is CoreView.Label) return string.Format(Strings.Get("DeleteLabelBody"), view.Name, held.Messages);
+        var messages = Counted("Messages", held.Messages);
+        if (view.View is CoreView.Label) return string.Format(Strings.Get("DeleteLabelBody"), name, messages);
         return held.Folders > 0
-            ? string.Format(Strings.Get("DeleteFolderInsideBody"), view.Name, held.Messages, held.Folders)
-            : string.Format(Strings.Get("DeleteFolderBody"), view.Name, held.Messages);
+            ? string.Format(Strings.Get("DeleteFolderInsideBody"), name, messages, Counted("Folders", held.Folders))
+            : string.Format(Strings.Get("DeleteFolderBody"), name, messages);
     }
+
+    static string Counted(string noun, uint n) => n == 1 ? Strings.Get(noun + "One") : string.Format(Strings.Get(noun), n);
 
     // Alazy's own settings folder, or the label that stands for it on Gmail.
     public const string SettingsFolder = "Alazy";

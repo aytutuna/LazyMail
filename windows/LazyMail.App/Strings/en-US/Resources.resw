@@ -310,9 +310,9 @@
   <data name="FolderDelete" xml:space="preserve"><value>Delete</value></data>
   <data name="RenameFolderTitle" xml:space="preserve"><value>Rename folder</value></data>
   <data name="DeleteFolderTitle" xml:space="preserve"><value>Delete {0}?</value></data>
-  <data name="DeleteFolderBody" xml:space="preserve"><value>{0} holds {1} messages. Deleting it deletes them too.</value></data>
-  <data name="DeleteLabelBody" xml:space="preserve"><value>{0} is on {1} messages. Deleting it takes the label off them; the mail stays.</value></data>
-  <data name="DeleteFolderInsideBody" xml:space="preserve"><value>{0} holds {1} messages and {2} folders inside it. Deleting it deletes them all.</value></data>
+  <data name="DeleteFolderBody" xml:space="preserve"><value>{0} holds {1}. Deleting it deletes them too.</value></data>
+  <data name="DeleteLabelBody" xml:space="preserve"><value>{0} is on {1}. Deleting it takes the label off them; the mail stays.</value></data>
+  <data name="DeleteFolderInsideBody" xml:space="preserve"><value>{0} holds {1} and {2} inside it. Deleting it deletes them all.</value></data>
   <data name="StatusFolderMade" xml:space="preserve"><value>Made {0}</value></data>
   <data name="StatusFolderRenamed" xml:space="preserve"><value>Renamed</value></data>
   <data name="StatusFolderDeleted" xml:space="preserve"><value>Deleted</value></data>
