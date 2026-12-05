@@ -53,7 +53,7 @@
   <data name="SettingsMustJoin" xml:space="preserve"><value>Another device already keeps settings in this mailbox. Open Settings, then Devices, and ask it to let this one in.</value></data>
   <data name="SettingsSetupFailed" xml:space="preserve"><value>Settings could not be set up: {0}</value></data>
   <data name="RecoveryCodeTitle" xml:space="preserve"><value>Recovery code</value></data>
-  <data name="RecoveryCodeBody" xml:space="preserve"><value>Print this code or write it down and keep it somewhere safe. It is the only way to get your settings back if all your devices are lost. It is shown once.</value></data>
+  <data name="RecoveryCodeBody" xml:space="preserve"><value>Write this code down or copy it, and keep it somewhere safe. It is the only way to get your settings back if all your devices are lost. It is shown once.</value></data>
   <data name="RecoveryCodeName" xml:space="preserve"><value>Recovery code</value></data>
   <data name="RecoveryCopy" xml:space="preserve"><value>Copy</value></data>
   <data name="GeneralDeviceNote" xml:space="preserve"><value>These settings stay on this PC.</value></data>
@@ -152,7 +152,7 @@
   <data name="DevicesNoMain" xml:space="preserve"><value>None chosen</value></data>
   <data name="DevicesLeaseHolder" xml:space="preserve"><value>{0} is doing the scheduled work now.</value></data>
   <data name="DevicesRecovery" xml:space="preserve"><value>Recovery</value></data>
-  <data name="DevicesRecoveryBody" xml:space="preserve"><value>If you lost the printed recovery code, make a new one. Your other devices get a new key.</value></data>
+  <data name="DevicesRecoveryBody" xml:space="preserve"><value>If you lost the recovery code, make a new one. Your other devices get a new key.</value></data>
   <data name="DevicesNewRecoveryCode" xml:space="preserve"><value>Make a new recovery code</value></data>
   <data name="DevicesNewRecoveryAsk" xml:space="preserve"><value>This makes a new recovery code and a new settings key. The old code stops working.</value></data>
   <data name="AiHosted" xml:space="preserve"><value>Hosted by Alazy</value></data>
@@ -504,7 +504,6 @@
   <data name="FirstRunJoinBody" xml:space="preserve"><value>This mailbox already keeps its Alazy settings for another device. Ask that device to let this one in and type the code it shows, or use your recovery code.</value></data>
   <data name="FirstRunBackupTitle" xml:space="preserve"><value>Keep your recovery code</value></data>
   <data name="FirstRunBackupBody" xml:space="preserve"><value>This code gets your settings back if you lose every device. Keep it somewhere safe, away from this computer. Alazy shows it only now.</value></data>
-  <data name="FirstRunBackupPrint" xml:space="preserve"><value>Print</value></data>
   <data name="FirstRunBackupKept" xml:space="preserve"><value>I have kept it</value></data>
   <data name="FirstRunBackupNone" xml:space="preserve"><value>A recovery code was made when your settings were first set up. If you do not have it, make a new one now.</value></data>
   <data name="FirstRunBackupNew" xml:space="preserve"><value>Make a new code</value></data>

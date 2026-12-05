@@ -433,7 +433,7 @@ abstract class SettingsSection : UserControl
         await Dialog(Strings.Get("RecoveryCodeTitle"), RecoveryCodePanel(code), null, "Close");
 
     // The code with its copy button; `more` sit beside the button.
-    protected StackPanel RecoveryCodePanel(string code, params UIElement[] more)
+    protected StackPanel RecoveryCodePanel(string code)
     {
         var copy = new Button { Content = Strings.Get("RecoveryCopy") };
         AutomationProperties.SetName(copy, Strings.Get("RecoveryCopy"));
@@ -449,7 +449,7 @@ abstract class SettingsSection : UserControl
         return new StackPanel
         {
             Spacing = 12,
-            Children = { Line(Strings.Get("RecoveryCodeBody")), codeText, Row([copy, .. more]) },
+            Children = { Line(Strings.Get("RecoveryCodeBody")), codeText, Row(copy) },
         };
     }
 

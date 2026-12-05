@@ -427,7 +427,7 @@ sealed class FirstRunSection : SettingsSection
         if (code is not null)
         {
             into.Children.Add(Note(Strings.Get("FirstRunBackupBody")));
-            into.Children.Add(RecoveryCodePanel(code, Act("FirstRunBackupPrint", () => RecoveryPrint.Show(Ctx.Window, code))));
+            into.Children.Add(RecoveryCodePanel(code));
             into.Children.Add(Act("FirstRunBackupKept", Done, primary: true));
             return;
         }
