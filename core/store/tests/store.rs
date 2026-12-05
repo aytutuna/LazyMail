@@ -35,7 +35,7 @@ fn q(text: &str) -> SearchQuery {
 fn reopen_keeps_data_and_wrong_key_is_refused() {
     let dir = TempDir::new().unwrap();
     let (store, key, wrapper) = open(&dir);
-    assert_eq!(store.schema_version().unwrap(), 8);
+    assert_eq!(store.schema_version().unwrap(), 9);
     let f = store.upsert_folder("INBOX", Some("inbox")).unwrap();
     store
         .insert_message(&msg(f.id, "hello", "world", 1))
@@ -96,6 +96,7 @@ fn arrival_numbers_start_from_the_row_numbers_of_an_older_store() {
     conn.execute_batch(
         "DROP INDEX messages_arrival; DROP TRIGGER messages_arrival; DROP TABLE arrivals;
          ALTER TABLE messages DROP COLUMN arrival;
+         DROP TABLE label_names;
          ALTER TABLE folders DROP COLUMN delimiter;
          ALTER TABLE folders DROP COLUMN special_use;
          CREATE TRIGGER rules_watermark_clamp AFTER DELETE ON messages BEGIN SELECT 1; END;
@@ -1670,7 +1671,7 @@ fn a_database_keyed_with_the_plain_pragma_opens() {
         .unwrap();
     drop(conn);
     let store = Store::open(dir.path(), &key, Arc::new(TestWrapper::new())).unwrap();
-    assert_eq!(store.schema_version().unwrap(), 8);
+    assert_eq!(store.schema_version().unwrap(), 9);
 }
 
 #[test]
