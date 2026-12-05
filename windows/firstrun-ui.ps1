@@ -72,12 +72,26 @@ function Start-Fresh([string] $outcome) {
     [pscustomobject]@{ Process = $process; Window = $window; Local = $local; KeyTarget = "Alazy:$local\Alazy" }
 }
 
+Add-Type -Namespace Fresh -Name Tray -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+public static extern System.IntPtr FindWindowEx(System.IntPtr parent, System.IntPtr after, string cls, string title);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern bool PostMessage(System.IntPtr window, uint message, System.IntPtr wParam, System.IntPtr lParam);
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern uint GetWindowThreadProcessId(System.IntPtr window, out int process);
+'@
+
+# With the tray on, closing the window only hides it, so the app is quit the way the tray menu does
+# (WM_COMMAND 3 to the tray's window); the window close and the kill are for a run with no tray.
 function Stop-Fresh($run) {
     $process = $run.Process
-    if (-not $process.HasExited) {
-        [void]$process.CloseMainWindow()
-        if (-not $process.WaitForExit(5000)) { $process.Kill(); $process.WaitForExit() }
-    }
+    if ($process.HasExited) { return }
+    $tray = [Fresh.Tray]::FindWindowEx([IntPtr]::Zero, [IntPtr]::Zero, 'AlazyTray', [NullString]::Value)
+    $owner = 0
+    if ($tray -ne [IntPtr]::Zero) { [void][Fresh.Tray]::GetWindowThreadProcessId($tray, [ref]$owner) }
+    if ($owner -eq $process.Id -and [Fresh.Tray]::PostMessage($tray, 0x111, [IntPtr]3, [IntPtr]::Zero) -and $process.WaitForExit(5000)) { return }
+    [void]$process.CloseMainWindow()
+    if (-not $process.WaitForExit(5000)) { $process.Kill(); $process.WaitForExit() }
 }
 
 function Clean-Up($run) {
@@ -118,6 +132,11 @@ try {
     Press $window 'Not now'
     Wait-Until { By-Id $window 'TodayInbox' } 'the inbox card on Today' | Out-Null
     if (By-Id $window 'SectionTitle') { throw 'a first-run step is still on screen after the last one' }
+    # The newest demo message carries 30 marks on a letter; its line on the card keeps them in its own box.
+    $marked = Wait-Until { Text-Like $window 'stacked marks' } 'the newest thread with its stack of marks on Today' 30
+    $card = (By-Id $window 'TodayInbox').Current.BoundingRectangle
+    $line = $marked.Current.BoundingRectangle
+    if ($line.Height -gt 40 -or $line.Top -lt $card.Top -or $line.Right -gt $window.Current.BoundingRectangle.Right) { throw 'the line with the stack of marks does not stay in its own box on Today' }
     Stop-Fresh $run
     $kept = Kept $run
     Expect $kept.tray $true 'the tray answer'
