@@ -21,8 +21,6 @@ function Condition($property, $value) { New-Object Windows.Automation.PropertyCo
 function Crash-Note {
     $text = if (Test-Path $script:crash) { Get-Content $script:crash -Raw -ErrorAction SilentlyContinue } else { 'no crash note' }
     if ($text.Length -gt 7000) { $text = $text.Substring($text.Length - 7000) }
-    $trace = Join-Path ([IO.Path]::GetTempPath()) 'alazy-compose.txt'
-    if (Test-Path $trace) { $text += "`n" + (Get-Content $trace -Raw) }
     $text
 }
 
@@ -156,8 +154,6 @@ try {
     } catch {
         $texts = $compose.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text)) | ForEach-Object { "$($_.Current.AutomationId)=$($_.Current.Name)" }
         $values = Edit-Values $compose
-        $all = $compose.FindAll($Descendants, [Windows.Automation.Condition]::TrueCondition)
-        $values += '; all elements: ' + ((@(foreach ($e in $all) { "$($e.Current.ControlType.ProgrammaticName -replace 'ControlType.','')|$($e.Current.AutomationId)|$($e.Current.Name)" }) | Select-Object -First 150) -join ' ## ')
         throw "$($_.Exception.Message); the texts in the window: $($texts -join ' | '); the boxes: $values; the app's note: $(Crash-Note)"
     }
     Write-Host "status: $saved"
