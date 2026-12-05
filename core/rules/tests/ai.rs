@@ -619,6 +619,10 @@ async fn a_newsletter_that_comes_after_the_estimate_is_not_in_that_days_digest()
     let ids: Vec<i64> = digest.entries.iter().map(|e| e.message_id).collect();
     assert_eq!(ids, vec![c, b, a, late]);
     assert_eq!(digest.entries[3].summary.as_deref(), Some("Flash sale."));
+    // An entry shows the sender's name; the address to archive by comes from the message.
+    assert_eq!(digest.entries[3].sender, "Late");
+    let row = mb.store.lock().unwrap().message(late).unwrap().unwrap();
+    assert_eq!(row.from_addr, "late@news.example");
     assert_eq!(digest.created, NOW);
     assert_eq!(engine.asked(), 2);
     let stored = load_digest(&mb.store.lock().unwrap(), "2026-11-29")
@@ -626,7 +630,17 @@ async fn a_newsletter_that_comes_after_the_estimate_is_not_in_that_days_digest()
         .unwrap();
     assert_eq!(stored, digest);
 
-    // Nothing has come since, so a third build leaves the digest alone.
+    // The same newsletter inserted again under a new row (a server filter moved it) is not listed twice.
+    mb.add_with(
+        mb.inbox,
+        "Late <late@news.example>",
+        "Flash sale",
+        "Now",
+        NOW - 10,
+        NEWS,
+    );
+
+    // Nothing new has come since, so a third build leaves the digest alone.
     assert!(
         digest_task(&mb.store, "acct", &day(), &engine, &allowing("acct"))
             .unwrap()

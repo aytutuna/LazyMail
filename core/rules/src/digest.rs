@@ -41,6 +41,10 @@ pub struct DigestEntry {
     /// None for a newsletter the engine did not read: its account does not allow this engine,
     /// or the engine left it out.
     pub summary: Option<String>,
+    /// Names the newsletter itself, so one that the store inserts again under a new row is not
+    /// listed twice. Empty in digests made before it was kept.
+    #[serde(default)]
+    pub key: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +90,20 @@ pub fn is_newsletter(m: &Message) -> bool {
     })
 }
 
+fn entry_key(m: &Message) -> String {
+    match m.message_id.as_deref() {
+        Some(id) if !id.is_empty() => id.to_string(),
+        _ => format!(
+            "{}
+{}
+{}",
+            m.from_addr.to_lowercase(),
+            m.subject,
+            m.date
+        ),
+    }
+}
+
 struct Selection {
     /// The arrival number the selection reads through.
     through: i64,
@@ -112,13 +130,21 @@ fn select(
             Some(t) => t,
             None => s.last_arrival()?,
         };
-        // A day that has its digest only reads what came after it.
+        // A day that has its digest only reads what came after it, and not what it already lists
+        // under another row.
+        let mut listed: Vec<String> = Vec::new();
         let after = match s.digest(&range.label)? {
-            Some(b) => Some(
-                serde_json::from_slice::<Digest>(&b)?
-                    .through
-                    .unwrap_or(i64::MAX),
-            ),
+            Some(b) => {
+                let d = serde_json::from_slice::<Digest>(&b)?;
+                for e in &d.entries {
+                    if !e.key.is_empty() {
+                        listed.push(e.key.clone());
+                    } else if let Some(m) = s.message(e.message_id)? {
+                        listed.push(entry_key(&m));
+                    }
+                }
+                Some(d.through.unwrap_or(i64::MAX))
+            }
             None => None,
         };
         let skipped: Vec<i64> = s
@@ -134,7 +160,10 @@ fn select(
         let mut found = Vec::new();
         for id in s.messages_between(range.start, range.end, after, Some(through))? {
             if let Some(m) = s.message(id)? {
-                if !skipped.contains(&m.folder_id) && is_newsletter(&m) {
+                if !skipped.contains(&m.folder_id)
+                    && is_newsletter(&m)
+                    && !listed.contains(&entry_key(&m))
+                {
                     found.push(m);
                 }
             }
@@ -288,6 +317,7 @@ pub async fn build_digest<L: Lease>(
             },
             subject: m.subject.clone(),
             summary,
+            key: entry_key(m),
         }));
     store
         .lock()
