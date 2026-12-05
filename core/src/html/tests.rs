@@ -2710,6 +2710,20 @@ fn the_strict_option_keeps_late_rules_from_revealing_images() {
             assert!(!c.html.contains(bad), "{sheet}: {}", c.html);
         }
     }
+    // Nor can it take the picture away on screen and leave it to load on paper.
+    for sheet in [
+        "@media screen{.w{background-image:none}} .w{background:url(https://t.example/p)}",
+        "@media screen{.w{background:red}} .w{background:url(https://t.example/p)}",
+        "@media screen{.w{list-style:none;border-image:none}} .w{list-style-image:url(https://t.example/p)}",
+    ] {
+        let c = strict(&format!("<style>{sheet}</style><div class=w>x</div>"), true);
+        assert!(!c.html.contains("@media screen{.w{"), "{sheet}: {}", c.html);
+    }
+    let c = strict(
+        "<style>@media screen{.w{background-image:none!important}}</style><div class=w style=\"background:url(https://t.example/p)\">x</div>",
+        true,
+    );
+    assert!(!c.html.contains("background-image:none"), "{}", c.html);
     // What only recolours stays.
     let c = strict(
         "<style>a:hover{color:red;opacity:0.5;box-shadow:0 0 1px #000;font-weight:bold}</style>",

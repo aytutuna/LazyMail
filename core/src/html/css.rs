@@ -613,8 +613,12 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
         if self.cx.strict && self.cx.lazy_rule && !paints_only(&name) {
             return Ok(None);
         }
-        // What a screen rule hides on screen shows again on paper, where it would load.
-        if self.cx.strict && self.cx.screen_rule && stops_rendering(&name) {
+        // What a screen rule hides or takes away on screen shows again on paper, where it would
+        // load. A screen rule that names its own picture stays; that picture loads with the page.
+        if self.cx.strict
+            && self.cx.screen_rule
+            && (stops_rendering(&name) || image_property(&name) && web.is_empty())
+        {
             return Ok(None);
         }
         if !web.is_empty() {
