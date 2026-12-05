@@ -91,6 +91,15 @@ public class SettingsModelTests
     }
 
     [Fact]
+    public void LateImagesAreBlockedOnlyWhenTheCoreWroteOn()
+    {
+        Assert.False(MailPrefs.BlockLazyImages(null));
+        Assert.False(MailPrefs.BlockLazyImages(new Dictionary<string, string>()));
+        Assert.False(MailPrefs.BlockLazyImages(new Dictionary<string, string> { [SyncedKeys.BlockLazyImages] = "true" }));
+        Assert.True(MailPrefs.BlockLazyImages(new Dictionary<string, string> { [SyncedKeys.BlockLazyImages] = "on" }));
+    }
+
+    [Fact]
     public void MarkReadFallsBackToTheDelay()
     {
         Assert.Equal(MarkRead.Delay, MarkRead.Parse(null));

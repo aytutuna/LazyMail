@@ -11,6 +11,7 @@ static class SyncedKeys
     public const string WriteFormat = "mail.writeFormat";
     public const string PastePlain = "mail.pastePlain";
     public const string NotifyRules = "notify.rules";
+    public const string BlockLazyImages = "privacy.block_lazy_images";
     const string NotifyAccountPrefix = "notify.account.";
 
     // By address: the core's account ids are made up per device, so another PC would not find the setting.
@@ -29,6 +30,10 @@ static class MailPrefs
 
     public static string MarkRead(IReadOnlyDictionary<string, string>? values) =>
         LazyMail.MarkRead.Parse(values?.GetValueOrDefault(SyncedKeys.MarkRead));
+
+    // Written as "on" by the core's own accessor, which is also the one that sets it.
+    public static bool BlockLazyImages(IReadOnlyDictionary<string, string>? values) =>
+        values?.GetValueOrDefault(SyncedKeys.BlockLazyImages) == "on";
 }
 
 static class MarkRead
