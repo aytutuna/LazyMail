@@ -196,8 +196,8 @@ pub fn role_of(f: &RemoteFolder) -> Option<&'static str> {
         }
     }
     // A folder of the person's own, such as "Clients/Trash", is not the Trash because of its
-    // name. Servers that keep everything under INBOX (INBOX.Trash) still count as top level.
-    if depth(f) > 0 && !under_inbox(f) {
+    // name. Servers that keep everything under INBOX (INBOX.Trash) count INBOX as the top.
+    if depth(f) > usize::from(under_inbox(f)) {
         return None;
     }
     let last = match &f.delimiter {
@@ -382,6 +382,9 @@ mod tests {
         let mut under = folder("INBOX.Trash", &[]);
         under.delimiter = Some(".".into());
         assert_eq!(role_of(&under), Some("trash"));
+        let mut deeper = folder("INBOX.Clients.Archive", &[]);
+        deeper.delimiter = Some(".".into());
+        assert_eq!(role_of(&deeper), None);
         // The delimiter decides what nests: a slash is part of the name here.
         let mut dotted = folder("Old/Archive", &[]);
         dotted.delimiter = Some(".".into());
