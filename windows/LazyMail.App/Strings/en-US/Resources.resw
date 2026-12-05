@@ -533,6 +533,7 @@
   <data name="FirstRunOrganizeModelFailed" xml:space="preserve"><value>The model for this computer could not be downloaded: {0} Organize waits until it is installed; Settings > AI offers the download again.</value></data>
   <data name="TodayModelTitle" xml:space="preserve"><value>Model on this computer</value></data>
   <data name="TodayModelRunning" xml:space="preserve"><value>The model is downloading. AI tasks start using it once it is installed.</value></data>
+  <data name="FirstRunModelInterrupted" xml:space="preserve"><value>the app was closed before it finished.</value></data>
   <data name="TodayModelFailed" xml:space="preserve"><value>The model could not be downloaded: {0}</value></data>
   <data name="FirstRunOrganizeOpen" xml:space="preserve"><value>Open Organize</value></data>
   <data name="FirstRunOrganizeLater" xml:space="preserve"><value>Not now</value></data>

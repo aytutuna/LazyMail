@@ -93,6 +93,7 @@ public partial class App : Application
             settings.Set(LocalKeys.FirstRunAi, flow.Ai.ToString());
             if (!flow.Active) settings.Set(LocalKeys.FirstRunDone, true);
         });
+        await ResumeFirstRun(host, firstRun);
         window = new MainWindow(host, settings, firstRun);
         async void Announce(CoreEvent e)
         {
@@ -133,6 +134,28 @@ public partial class App : Application
 #if FIXTURE
         Fixture.ShowTools(host, demo);
 #endif
+    }
+
+    // What a restart can have cut short: the cloud allowance is written after the step is saved, and
+    // the model download only lives in memory. Both are cheap to check again.
+    static async Task ResumeFirstRun(CoreHost host, FirstRunFlow flow)
+    {
+        if (!flow.Active) return;
+        try
+        {
+            await flow.ApplyAfterAccount((id, on) => host.Write(SettingsSection.AiQueue, core => core.AiSetAccountAllowsCloud(id, on)));
+            if (flow.Ai != AiChoice.Local) return;
+            var tier = await host.Read(core => core.AiRecommendedTier());
+            var models = await host.Read(core => core.AiModels());
+            if (FirstRunSection.RecommendedModel(tier, models) is not { } main) return;
+            var engines = await host.Read(core => core.AiTaskEngines());
+            var engineSet = AiSection.Tasks.All(task => engines.Any(e => e.Task == task && e.EngineId == "builtin"));
+            if (flow.ModelInterrupted(main.Installed, engineSet)) host.ModelFetch.Fail(Strings.Get("FirstRunModelInterrupted"));
+        }
+        catch (CoreException)
+        {
+            // The first run shows what is missing once its screens read the core again.
+        }
     }
 
     internal void UseTray(bool on)
