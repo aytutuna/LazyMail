@@ -13,8 +13,9 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use lazymail_core::{
     AccountSetup, AccountStatus, ConnectionSecurity, Core, CoreEvent, DevKey, EventListener,
-    FlagSet, MailAddress, MailView, MessageSummary, OutgoingMessage, ProviderKind, SearchRequest,
-    ServerConfig, SettingsSetup, ThreadSummary, TokenFailure, TokenProvider, TokenResource,
+    FlagSet, JoinRequest, MailAddress, MailView, MessageSummary, OutgoingMessage, ProviderKind,
+    SearchRequest, ServerConfig, SettingsSetup, ThreadSummary, TokenFailure, TokenProvider,
+    TokenResource,
 };
 
 #[derive(Parser)]
@@ -290,6 +291,8 @@ enum DevicesCmd {
     },
     /// On a device with the key: who is asking to join
     Requests,
+    /// The requests already read, without opening the settings folder
+    KnownRequests,
     /// On a device with the key: answer a request
     Offer {
         request: String,
@@ -980,6 +983,22 @@ fn confirm_keep(stay: &[lazymail_core::DeviceInfo], yes: bool) -> bool {
     yes
 }
 
+fn print_join_requests(requests: Vec<JoinRequest>) {
+    for r in requests {
+        let alike = if r.look_alike {
+            "  (another request has the same name)"
+        } else {
+            ""
+        };
+        let removed = if r.was_removed {
+            "  (removed earlier)"
+        } else {
+            ""
+        };
+        println!("{}  {}  {}{alike}{removed}", r.nonce, r.name, r.device_id);
+    }
+}
+
 fn devices(core: &Core, cmd: DevicesCmd) -> Result<(), Failure> {
     match cmd {
         DevicesCmd::List => {
@@ -1022,21 +1041,8 @@ fn devices(core: &Core, cmd: DevicesCmd) -> Result<(), Failure> {
             }
         }
         DevicesCmd::Finish { device, code } => core.finish_join(device, code)?,
-        DevicesCmd::Requests => {
-            for r in core.join_requests()? {
-                let alike = if r.look_alike {
-                    "  (another request has the same name)"
-                } else {
-                    ""
-                };
-                let removed = if r.was_removed {
-                    "  (removed earlier)"
-                } else {
-                    ""
-                };
-                println!("{}  {}  {}{alike}{removed}", r.nonce, r.name, r.device_id);
-            }
-        }
+        DevicesCmd::Requests => print_join_requests(core.join_requests()?),
+        DevicesCmd::KnownRequests => print_join_requests(core.known_join_requests()?),
         DevicesCmd::Offer { request } => core.offer_join(request)?,
         DevicesCmd::Code { request } => {
             println!("{}", core.join_code(request)?.unwrap_or_default())
