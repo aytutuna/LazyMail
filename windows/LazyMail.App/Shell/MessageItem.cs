@@ -114,11 +114,15 @@ sealed class MessageItem : UserControl
         body.Visibility = Visibility.Visible;
         try
         {
-            var (message, html) = await host.Read(c => (c.Message(accountId, Summary.Id), c.MessageHtml(accountId, Summary.Id, false, false)));
+            var (message, html, blockLate) = await host.Read(c =>
+            {
+                var strict = BlockLate(c);
+                return (c.Message(accountId, Summary.Id), c.MessageHtml(accountId, Summary.Id, false, strict), strict);
+            });
             if (!Expanded || mine != load) return;
             failure.Visibility = Visibility.Collapsed;
             ShowFiles(message, html.InlineAttachments);
-            view = new MailView();
+            view = new MailView { AllowedContent = async () => ToContent(await host.Read(c => c.MessageHtml(accountId, Summary.Id, true, blockLate)), blockLate) };
             view.LinkRequested += d => LinkRequested?.Invoke(d);
             var secondary = (Brush)Application.Current.Resources["AlazyTextSecondary"];
             var fromLine = new TextBlock
@@ -152,7 +156,7 @@ sealed class MessageItem : UserControl
             Grid.SetRow(view, 2);
             view.Margin = new Thickness(0, 8, 0, 0);
             body.Children.Add(view);
-            await view.Show(ToContent(html));
+            await view.Show(ToContent(html, blockLate));
             if (Expanded && mine == load) await StartReadingOnce();
         }
         catch (Exception)
@@ -182,11 +186,24 @@ sealed class MessageItem : UserControl
     }
 
     // The email as the view wants it. A message with no HTML part comes from the core as its text in HTML, with links.
-    internal static MailContent ToContent(MessageHtml html)
+    internal static MailContent ToContent(MessageHtml html, bool blockLate)
     {
         var page = html.Html ?? "";
         var links = html.Links.Select(l => new MailLink(l.Url, l.Text, l.Mismatch)).ToList();
-        return new MailContent(page, links, (int)html.RemoteImages, html.OwnColours);
+        return new MailContent(page, links, (int)html.RemoteImages, html.OwnColours, html.ImageAddresses, (int)html.Trackers, blockLate);
+    }
+
+    // The strict reading of the synced Privacy setting; off while the settings cannot be read.
+    static bool BlockLate(Core core)
+    {
+        try
+        {
+            return core.BlockLazyImagesOn();
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     void ShowFiles(MessageDetail message, IReadOnlyCollection<long> inline)

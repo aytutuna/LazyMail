@@ -27,8 +27,11 @@ sealed class MailView : UserControl
 
     WebView2 view = new();
     readonly RequestPolicy policy = RequestPolicy.ForMail();
-    readonly StackPanel notice = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(8, 4, 8, 4), Visibility = Visibility.Collapsed };
+    readonly StackPanel notice = new() { Spacing = 4, Margin = new Thickness(8, 4, 8, 4), Visibility = Visibility.Collapsed };
+    readonly StackPanel imagesRow = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
     readonly TextBlock noticeText = new() { VerticalAlignment = VerticalAlignment.Center };
+    readonly Button allow = new() { Content = Strings.Get("MailAllowImages") };
+    readonly TextBlock trackerText = new() { Visibility = Visibility.Collapsed };
     readonly Expander links = new() { Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(8, 0, 8, 4) };
     readonly StackPanel linkRows = new() { Spacing = 6 };
     readonly bool check;
@@ -60,7 +63,16 @@ sealed class MailView : UserControl
     public MailView(bool check = false)
     {
         this.check = check;
-        notice.Children.Add(noticeText);
+        // The check runs without the app's styles.
+        if (Application.Current.Resources.TryGetValue("AlazyQuietButton", out var quiet) && quiet is Style style) allow.Style = style;
+        AutomationProperties.SetName(allow, Strings.Get("MailAllowImages"));
+        AutomationProperties.SetAutomationId(allow, "AllowImages");
+        AutomationProperties.SetAutomationId(trackerText, "TrackersRemoved");
+        allow.Click += async (_, _) => await AllowFromCore();
+        imagesRow.Children.Add(noticeText);
+        imagesRow.Children.Add(allow);
+        notice.Children.Add(imagesRow);
+        notice.Children.Add(trackerText);
         HookView();
         ActualThemeChanged += (_, _) => Refresh();
         // A view that leaves the tree gives its browser process back; it is not shown again.
@@ -234,6 +246,28 @@ sealed class MailView : UserControl
         links.Visibility = list.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    // Asks the core for the email with its remote images kept, once the person pressed Allow.
+    public Func<Task<MailContent>>? AllowedContent { get; set; }
+
+    async Task AllowFromCore()
+    {
+        if (mail is null || AllowedContent is null) return;
+        var shownMail = mail;
+        try
+        {
+            var allowedMail = await AllowedContent();
+            // Another email was shown, or the view was closed, while the core was answering.
+            if (closed || !ReferenceEquals(mail, shownMail)) return;
+            mail = allowedMail;
+            ShowLinks(allowedMail.Links);
+            AllowImages();
+        }
+        catch (Exception)
+        {
+            ShowFailure();
+        }
+    }
+
     // The email loads again with the sources of its remote images in the policy.
     public void AllowImages()
     {
@@ -320,7 +354,9 @@ sealed class MailView : UserControl
                 return;
             }
             var document = ++lastId;
-            var address = policy.Open(document, imagesAllowed ? ImageUrls.Find(mail!.Html) : []);
+            var address = imagesAllowed
+                ? policy.Open(document, mail!.ImageAddresses ?? [], mail.BlockLate)
+                : policy.Open(document, []);
             page = MailPage.Build(mail!, ActualTheme == ElementTheme.Dark, zoom, document);
             var died = failure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             // An id of 0 is never a navigation's, so a late event of an earlier one cannot match.
@@ -381,18 +417,26 @@ sealed class MailView : UserControl
         await web.Profile.ClearBrowsingDataAsync(CoreWebView2BrowsingDataKinds.Cookies | CoreWebView2BrowsingDataKinds.DiskCache);
     }
 
-    // The notice above the email: the failure, or how many images were left out.
+    // The notice above the email: the failure, or the images left out with the button that allows
+    // them, and the tracking pixels taken out.
     void ShowNotice()
     {
         if (failedNotice)
         {
             noticeText.Text = Strings.Get("MailViewFailed");
+            noticeText.Visibility = Visibility.Visible;
+            allow.Visibility = Visibility.Collapsed;
+            trackerText.Visibility = Visibility.Collapsed;
             notice.Visibility = Visibility.Visible;
             return;
         }
-        var remote = mail?.RemoteImages ?? 0;
-        noticeText.Text = string.Format(Strings.Get("MailImagesBlocked"), remote);
-        notice.Visibility = remote > 0 && !imagesAllowed ? Visibility.Visible : Visibility.Collapsed;
+        var hidden = (mail?.RemoteImages ?? 0) > 0 && !imagesAllowed;
+        noticeText.Text = Strings.Get("MailImagesHidden");
+        noticeText.Visibility = allow.Visibility = hidden ? Visibility.Visible : Visibility.Collapsed;
+        var trackers = mail?.Trackers ?? 0;
+        trackerText.Text = string.Format(Strings.Get(trackers == 1 ? "MailTrackerRemoved" : "MailTrackersRemoved"), trackers);
+        trackerText.Visibility = trackers > 0 ? Visibility.Visible : Visibility.Collapsed;
+        notice.Visibility = hidden || trackers > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     void ShowFailure()
@@ -466,7 +510,9 @@ sealed class MailView : UserControl
         web.WebResourceRequested += OnRequest;
         web.NavigationCompleted += (_, e) =>
         {
-            if (e.NavigationId == navigation) loaded?.TrySetResult(e.IsSuccess);
+            if (e.NavigationId != navigation) return;
+            policy.PageLoaded();
+            loaded?.TrySetResult(e.IsSuccess);
         };
         // The other kinds (a GPU or utility process) leave the page working.
         web.ProcessFailed += (_, e) =>

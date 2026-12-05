@@ -262,31 +262,49 @@ public class RequestPolicyTests
     }
 
     [Fact]
-    public void FindsTheImageAddressesOfAnEmail()
+    public void TheSourcesComeFromTheCoresAddressesOnly()
     {
-        var html = """
-            <img src="https://a.example.com/x.png"><img srcset="https://b.example.com/1.png 1x, https://c.example.com:8443/2.png 2x">
-            <td background='http://127.0.0.1:5000/bg'><div style="background:url(https://d.example.com/p?a=1&amp;b=2)"></div>
-            <style>.x { background: url("https://e.example.com/q.png"); }</style>
-            """;
-        var sources = ImageUrls.Find(html).Select(ImageSource.From).OfType<ImageSource>().Select(s => s.ToString()).ToArray();
-        Assert.Equal(
-            ["https://a.example.com", "https://b.example.com", "https://c.example.com:8443", "http://127.0.0.1:5000", "https://d.example.com", "https://e.example.com"],
-            sources);
-    }
-
-    [Fact]
-    public void ReadsProtocolRelativeImageAddressesAsHttps()
-    {
-        var html = """<img src="//cdn.example.com/x.png"><div style="background:url(//bg.example.com/p.png)"></div><a href="https://x.example.com/a//b">t</a>""";
-        var sources = ImageUrls.Find(html).Select(ImageSource.From).OfType<ImageSource>().Select(s => s.ToString()).ToArray();
-        Assert.Equal(["https://cdn.example.com", "https://bg.example.com", "https://x.example.com"], sources);
+        var policy = MailWith("https://a.example.com/x.png", "https://c.example.com:8443/2.png", "https://[2001:db8::1]:9000/p.gif");
+        Assert.Contains("img-src cid: data: https://a.example.com https://c.example.com:8443 https://[2001:db8::1]:9000;", policy.HeaderPolicy());
+        Assert.False(policy.Permits(new Uri("https://b.example.com/1.png"), RequestContext.Image));
     }
 
     [Fact]
     public void AnAddressThatCannotBeASourceIsLeftOut()
     {
-        var html = """<img src="http://tracker.example.com/x.png"><img src="data:image/png;base64,AAAA">""";
-        Assert.Empty(ImageUrls.Find(html).Select(ImageSource.From).OfType<ImageSource>());
+        var policy = MailWith("http://tracker.example.com/x.png", "data:image/png;base64,AAAA", "//cdn.example.com/x.png");
+        Assert.Empty(policy.Allowed);
+        Assert.Contains("img-src cid: data:;", policy.HeaderPolicy());
+    }
+
+    [Fact]
+    public void AllowedImagesLoadAfterThePageLoadedWhenLateLoadsAreNotBlocked()
+    {
+        var policy = RequestPolicy.ForMail();
+        policy.Open(1, ["https://img.example.com/a.png"]);
+        policy.PageLoaded();
+        Assert.True(policy.Permits(new Uri("https://img.example.com/hover.png"), RequestContext.Image));
+    }
+
+    [Fact]
+    public void WithLateLoadsBlockedAnImageStartedAfterThePageLoadedIsRefused()
+    {
+        var policy = RequestPolicy.ForMail();
+        var page = policy.Open(1, ["https://img.example.com/a.png"], blockLate: true);
+        var image = new Uri("https://img.example.com/a.png");
+        Assert.True(policy.Permits(image, RequestContext.Image));
+        policy.PageLoaded();
+        Assert.False(policy.Permits(image, RequestContext.Image));
+        Assert.True(policy.Permits(page, RequestContext.Document));
+    }
+
+    [Fact]
+    public void OpeningTheEmailAgainLetsItsImagesLoadAgain()
+    {
+        var policy = RequestPolicy.ForMail();
+        policy.Open(1, ["https://img.example.com/a.png"], blockLate: true);
+        policy.PageLoaded();
+        policy.Open(2, ["https://img.example.com/a.png"], blockLate: true);
+        Assert.True(policy.Permits(new Uri("https://img.example.com/a.png"), RequestContext.Image));
     }
 }

@@ -57,6 +57,7 @@ public partial class App : Application
     {
         await NoPolicyHeader();
         await OneAllowedImage();
+        await HoverImages();
         await Links();
         await SizeAndTheme();
         await EditorPage();
@@ -129,7 +130,7 @@ public partial class App : Application
         using var a = new Listener();
         var view = new MailView(check: true);
         stage.Children.Add(view);
-        await view.Show(new MailContent(FromAllowedHost(a.Port), [], 1, false));
+        await view.Show(AllowedMail(a.Port));
         await Task.Delay(3000);
         Expect(view.NoticeShown, "the notice about blocked images is shown");
         Expect(a.Total == 0, $"nothing reached the host before the images were allowed (got {string.Join(", ", a.Paths)})");
@@ -142,6 +143,63 @@ public partial class App : Application
         Expect(view.Seen.Where(s => s.Uri.EndsWith("/allowed.png")).All(s => s.Context == RequestContext.Image) && view.Seen.Any(s => s.Uri.EndsWith("/allowed.png")),
             "the filter saw the image as an image");
         stage.Children.Remove(view);
+    }
+
+    // With the strict reading on, an image that starts after the page has loaded is refused whatever
+    // the style sheet says; with it off, the same hover rule does fetch its picture. The second half
+    // is what shows the mouse really hovered; when it did not, the report says the first half was empty.
+    async Task HoverImages()
+    {
+        using var a = new Listener();
+        var strict = new MailView(check: true);
+        stage.Children.Add(strict);
+        await strict.Show(HoverMail(a.Port, blockLate: true));
+        strict.AllowImages();
+        Expect(await WaitFor(() => a.Hits("/allowed.png") == 1), "the image of the page loaded with the strict reading on");
+        await HoverOver(strict);
+        await Task.Delay(1500);
+        Expect(a.Hits("/hover.png") == 0, "the hover picture was never fetched with the strict reading on");
+        stage.Children.Remove(strict);
+
+        using var b = new Listener();
+        var open = new MailView(check: true);
+        stage.Children.Add(open);
+        await open.Show(HoverMail(b.Port, blockLate: false));
+        open.AllowImages();
+        Expect(await WaitFor(() => b.Hits("/allowed.png") == 1), "the image of the page loaded with the strict reading off");
+        await HoverOver(open);
+        if (await WaitFor(() => b.Hits("/hover.png") == 1, 3000))
+            Expect(strict.Seen.Any(s => s.Uri.EndsWith("/hover.png")), "the strict view was asked for the hover picture and refused it");
+        else
+            report.Add("skip: the hover did not reach the page, so the strict reading was not tested against it");
+        stage.Children.Remove(open);
+    }
+
+    async Task HoverOver(MailView view)
+    {
+        var at = view.TransformToVisual(null).TransformPoint(new Windows.Foundation.Point(60, 60));
+        var scale = view.XamlRoot.RasterizationScale;
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(host!);
+        var origin = new NativeMouse.Point();
+        NativeMouse.ClientToScreen(hwnd, ref origin);
+        NativeMouse.SetForegroundWindow(hwnd);
+        NativeMouse.SetCursorPos(origin.X + (int)(at.X * scale), origin.Y + (int)(at.Y * scale));
+        await Task.Delay(200);
+        NativeMouse.mouse_event(0x0001, 2, 2, 0, UIntPtr.Zero);
+        await Task.Delay(300);
+    }
+
+    static MailContent AllowedMail(int port) =>
+        new(FromAllowedHost(port), [], 1, false, [$"http://127.0.0.1:{port}/allowed.png"]);
+
+    static MailContent HoverMail(int port, bool blockLate)
+    {
+        var a = $"http://127.0.0.1:{port}";
+        var html = $$"""
+            <style>.h { height: 120px; background: #eee; } .h:hover { background-image: url({{a}}/hover.png); }</style>
+            <img src="{{a}}/allowed.png"><div class="h">hover here</div>
+            """;
+        return new MailContent(html, [], 2, false, [$"{a}/allowed.png", $"{a}/hover.png"], 0, blockLate);
     }
 
     // A clicked link reaches the host's handler by its number and nothing goes to the real address.
@@ -295,7 +353,7 @@ public partial class App : Application
         var images = new MailView(check: true);
         stage.Children.Add(images);
         await images.Show(new MailContent("<p>first</p>", [], 0, false));
-        var pending = images.Show(new MailContent(FromAllowedHost(a.Port), [], 1, false));
+        var pending = images.Show(AllowedMail(a.Port));
         images.AllowImages();
         images.Zoom = 2;
         Expect(await Task.WhenAny(pending, Task.Delay(15000)) == pending, "Show returned when the images were allowed while it was loading");
@@ -385,7 +443,7 @@ public partial class App : Application
     async Task CookiesStayWithTheEmail()
     {
         using var a = new Listener();
-        var content = new MailContent(FromAllowedHost(a.Port), [], 1, false);
+        var content = AllowedMail(a.Port);
         var url = $"http://127.0.0.1:{a.Port}/";
         var one = new MailView(check: true);
         stage.Children.Add(one);
@@ -443,7 +501,7 @@ public partial class App : Application
             jar.AddOrUpdateCookie(cookie);
         }
         SetCookie();
-        await two.Show(new MailContent(FromAllowedHost(a.Port), [], 1, false));
+        await two.Show(AllowedMail(a.Port));
         Expect((await jar.GetCookiesAsync(url)).Count == 1, "the first view keeps its cookie when the second view wipes its own profile");
 
         // After the second view has wiped its profile and before its image is asked for.

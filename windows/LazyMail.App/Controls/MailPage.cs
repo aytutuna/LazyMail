@@ -8,8 +8,17 @@ sealed record MailLink(string Address, string Text, bool Mismatch = false);
 
 // An email as the plain inputs the view needs: the cleaned HTML, its links (the HTML points at
 // /l/<n> for the n-th; the page rewrites that to /l/<document>/<n>), the number of remote images left out, and whether the email sets its own
-// colours.
-sealed record MailContent(string Html, IReadOnlyList<MailLink> Links, int RemoteImages, bool OwnColours);
+// colours. ImageAddresses is where the images load from, as the core listed them for the allowed page;
+// the policy takes its sources from these and from nothing else. Trackers is the pixels the core
+// removed. BlockLate is the strict reading: an image that starts after the page has loaded is refused.
+sealed record MailContent(
+    string Html,
+    IReadOnlyList<MailLink> Links,
+    int RemoteImages,
+    bool OwnColours,
+    IReadOnlyList<string>? ImageAddresses = null,
+    int Trackers = 0,
+    bool BlockLate = false);
 
 static class MailPage
 {

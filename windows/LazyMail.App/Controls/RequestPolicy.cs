@@ -50,19 +50,6 @@ readonly record struct ImageSource(string Scheme, string Host, int Port)
 // The kinds of request the web view reports, named as WebView2 names them.
 public enum RequestContext { Other, Document, Stylesheet, Image, Media, Font, Script, XmlHttpRequest, Fetch, TextTrack, EventSource, Websocket, Manifest, SignedExchange, Ping, CspViolationReport }
 
-// The image sources an email asks for, found in its markup and CSS. This reads every web address
-// in the text (protocol-relative ones too), which also takes in ones that are only shown as text; that does no harm, because a
-// source only ever lets that host answer image requests.
-static partial class ImageUrls
-{
-    [GeneratedRegex(@"(?:https?:|(?<![\w/:.-]))//[^\s""'<>()\\]+", RegexOptions.IgnoreCase)]
-    private static partial Regex Address();
-
-    // A protocol-relative address is https, as it is for the web view.
-    public static IEnumerable<string> Find(string html) =>
-        Address().Matches(html).Select(m => m.Value.StartsWith("//") ? "https:" + m.Value : m.Value);
-}
-
 // What a web view may fetch and how its pages are served. The app's own view (the editor) loads
 // its files from one host and nothing remote. A mail view shows one email from memory at /m/<n>,
 // may fetch the images the person allowed for it and nothing else, and meets its links as
@@ -74,6 +61,8 @@ sealed class RequestPolicy
 
     readonly string host;
     ImageSource[] allowed = [];
+    bool blockLate;
+    bool pageLoaded;
     string document = "";
     string links = "/l/";
 
@@ -85,15 +74,21 @@ sealed class RequestPolicy
 
     public IReadOnlyList<ImageSource> Allowed => allowed;
 
-    // Starts the email with this number and the remote image addresses the person allowed for
-    // it, and returns the address it is served at.
-    public Uri Open(int id, IEnumerable<string> imageUrls)
+    // Starts the email with this number and the image addresses the core listed for it once the
+    // person allowed them, and returns the address it is served at. With blockLate the allowed
+    // sources stop answering once the page has loaded.
+    public Uri Open(int id, IEnumerable<string> imageAddresses, bool blockLate = false)
     {
-        allowed = imageUrls.Select(ImageSource.From).OfType<ImageSource>().Distinct().ToArray();
+        allowed = imageAddresses.Select(ImageSource.From).OfType<ImageSource>().Distinct().ToArray();
+        this.blockLate = blockLate;
+        pageLoaded = false;
         document = $"/m/{id}";
         links = $"/l/{id}/";
         return new Uri($"https://{MailHost}{document}");
     }
+
+    // The email's page has finished loading; with blockLate, images that start after this are refused.
+    public void PageLoaded() => pageLoaded = true;
 
     public bool IsOwn(Uri uri) =>
         uri.Scheme == Uri.UriSchemeHttps && string.Equals(uri.Host, host, StringComparison.OrdinalIgnoreCase);
@@ -104,7 +99,7 @@ sealed class RequestPolicy
     {
         if (IsOwn(uri))
             return host == AppHost || (context == RequestContext.Document && uri.AbsolutePath == document);
-        return context == RequestContext.Image && allowed.Any(s => s.Matches(uri));
+        return context == RequestContext.Image && !(blockLate && pageLoaded) && allowed.Any(s => s.Matches(uri));
     }
 
     // A navigation to /l/<m>/<n> is the person following the n-th link of the email now open, as

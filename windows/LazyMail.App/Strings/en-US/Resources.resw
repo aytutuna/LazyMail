@@ -240,7 +240,8 @@
   <data name="MailMarkReadDelay" xml:space="preserve"><value>After it has been open for a second</value></data>
   <data name="MailMarkReadNow" xml:space="preserve"><value>As soon as it opens</value></data>
   <data name="MailMarkReadNever" xml:space="preserve"><value>Never</value></data>
-  <data name="SettingsImagesBlocked" xml:space="preserve"><value>Images from the web are blocked.</value></data>
+  <data name="SettingsImagesBlocked" xml:space="preserve"><value>Images from the web stay hidden until you allow them for an email.</value></data>
+  <data name="PrivacyBlockLazyImages" xml:space="preserve"><value>Block images that load on hover, click or print</value></data>
   <data name="MailWriting" xml:space="preserve"><value>Writing</value></data>
   <data name="MailWriteFormat" xml:space="preserve"><value>New messages are written in</value></data>
   <data name="MailWriteRich" xml:space="preserve"><value>Rich text</value></data>
@@ -271,7 +272,10 @@
   <data name="LinkPromptOpen" xml:space="preserve"><value>Open</value></data>
   <data name="LinkPromptCancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="MailViewName" xml:space="preserve"><value>Message</value></data>
-  <data name="MailImagesBlocked" xml:space="preserve"><value>Images from the web are blocked ({0})</value></data>
+  <data name="MailImagesHidden" xml:space="preserve"><value>Images are hidden to protect your privacy</value></data>
+  <data name="MailAllowImages" xml:space="preserve"><value>Allow images</value></data>
+  <data name="MailTrackerRemoved" xml:space="preserve"><value>{0} tracker removed</value></data>
+  <data name="MailTrackersRemoved" xml:space="preserve"><value>{0} trackers removed</value></data>
   <data name="MailLinks" xml:space="preserve"><value>Links ({0})</value></data>
   <data name="MailLinkMismatch" xml:space="preserve"><value>The text shown names a different site than the address</value></data>
   <data name="MailViewFailed" xml:space="preserve"><value>This message cannot be shown. Close Alazy and start it again.</value></data>
