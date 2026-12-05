@@ -142,7 +142,7 @@ public class RulesTests
             new ActionUndoRow(12, ActionKind.LabelRemove, 6, 1, 100, 900),
         };
         var organizer = new[] { new UndoRun(7, 12, 3, 200) };
-        var rules = new[] { new RuleUndoRow(21, "rule-flags", 400, 900), new RuleUndoRow(22, "undo-imap-move", 50, 900) };
+        var rules = new[] { new RuleUndoRow(21, "rule-flags", 8, 400, 900), new RuleUndoRow(22, "undo-imap-move", 0, 50, 900) };
         var items = UndoList.Merge(own, organizer, rules);
         Assert.Equal([400L, 300L, 200L, 100L, 50L], items.Select(i => i.Created));
         Assert.Equal(
@@ -152,6 +152,7 @@ public class RulesTests
         var run = items.Single(i => i.Source == UndoSource.Organizer);
         Assert.Equal((7L, 12u, 3u), (run.Id, run.Moves, run.Labels));
         Assert.Equal(5, items.Single(i => i.Key == "UndoOwnArchive").MessageId);
+        Assert.Equal(8, items.Single(i => i.Key == "UndoRuleFlags").MessageId);
     }
 
     [Fact]
