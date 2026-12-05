@@ -273,6 +273,7 @@
   <data name="LinkPromptCancel" xml:space="preserve"><value>Cancel</value></data>
   <data name="MailViewName" xml:space="preserve"><value>Message</value></data>
   <data name="MailImagesHidden" xml:space="preserve"><value>Images are hidden to protect your privacy</value></data>
+  <data name="MailImagesNotLoaded" xml:space="preserve"><value>Images could not be loaded. Try Allow images again.</value></data>
   <data name="MailAllowImages" xml:space="preserve"><value>Allow images</value></data>
   <data name="MailTrackerRemoved" xml:space="preserve"><value>{0} tracker removed</value></data>
   <data name="MailTrackersRemoved" xml:space="preserve"><value>{0} trackers removed</value></data>

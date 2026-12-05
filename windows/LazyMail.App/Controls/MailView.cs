@@ -52,6 +52,7 @@ sealed class MailView : UserControl
     TaskCompletionSource<bool>? loaded;
     TaskCompletionSource failure = new();
     bool failedNotice;
+    bool allowFailed;
     int renders;
     Task rendering = Task.CompletedTask;
     string page = "";
@@ -222,6 +223,7 @@ sealed class MailView : UserControl
         mail = content;
         imagesAllowed = false;
         failedNotice = false;
+        allowFailed = false;
         ShowNotice();
         ShowLinks(content.Links);
         await Render();
@@ -259,12 +261,16 @@ sealed class MailView : UserControl
             // Another email was shown, or the view was closed, while the core was answering.
             if (closed || !ReferenceEquals(mail, shownMail)) return;
             mail = allowedMail;
+            allowFailed = false;
             ShowLinks(allowedMail.Links);
             AllowImages();
         }
         catch (Exception)
         {
-            ShowFailure();
+            // The email on screen is still fine; only the images could not be fetched, so the button stays.
+            if (closed || !ReferenceEquals(mail, shownMail)) return;
+            allowFailed = true;
+            ShowNotice();
         }
     }
 
@@ -431,7 +437,7 @@ sealed class MailView : UserControl
             return;
         }
         var hidden = (mail?.RemoteImages ?? 0) > 0 && !imagesAllowed;
-        noticeText.Text = Strings.Get("MailImagesHidden");
+        noticeText.Text = Strings.Get(allowFailed ? "MailImagesNotLoaded" : "MailImagesHidden");
         noticeText.Visibility = allow.Visibility = hidden ? Visibility.Visible : Visibility.Collapsed;
         var trackers = mail?.Trackers ?? 0;
         trackerText.Text = string.Format(Strings.Get(trackers == 1 ? "MailTrackerRemoved" : "MailTrackersRemoved"), trackers);
