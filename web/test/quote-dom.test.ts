@@ -156,9 +156,12 @@ test("empty lines at the end go and a picture stays", { skip: !chrome }, async (
       const b = document.createElement("div");
       b.innerHTML = '<p>x</p><p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></p>';
       trimTrailingLines(b);
-      document.body.textContent = JSON.stringify([a.children.length, a.textContent, b.children.length]);`,
+      const c = document.createElement("div");
+      c.innerHTML = '<p>x</p><img src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><hr>';
+      trimTrailingLines(c);
+      document.body.textContent = JSON.stringify([a.children.length, a.textContent, b.children.length, c.children.length]);`,
   );
-  assert.deepEqual(JSON.parse(out), [1, "x", 2]);
+  assert.deepEqual(JSON.parse(out), [1, "x", 2, 3]);
 });
 
 // Decodes an 8-bit RGB or RGBA PNG into a function that tells whether a row is all white.

@@ -199,7 +199,7 @@ function boxQuotedParts(body: HTMLElement): void {
 }
 
 function isEmptyLine(n: ChildNode): boolean {
-  return n.nodeType === Node.TEXT_NODE ? (n.textContent ?? "").trim() === "" : n instanceof HTMLElement && n.textContent === "" && !n.querySelector("img, hr, table");
+  return n.nodeType === Node.TEXT_NODE ? (n.textContent ?? "").trim() === "" : n instanceof HTMLElement && n.textContent === "" && !n.matches("img, hr, table") && !n.querySelector("img, hr, table");
 }
 
 // Empty lines the person left at the end go out as nothing, apart from the one
