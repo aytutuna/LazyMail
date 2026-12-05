@@ -492,6 +492,11 @@ impl Core {
         self.run(self.shared.join_requests())
     }
 
+    /// Device with the key: the requests the last pull saw, without reading the mail server.
+    pub fn known_join_requests(&self) -> Result<Vec<JoinRequest>, CoreError> {
+        self.run(self.shared.known_join_requests())
+    }
+
     /// Device with the key: lets the new device see this one and its code.
     pub fn offer_join(&self, nonce: String) -> Result<(), CoreError> {
         self.run(self.shared.offer_join(&nonce))

@@ -504,6 +504,26 @@ mod tests {
     }
 
     #[test]
+    fn known_join_requests_do_not_read_the_folder() {
+        let (dir_a, dir_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (first, id) = core(dir_a.path(), "laptop");
+        first.seed_demo_mailbox(id, 1).unwrap();
+        let (second, id) = core(dir_b.path(), "phone");
+        let first = Arc::new(first);
+        second.join_demo_settings_of(id, first.clone()).unwrap();
+        second.request_join().unwrap();
+        assert!(first.known_join_requests().unwrap().is_empty());
+
+        let request = first.join_requests().unwrap().pop().unwrap();
+        let folder = first.shared.fixture.folder.lock().unwrap().clone().unwrap();
+        let before = folder.lists();
+        let known = first.known_join_requests().unwrap();
+        assert_eq!(known.len(), 1);
+        assert_eq!(known[0].nonce, request.nonce);
+        assert_eq!(folder.lists(), before);
+    }
+
+    #[test]
     fn a_settings_pass_reads_the_folder_once() {
         let (dir_a, dir_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let (first, id) = core(dir_a.path(), "laptop");
