@@ -57,6 +57,13 @@ public class RulesTests
     }
 
     [Fact]
+    public void A_rule_with_its_actions_in_another_order_is_not_offered_for_editing()
+    {
+        var rule = Rule(Conditions(["a"]), new RuleAction.Flag(), new RuleAction.Label("One"));
+        Assert.Null(RuleDraft.Of(rule));
+    }
+
+    [Fact]
     public void A_rule_with_a_comma_in_a_condition_is_not_offered_for_editing()
     {
         var rule = Rule(Conditions(["Invoice, March"]), new RuleAction.Flag());

@@ -62,6 +62,17 @@ sealed class RuleDraft
     {
         var kinds = rule.Actions.Select(a => a.GetType()).ToList();
         if (kinds.Distinct().Count() != kinds.Count) return null;
+        // The form writes actions in its own order, so a rule in another order would change on save.
+        var order = rule.Actions.Select(a => a switch
+        {
+            RuleAction.Label => 0,
+            RuleAction.Move => 1,
+            RuleAction.Flag => 2,
+            RuleAction.MarkRead => 3,
+            RuleAction.Notify => 4,
+            _ => 5,
+        }).ToList();
+        if (order.Zip(order.Skip(1), (a, b) => a > b).Any(x => x)) return null;
         // The form holds each list as text cut at commas, so an entry with one could not come back whole.
         var lists = new[] { rule.Conditions.From, rule.Conditions.To, rule.Conditions.Subject, rule.Conditions.Words };
         if (lists.SelectMany(l => l).Any(e => e.AsSpan().IndexOfAny(",\r\n") >= 0)) return null;
