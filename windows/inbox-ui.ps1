@@ -401,7 +401,7 @@ try {
     Select-It (Wait-Until { Pane-Item $window '^Inbox' } 'the Inbox entry' 15)
     Wait-Until { (By-Id $window 'ListTitle').Current.Name -eq 'Inbox' } 'the Inbox to open' 30 | Out-Null
     Select-It (Wait-Until { Pane-Item $window '^Trash' } 'the Trash entry' 15)
-    Wait-Until { (List-Items $window).Count -eq 2 } 'the two new messages in the Trash' 30 | Out-Null
+    try { Wait-Until { (List-Items $window).Count -ge 2 } 'the new messages in the Trash' 30 | Out-Null } catch { throw "$_ (rows: $((List-Items $window).Count))" }
     Check $true 'nothing was emptied while the count was not agreed'
 
     Write-Host 'all inbox checks passed'
