@@ -552,7 +552,7 @@ impl Writer {
     }
 
     /// The value as it is written, or nothing when the attribute goes.
-    fn value<'a>(&mut self, tag: &str, name: &QualName, value: &'a str) -> Option<Cow<'a, str>> {
+    fn value<'a>(&mut self, name: &QualName, value: &'a str) -> Option<Cow<'a, str>> {
         let link = matches!(&*name.local, "href" | "src" | "srcset");
         let cap = if link { MAX_LINK } else { MAX_VALUE };
         let mut value = Cow::Borrowed(value);
@@ -563,19 +563,17 @@ impl Writer {
         if value.len() > cap && !bounded && value.chars().any(|c| costly(c) || (style && c == '\\'))
         {
             self.cut = true;
-            if link {
-                // A dropped remote image address is left as a stand-in, so it is still counted.
-                let remote = tag == "img"
-                    && match &*name.local {
-                        "srcset" => super::srcset_remote(&value),
-                        "src" => super::is_remote(&value),
-                        _ => false,
-                    };
-                return remote.then_some(Cow::Borrowed("http://dropped.invalid/"));
+            // A cut address is left out whole, so it is neither counted nor listed.
+            if link || &*name.local == "background" {
+                return None;
             }
             let mut end = cap;
             while !value.is_char_boundary(end) {
                 end -= 1;
+            }
+            if style {
+                // A declaration cut in the middle could name an address the sender never wrote.
+                end = whole_declarations(&value[..end]);
             }
             value = Cow::Owned(value[..end].to_string());
         }
@@ -591,12 +589,21 @@ impl Writer {
         if attrs.len() > MAX_ATTRS {
             self.cut = true;
         }
+        let tracker = &*name.local == "img" && is_tracker(attrs);
         for a in attrs.iter().take(MAX_ATTRS) {
+            // Only this pass writes the marker.
+            if a.name.ns == ns!() && &*a.name.local == "data-tracker" {
+                continue;
+            }
+            if tracker && a.name.ns == ns!() && matches!(&*a.name.local, "src" | "srcset" | "style")
+            {
+                continue;
+            }
             if self.out.len() > self.limit {
                 self.cut = true;
                 break;
             }
-            let Some(value) = self.value(&name.local, &a.name, &a.value) else {
+            let Some(value) = self.value(&a.name, &a.value) else {
                 continue;
             };
             self.out.push(' ');
@@ -615,6 +622,9 @@ impl Writer {
             self.out.push_str("=\"");
             escape(&mut self.out, &value, true);
             self.out.push('"');
+        }
+        if tracker {
+            self.out.push_str(" data-tracker=\"\"");
         }
         self.out.push('>');
         self.run_len = 0;
@@ -727,15 +737,21 @@ fn write(dom: &Dom, opts: Opts, input: usize) -> (String, bool) {
 }
 
 /// The time one call may spend, shared by everything it does.
-pub(super) struct Budget(Instant);
+pub(super) struct Budget(Option<Instant>);
 
 impl Budget {
     pub(super) fn new() -> Budget {
-        Budget(Instant::now())
+        Budget(Some(Instant::now()))
+    }
+
+    /// For tests of the other limits, which a loaded machine would otherwise cut short.
+    #[cfg(test)]
+    pub(super) fn unlimited() -> Budget {
+        Budget(None)
     }
 
     fn spent(&self) -> bool {
-        self.0.elapsed() >= MAX_TIME
+        self.0.is_some_and(|start| start.elapsed() >= MAX_TIME)
     }
 }
 
@@ -808,4 +824,71 @@ pub(super) fn finish(html: &str) -> (String, bool) {
         marks: true,
     };
     run(html, None, opts)
+}
+
+/// A remote image that is a tracking pixel: 1 pixel or less across, or hidden by its own style.
+/// The writer leaves its address out and marks it, so it is counted and never kept or listed.
+fn is_tracker(attrs: &[Attribute]) -> bool {
+    let get = |name: &str| {
+        attrs
+            .iter()
+            .find(|a| a.name.ns == ns!() && &*a.name.local == name)
+            .map(|a| &*a.value)
+    };
+    let remote = get("src").is_some_and(|s| super::web_url(s).is_some())
+        || get("srcset").is_some_and(|s| !super::srcset_images(s, |_| true).1.is_empty());
+    remote
+        && (get("width").is_some_and(tiny)
+            || get("height").is_some_and(tiny)
+            || get("style").is_some_and(super::css::hides))
+}
+
+/// How much of the style is whole declarations: up to its last semicolon outside strings, comments
+/// and brackets.
+fn whole_declarations(style: &str) -> usize {
+    let (mut quote, mut depth, mut end) = (None, 0u32, 0);
+    let mut chars = style.char_indices().peekable();
+    while let Some((i, c)) = chars.next() {
+        match (quote, c) {
+            (_, '\\') => {
+                chars.next();
+            }
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '"' | '\'') => quote = Some(c),
+            (None, '/') if chars.next_if(|&(_, n)| n == '*').is_some() => {
+                match style[i + 2..].find("*/") {
+                    Some(n) => {
+                        let stop = i + 2 + n + 2;
+                        while chars.next_if(|&(j, _)| j < stop).is_some() {}
+                    }
+                    None => break,
+                }
+            }
+            (None, '(' | '[' | '{') => depth += 1,
+            (None, ')' | ']' | '}') => depth = depth.saturating_sub(1),
+            (None, ';') if depth == 0 => end = i + 1,
+            _ => {}
+        }
+    }
+    end
+}
+
+/// A width or height of 1 pixel or less, read as HTML reads a dimension: the leading number
+/// counts and whatever follows it is ignored, except that a percentage is not a pixel size and
+/// a value that does not start with a digit is no size at all.
+fn tiny(size: &str) -> bool {
+    let size = size.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let digits = size.bytes().take_while(u8::is_ascii_digit).count();
+    let mut end = digits;
+    if size[end..].starts_with('.') {
+        end += 1 + size[end + 1..]
+            .bytes()
+            .take_while(u8::is_ascii_digit)
+            .count();
+    }
+    if digits == 0 || size[end..].starts_with('%') {
+        return false;
+    }
+    size[..end].parse::<f32>().is_ok_and(|n| n <= 1.0)
 }

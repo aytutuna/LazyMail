@@ -673,7 +673,8 @@ pub struct LinkInfo {
     pub mismatch: bool,
 }
 
-/// An email made safe to show. Nothing in it loads from the network.
+/// An email made safe to show. Nothing in it loads from the network, except images on the web
+/// when the caller allowed them, and those only over https: http addresses are upgraded.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct MessageHtml {
     /// None when the email's body is not on this device. A text-only email comes as HTML too, with
@@ -682,8 +683,20 @@ pub struct MessageHtml {
     pub html: Option<String>,
     /// The text part, or the text of the HTML when the email has none.
     pub text: String,
-    /// Images, in the HTML and in its CSS, that are left out until the person allows them.
+    /// Images, in the HTML and in its CSS, that can load and are left out until the person allows
+    /// them (counted the same when they were allowed): one for each address in `image_addresses`
+    /// before it is listed once, or one per element for an image that names several. An address
+    /// the browser would not take as a web address (`https:page`, one with a user name), one on
+    /// the reader's own network, one too long to keep, and a declaration that holds one, are not
+    /// counted, nor are tracking pixels.
     pub remote_images: u32,
+    /// Tracking pixels dropped, whether or not images are allowed: remote images 1 pixel or less
+    /// across, or hidden by their own style. For a notice such as "3 trackers removed".
+    pub trackers: u32,
+    /// Where the counted images load from, `https://host/path` as the browser writes it, each
+    /// once, so the shell can allow those hosts before it asks for the images. Never lists a
+    /// tracking pixel.
+    pub image_addresses: Vec<String>,
     pub links: Vec<LinkInfo>,
     /// The email sets text or background colours of its own, so it is shown on a light page.
     pub own_colours: bool,

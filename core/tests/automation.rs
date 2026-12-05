@@ -110,7 +110,7 @@ fn the_demo_mailbox_has_folders_threads_attachments_and_html() {
         })
         .expect("an HTML message with a photo attached");
     let shown = core
-        .message_html(id.clone(), with_photo.summary.id)
+        .message_html(id.clone(), with_photo.summary.id, false, false)
         .unwrap();
     let photo = with_photo
         .attachments
@@ -738,6 +738,22 @@ fn undo_last_takes_back_a_label_when_that_was_the_latest_change() {
     let left = core.action_undo_rows(id).unwrap();
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].action, lazymail_core::ActionKind::Move);
+}
+
+#[test]
+fn blocking_lazy_images_is_off_until_turned_on() {
+    let dir = TempDir::new().unwrap();
+    let time = Time::now();
+    let (core, _id) = demo(&dir, &time, 5);
+    assert!(!core.block_lazy_images_on().unwrap());
+    core.set_block_lazy_images(true).unwrap();
+    assert!(core.block_lazy_images_on().unwrap());
+    core.set_block_lazy_images(false).unwrap();
+    assert!(!core.block_lazy_images_on().unwrap());
+    assert_eq!(
+        core.setting("privacy.block_lazy_images".into()).unwrap(),
+        None
+    );
 }
 
 #[test]
