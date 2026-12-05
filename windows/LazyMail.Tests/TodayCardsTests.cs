@@ -33,4 +33,22 @@ public class TodayCardsTests
         var all = new TodayFacts(2, 1, 1, 1, true, true, 1);
         Assert.Equal([TodayCard.Inbox, TodayCard.Proposals, TodayCard.RuleNotices, TodayCard.SignIn, TodayCard.JoinRequests, TodayCard.Ai], TodayCards.Show(all));
     }
+
+    [Fact]
+    public void TheModelCardShowsWhileAModelIsFetchedAndAfterItFailed()
+    {
+        Assert.Equal([TodayCard.Inbox, TodayCard.Model], TodayCards.Show(Quiet() with { Model = ModelFetchState.Running }));
+        Assert.Equal([TodayCard.Inbox, TodayCard.Model], TodayCards.Show(Quiet() with { Model = ModelFetchState.Failed }));
+    }
+
+    [Theory]
+    [InlineData(false, true, null, AiCardLine.Plan)]
+    [InlineData(false, true, 0UL, AiCardLine.UsedUp)]
+    [InlineData(false, true, 1_500_000UL, AiCardLine.Left)]
+    // An allowance kept from before the sign-in ended says nothing about now.
+    [InlineData(true, true, 1_500_000UL, AiCardLine.SignedOut)]
+    [InlineData(true, true, 0UL, AiCardLine.SignedOut)]
+    [InlineData(false, false, null, AiCardLine.SignedOut)]
+    public void TheAiCardFollowsTheSignInBeforeTheAllowance(bool signedOut, bool hasAllowance, ulong? remaining, AiCardLine expected) =>
+        Assert.Equal(expected, TodayCards.Ai(signedOut, hasAllowance, remaining));
 }

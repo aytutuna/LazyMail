@@ -30,6 +30,7 @@ public sealed partial class TodayPage : Page
         args = (PageArgs)e.Parameter;
         host = args.Host;
         host.Event += OnEvent;
+        host.ModelFetch.Changed += OnModelFetch;
         ShowSetup();
         await Fill();
     }
@@ -37,7 +38,14 @@ public sealed partial class TodayPage : Page
     protected override void OnNavigatedFrom(NavigationEventArgs e)
     {
         host.Event -= OnEvent;
+        host.ModelFetch.Changed -= OnModelFetch;
         refresh.Stop();
+    }
+
+    async void OnModelFetch()
+    {
+        ShowSetup();
+        await Fill();
     }
 
     void OnEvent(CoreEvent e)
@@ -86,7 +94,7 @@ public sealed partial class TodayPage : Page
             }
 
             var state = host.State;
-            var facts = new TodayFacts(accounts.Length, proposals, state.RuleNotices.Count, state.NeedsSignIn.Count, state.AiSignedOut, allowance is not null, joins.Length);
+            var facts = new TodayFacts(accounts.Length, proposals, state.RuleNotices.Count, state.NeedsSignIn.Count, state.AiSignedOut, allowance is not null, joins.Length, host.ModelFetch.State);
             var left = new List<UIElement>();
             var right = new List<UIElement>();
             foreach (var card in TodayCards.Show(facts))
@@ -106,10 +114,13 @@ public sealed partial class TodayPage : Page
                         right.Add(SignInCard(accounts));
                         break;
                     case TodayCard.JoinRequests:
-                        right.Add(Card("TodayJoin", "TodayJoinTitle", Body(string.Format(Strings.Get("TodayJoinBody"), string.Join(", ", joins.Select(j => j.Name)))), Act("TodayOpenDevices", () => args.Window.OpenSettings("Devices"), primary: true)));
+                        right.Add(Card("TodayJoin", "TodayJoinTitle", Line(string.Format(Strings.Get("TodayJoinBody"), string.Join(", ", joins.Select(j => j.Name)))), Act("TodayOpenDevices", () => args.Window.OpenSettings("Devices"), primary: true)));
                         break;
                     case TodayCard.Ai:
                         right.Add(AiCard(allowance));
+                        break;
+                    case TodayCard.Model:
+                        right.Add(ModelCard());
                         break;
                 }
             }
@@ -170,13 +181,7 @@ public sealed partial class TodayPage : Page
         foreach (var thread in newest)
         {
             var row = MailRow.Of(thread.AccountId, thread.Thread);
-            var line = new TextBlock
-            {
-                Text = $"{row.Sender}  {row.Subject}  {InboxPage.TimeOf(row.Date)}",
-                Style = (Style)Application.Current.Resources[row.Unread > 0 ? "AlazyBody" : "AlazyBodySecondary"],
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            };
-            rows.Children.Add(line);
+            rows.Children.Add(Line($"{row.Sender}  {row.Subject}  {InboxPage.TimeOf(row.Date)}", row.Unread > 0 ? "AlazyBody" : "AlazyBodySecondary"));
         }
         rows.Children.Add(Act("TodayOpenInbox", args.Window.OpenInbox, primary: true));
         return Card("TodayInbox", "TodayInboxTitle", rows);
@@ -186,7 +191,7 @@ public sealed partial class TodayPage : Page
     {
         var rows = new StackPanel { Spacing = 6 };
         foreach (var notice in host.State.RuleNotices.Take(NewestShown))
-            rows.Children.Add(Body(string.Format(Strings.Get("TodayRuleLine"), notice.RuleName, notice.From, notice.Subject)));
+            rows.Children.Add(Line(string.Format(Strings.Get("TodayRuleLine"), notice.RuleName, notice.From, notice.Subject)));
         rows.Children.Add(Buttons(
             Act("TodayOpenInbox", args.Window.OpenInbox),
             Act("TodayDismiss", () =>
@@ -211,12 +216,22 @@ public sealed partial class TodayPage : Page
 
     UIElement AiCard(AiAllowance? allowance)
     {
-        // Signed out comes first: an allowance kept from before the sign-in ended says nothing about now.
-        if (host.State.AiSignedOut || allowance is null)
-            return Card("TodayAi", "TodayAiTitle", Body(Strings.Get("AlazySignedOut")), Act("TodayOpenSettings", () => args.Window.OpenSettings("Accounts")));
-        if (allowance.RemainingMicrousd == 0)
-            return Card("TodayAi", "TodayAiTitle", Body(Strings.Get("ProblemAllowanceUsed")), Act("TodayOpenAiSettings", () => args.Window.OpenSettings("Ai")));
-        return Card("TodayAi", "TodayAiTitle", Body(AiLine(allowance)));
+        switch (TodayCards.Ai(host.State.AiSignedOut, allowance is not null, allowance?.RemainingMicrousd))
+        {
+            case AiCardLine.SignedOut:
+                return Card("TodayAi", "TodayAiTitle", Body(Strings.Get("AlazySignedOut")), Act("TodayOpenSettings", () => args.Window.OpenSettings("Accounts")));
+            case AiCardLine.UsedUp:
+                return Card("TodayAi", "TodayAiTitle", Body(Strings.Get("ProblemAllowanceUsed")), Act("TodayOpenAiSettings", () => args.Window.OpenSettings("Ai")));
+            default:
+                return Card("TodayAi", "TodayAiTitle", Body(AiLine(allowance!)));
+        }
+    }
+
+    UIElement ModelCard()
+    {
+        var fetch = host.ModelFetch;
+        if (fetch.State == ModelFetchState.Running) return Card("TodayModel", "TodayModelTitle", Body(Strings.Get("TodayModelRunning")));
+        return Card("TodayModel", "TodayModelTitle", Body(string.Format(Strings.Get("TodayModelFailed"), fetch.Failure)), Act("TodayOpenAiSettings", () => args.Window.OpenSettings("Ai")));
     }
 
     static string AiLine(AiAllowance allowance)
@@ -226,6 +241,14 @@ public sealed partial class TodayPage : Page
         return allowance.ResetsAt is { } at
             ? string.Format(Strings.Get("AlazyAllowanceLeft"), amount, DateTimeOffset.FromUnixTimeSeconds((long)at).LocalDateTime.ToString("d"))
             : string.Format(Strings.Get("AiAllowanceLeft"), amount);
+    }
+
+    // A line that keeps its marks inside its own box (decision of 2026-12-03).
+    static ClipGrid Line(string text, string style = "AlazyBody")
+    {
+        var line = new ClipGrid();
+        line.Children.Add(new TextBlock { Text = text, Style = (Style)Application.Current.Resources[style], TextTrimming = TextTrimming.CharacterEllipsis });
+        return line;
     }
 
     static TextBlock Body(string text) => new() { Text = text, Style = (Style)Application.Current.Resources["AlazyBody"], TextWrapping = TextWrapping.Wrap };

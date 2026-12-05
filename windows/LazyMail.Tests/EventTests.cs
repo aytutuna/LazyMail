@@ -72,6 +72,23 @@ public class EventTests
         Assert.False(state.LeaseHeld);
     }
 
+    static CoreEvent.RuleNotice Notice(int n) => new("a", "r", "Rule", n, "from", "subject " + n);
+
+    [Fact]
+    public void RuleNoticesKeepTheNewestTwentyAndClearOnDismiss()
+    {
+        var state = new CoreState();
+        for (var n = 0; n < 25; n++) state.Apply(Notice(n));
+        Assert.Equal(20, state.RuleNotices.Count);
+        Assert.Equal(24, state.RuleNotices[0].MessageId);
+        Assert.Equal(5, state.RuleNotices[^1].MessageId);
+
+        state.ClearRuleNotices();
+        Assert.Empty(state.RuleNotices);
+        state.Apply(Notice(30));
+        Assert.Single(state.RuleNotices);
+    }
+
     [Fact]
     public async Task WritesOfOneAccountDoNotOverlap()
     {
