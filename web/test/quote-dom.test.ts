@@ -112,6 +112,15 @@ test("a reopened reply gets its box back and the caret a line after it", { skip:
   assert.deepEqual(JSON.parse(out), { marks: false, boxed: "BLOCKQUOTE", earlier: "earlier", last: "P" });
 });
 
+test("a reopened reply counts its introduction as quote, not as typed", { skip: !chrome }, async () => {
+  const out = await inChrome(
+    restore(...names, "ownText") + reopen + `
+      const { again } = reopen("reply", "<p>earlier</p>");
+      document.body.textContent = JSON.stringify({ own: ownText(again), heads: again.querySelectorAll("div[data-quote-head]").length });`,
+  );
+  assert.deepEqual(JSON.parse(out), { own: "my words", heads: 1 });
+});
+
 test("a reopened forward boxes what follows its header", { skip: !chrome }, async () => {
   const out = await inChrome(
     restore(...names) + reopen + `

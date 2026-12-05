@@ -47,6 +47,10 @@ static partial class ComposeReply
         return new(to, cc, Subject(kind, m.Summary.Subject), id.Length > 0 ? id : null, references);
     }
 
+    // What a saved draft started as, judged by its headers: an answer to several people is a reply to all.
+    public static ComposeKind DraftKind(string? inReplyTo, int recipients) =>
+        inReplyTo is null ? ComposeKind.New : recipients > 1 ? ComposeKind.ReplyAll : ComposeKind.Reply;
+
     public static string Subject(ComposeKind kind, string subject) => kind switch
     {
         ComposeKind.Reply or ComposeKind.ReplyAll => ReplyPrefix().IsMatch(subject) ? subject : $"Re: {subject}",

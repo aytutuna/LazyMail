@@ -184,6 +184,14 @@ function boxQuotedParts(body: HTMLElement): void {
   }
   for (const child of [...body.children]) {
     if (child.tagName !== "BLOCKQUOTE") continue;
+    // The line that introduces the reply, "On <date>, <name> wrote:", is the paragraph just before.
+    const intro = child.previousElementSibling;
+    if (intro?.tagName === "P" && (intro.textContent ?? "").trimEnd().endsWith(":")) {
+      const head = document.createElement("div");
+      head.dataset.quoteHead = "";
+      intro.replaceWith(head);
+      head.append(intro);
+    }
     const box = newBox();
     child.replaceWith(box);
     box.append(child);

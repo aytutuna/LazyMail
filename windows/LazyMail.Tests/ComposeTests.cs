@@ -70,6 +70,13 @@ public class ComposeReplyTests
         Assert.Equal(["bob@y.test"], Emails(plan.To));
     }
 
+    [Theory]
+    [InlineData(null, 1, "New")]
+    [InlineData("m1@x.test", 1, "Reply")]
+    [InlineData("m1@x.test", 3, "ReplyAll")]
+    public void AReopenedDraftIsJudgedByItsHeaders(string? inReplyTo, int recipients, string expected) =>
+        Assert.Equal(Enum.Parse<ComposeKind>(expected), ComposeReply.DraftKind(inReplyTo, recipients));
+
     [Fact]
     public void AForwardStartsWithNoRecipients()
     {
