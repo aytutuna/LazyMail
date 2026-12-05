@@ -33,7 +33,7 @@
   <data name="AboutVersion" xml:space="preserve"><value>Version</value></data>
   <data name="AboutPublisher" xml:space="preserve"><value>Alazy Inc.</value></data>
   <data name="AboutPrivacy" xml:space="preserve"><value>Privacy policy</value></data>
-  <data name="AboutNotices" xml:space="preserve"><value>Licences of included code</value></data>
+  <data name="AboutNotices" xml:space="preserve"><value>Licenses of included code</value></data>
   <data name="AboutReport" xml:space="preserve"><value>Report a problem</value></data>
   <data name="AboutReportBody" xml:space="preserve"><value>Writes an email to support@alazy.app with what Alazy did and what went wrong in the last 14 days. You read it first.</value></data>
   <data name="AboutReportButton" xml:space="preserve"><value>Report a problem</value></data>
