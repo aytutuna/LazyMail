@@ -69,6 +69,17 @@ public class AlertsTests
     }
 
     [Fact]
+    public async Task AnAccountThatNeedsSignInIsToldOnceUntilItSyncsAgain()
+    {
+        var alerts = Make(null);
+        var stopped = new CoreEvent.NeedsSignIn("id", "The password was refused.");
+        Assert.Equal(new Alert.SignInNeeded(Address, "The password was refused."), await alerts.For(stopped));
+        Assert.Null(await alerts.For(stopped));
+        Assert.Null(await alerts.For(new CoreEvent.FolderSynced("id", "INBOX", new SyncSummary(0, 0, 0))));
+        Assert.NotNull(await alerts.For(stopped));
+    }
+
+    [Fact]
     public async Task OtherEventsAreLeftAlone()
     {
         Assert.Null(await Make(Notifying(Notify.All)).For(new CoreEvent.AiSignedOut()));

@@ -42,6 +42,9 @@ static class Toasts
             case Alert.RuleMatched r:
                 Show(r.Rule, string.Format(Strings.Get("ToastRuleMail"), r.From, r.Subject));
                 break;
+            case Alert.SignInNeeded n:
+                Show(Strings.Get("SignInTitle"), string.Format(Strings.Get("SignInMessage"), n.Address, n.Reason));
+                break;
         }
     }
 
