@@ -103,6 +103,8 @@ public sealed partial class MainWindow : Window
             "Today" => FirstRun.FillsPage ? typeof(FirstRunPage) : typeof(TodayPage),
             "Inbox" => typeof(InboxPage),
             "Organize" => typeof(OrganizePage),
+            "Rules" => typeof(RulesPage),
+            "Undo" => typeof(UndoPage),
             _ => null,
         };
         if (page is not null && Pages.CurrentSourcePageType != page) Pages.Navigate(page, new PageArgs(Host, settings, this));

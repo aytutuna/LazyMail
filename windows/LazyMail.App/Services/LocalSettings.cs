@@ -31,6 +31,8 @@ static class LocalKeys
     // Followed by hosted. and the account address: the person has seen who receives the mail
     // Organize sends through Alazy's hosted AI.
     public const string OrganizeNotice = "organize.notice.";
+    // The same for the daily digest, which sends different mail.
+    public const string DigestNotice = "digest.notice.";
 }
 
 sealed class LocalSettings

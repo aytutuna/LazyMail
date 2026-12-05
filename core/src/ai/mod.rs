@@ -569,6 +569,16 @@ impl Shared {
         task: &str,
         requests: Vec<Task>,
     ) -> Result<AiEstimate> {
+        self.ai_estimate_built(task, |_, _| Ok(requests)).await
+    }
+
+    /// As `ai_estimate_tasks`, for requests that depend on the engine and on what the
+    /// accounts let it see.
+    pub(crate) async fn ai_estimate_built(
+        &self,
+        task: &str,
+        build: impl FnOnce(&dyn Engine, &Policy) -> Result<Vec<Task>>,
+    ) -> Result<AiEstimate> {
         let config = self.ai_config()?;
         let engine_id = config
             .tasks
@@ -577,6 +587,7 @@ impl Shared {
             .unwrap_or_else(|| HOSTED.to_string());
         let engine = self.ai_engine(&engine_id, false).await?;
         let info = engine.info();
+        let requests = build(engine.as_ref(), &config.policy())?;
         let prices = PriceTable::builtin();
         let mut total = AiEstimate {
             engine_id: engine_id.clone(),

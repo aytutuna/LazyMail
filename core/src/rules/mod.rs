@@ -12,6 +12,7 @@ use lazymail_imap::Server;
 use lazymail_rules::{
     plan_server, run_new_mail, Context, Effect, GraphOps, ImapOps, Journal, Lease, ManageSieve,
     Rule, RuleSet, RunOn, ServerKind, Transport, Written, MANAGESIEVE_PORT, SETTING_KEY,
+    UNDO_GMAIL_MOVE, UNDO_GRAPH_MOVE, UNDO_IMAP_MOVE,
 };
 use lazymail_smtp::Address;
 
@@ -33,6 +34,15 @@ const RULE_UNDO_KINDS: [&str; 6] = [
 /// The engine choices the person made for these kinds of task (`ai_set_task_engine`).
 const PROPOSE_TASK: &str = "rules";
 const DIGEST_TASK: &str = "digest";
+
+/// The ids of `ids` that are rules only for this address. A rule for every account, or for
+/// another one, is not this account's server's to take or give back.
+fn only_for(set: &RuleSet, address: &str, ids: &[String]) -> Vec<String> {
+    ids.iter()
+        .filter(|id| set.get(id).is_some_and(|r| r.only_for(address)))
+        .cloned()
+        .collect()
+}
 
 #[derive(Default)]
 pub(crate) struct RulesState {
@@ -361,6 +371,10 @@ impl Shared {
             .filter(|e| RULE_UNDO_KINDS.contains(&e.kind.as_str()))
             .map(|e| RuleUndoRow {
                 entry_id: e.id,
+                message_id: serde_json::from_slice::<serde_json::Value>(&e.payload)
+                    .ok()
+                    .and_then(|p| p["message_id"].as_i64())
+                    .unwrap_or(0),
                 kind: e.kind,
                 created: e.created,
                 expires: e.expires,
@@ -384,6 +398,17 @@ impl Shared {
             .undo_entry(entry_id, now)?
             .filter(|e| RULE_UNDO_KINDS.contains(&e.kind.as_str()))
             .ok_or_else(|| crate::error::not_found("undo entry"))?;
+        #[cfg(feature = "dev-fixture")]
+        let done = if acc.mode() == MailAccess::None {
+            let mut ops = crate::fixture::LocalOps { store: &acc.store };
+            lazymail_rules::revert(&acc.store, &mut ops, &entry, now).await
+        } else {
+            on_server!(self, acc, ImapOps, GraphOps, |ops| lazymail_rules::revert(
+                &acc.store, &mut ops, &entry, now
+            )
+            .await)
+        };
+        #[cfg(not(feature = "dev-fixture"))]
         let done = on_server!(self, acc, ImapOps, GraphOps, |ops| lazymail_rules::revert(
             &acc.store, &mut ops, &entry, now
         )
@@ -482,8 +507,13 @@ impl Shared {
         release: &[String],
     ) -> Result<ServerRulesPlan> {
         let acc = self.account(account_id)?;
-        let kind = self.rules_server_kind(&acc).await?;
         let set = self.rule_set().await?;
+        let (chosen, release) = (
+            only_for(&set, &acc.address(), chosen),
+            only_for(&set, &acc.address(), release),
+        );
+        let (chosen, release) = (&chosen[..], &release[..]);
+        let kind = self.rules_server_kind(&acc).await?;
         let plan = self.server_plan(&acc, kind, &set, chosen, release)?;
         let mut back_to_computer = plan.back_to_computer;
         back_to_computer.extend(
@@ -522,6 +552,11 @@ impl Shared {
         let acc = self.account(account_id)?;
         let kind = self.rules_server_kind(&acc).await?;
         let mut set = self.rule_set().await?;
+        let (chosen, release) = (
+            only_for(&set, &acc.address(), chosen),
+            only_for(&set, &acc.address(), release),
+        );
+        let (chosen, release) = (&chosen[..], &release[..]);
         let plan = self.server_plan(&acc, kind, &set, chosen, release)?;
         let key = Written::setting_key(&acc.address());
         let mut written = match self.setting(&key).await? {
@@ -701,7 +736,7 @@ impl Shared {
         })
     }
 
-    /// Moves the sender's Inbox mail to Archive, except flagged mail; each move can be undone.
+    /// Moves the sender's Inbox mail to Archive, except flagged mail; one Undo entry puts them all back.
     pub(crate) async fn archive_sender(
         &self,
         account_id: &str,
@@ -716,9 +751,84 @@ impl Shared {
             gmail,
         ))?;
         let now = self.now();
+        let last_entry = acc
+            .store
+            .lock()
+            .unwrap()
+            .undo_entries(now)?
+            .iter()
+            .map(|e| e.id)
+            .max()
+            .unwrap_or(0);
+        #[cfg(feature = "dev-fixture")]
+        let was_in = {
+            let s = acc.store.lock().unwrap();
+            let mut was_in = Vec::new();
+            for id in &plan.messages {
+                if let Some(m) = s.message(*id)? {
+                    was_in.push((*id, m.folder_id));
+                }
+            }
+            was_in
+        };
+        #[cfg(feature = "dev-fixture")]
+        let report = if acc.mode() == MailAccess::None {
+            let mut ops = crate::fixture::LocalOps { store: &acc.store };
+            lazymail_rules::archive(&plan, &mut ops, now).await
+        } else {
+            on_server!(self, acc, ImapOps, GraphOps, |ops| {
+                lazymail_rules::archive(&plan, &mut ops, now).await
+            })
+        };
+        #[cfg(not(feature = "dev-fixture"))]
         let report = on_server!(self, acc, ImapOps, GraphOps, |ops| {
             lazymail_rules::archive(&plan, &mut ops, now).await
         });
+        // The demo account's moves leave no entry of their own.
+        #[allow(unused_mut)]
+        let mut own = Vec::new();
+        #[cfg(feature = "dev-fixture")]
+        if acc.mode() == MailAccess::None {
+            for (id, from) in &was_in {
+                if !report.failed.iter().any(|(f, _)| f == id) {
+                    let undo = lazymail_rules::GraphMoveUndo {
+                        message_id: *id,
+                        from_folder: *from,
+                        to_folder: plan.folder_id,
+                    };
+                    own.push((
+                        *id,
+                        UNDO_GRAPH_MOVE.to_string(),
+                        serde_json::to_value(undo).expect("plain data serializes"),
+                    ));
+                }
+            }
+        }
+        // Every move wrote its own entry; the person sees one archive, so they become one. The
+        // old entries go and the new one comes in a single step, so a failure loses no Undo.
+        acc.store.lock().unwrap().atomic(|s| {
+            let mut parts = Vec::new();
+            for e in s.undo_entries(now)?.into_iter().rev() {
+                let move_kind = [UNDO_GRAPH_MOVE, UNDO_GMAIL_MOVE, UNDO_IMAP_MOVE];
+                if e.id > last_entry && move_kind.contains(&e.kind.as_str()) {
+                    s.take_undo(e.id, now)?;
+                    // An entry that cannot be read is part of the archive too, but cannot be undone.
+                    if let Ok(payload) = serde_json::from_slice::<serde_json::Value>(&e.payload) {
+                        let message_id = payload["message_id"].as_i64().unwrap_or(0);
+                        parts.push((message_id, e.kind, payload));
+                    }
+                }
+            }
+            parts.append(&mut own);
+            if !parts.is_empty() {
+                s.push_undo(
+                    crate::actions::KIND,
+                    &Self::sender_archive_entry(parts),
+                    now,
+                )?;
+            }
+            Ok(())
+        })?;
         Ok(ArchiveResult {
             moved: report.moved as u32,
             failed: report
@@ -731,8 +841,10 @@ impl Shared {
 
     // Digest
 
-    /// Makes the digest of one account's day, once, on the main computer. `start` and `end`
-    /// are the day in the person's time zone, as Unix seconds. An error leaves no digest, so
+    /// Makes the digest of one account's day on the main computer, or adds the newsletters that
+    /// arrived since to the digest the day has. `start` and `end` are the day in the person's
+    /// time zone, as Unix seconds; with `through`, from the estimate the person saw, only
+    /// newsletters that had arrived by then are read. An error leaves the digest as it was, so
     /// the next call tries again.
     pub(crate) async fn digest_build(
         &self,
@@ -740,12 +852,14 @@ impl Shared {
         day: &str,
         start: i64,
         end: i64,
+        through: Option<i64>,
     ) -> Result<DigestResult> {
         let acc = self.account(account_id)?;
         let range = lazymail_rules::DayRange {
             label: day.to_string(),
             start,
             end,
+            through,
         };
         let tools = self.ai_tools(DIGEST_TASK).await?;
         let mut lease = MainComputer {
@@ -777,6 +891,33 @@ impl Shared {
         })
     }
 
+    /// What building the day's digest would cost and who would get it, nothing sent.
+    pub(crate) async fn digest_estimate(
+        &self,
+        account_id: &str,
+        day: &str,
+        start: i64,
+        end: i64,
+    ) -> Result<DigestEstimate> {
+        let acc = self.account(account_id)?;
+        let through = acc.store.lock().unwrap().last_arrival()?;
+        let range = lazymail_rules::DayRange {
+            label: day.to_string(),
+            start,
+            end,
+            through: Some(through),
+        };
+        let estimate = self
+            .ai_estimate_built(DIGEST_TASK, |engine, policy| {
+                let task = self.rules_result(lazymail_rules::digest_task(
+                    &acc.store, &acc.id, &range, engine, policy,
+                ))?;
+                Ok(task.into_iter().collect())
+            })
+            .await?;
+        Ok(DigestEstimate { estimate, through })
+    }
+
     pub(crate) fn digest(&self, account_id: &str, day: &str) -> Result<Option<DigestInfo>> {
         let acc = self.account(account_id)?;
         let digest = lazymail_rules::load_digest(&acc.store.lock().unwrap(), day);
@@ -787,5 +928,35 @@ impl Shared {
         let acc = self.account(account_id)?;
         let days = acc.store.lock().unwrap().digest_days(limit as usize)?;
         Ok(days)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lazymail_rules::{Action, Conditions};
+
+    use super::*;
+
+    fn rule(name: &str, account: Option<&str>) -> Rule {
+        let conditions = Conditions {
+            from: vec!["news.example".into()],
+            account: account.map(str::to_string),
+            ..Conditions::default()
+        };
+        Rule::new(name, conditions, vec![Action::Flag])
+    }
+
+    #[test]
+    fn a_server_only_hears_of_the_rules_that_are_only_for_its_account() {
+        let mut set = RuleSet::default();
+        let a = rule("For a", Some("a@x.example"));
+        let b = rule("For b", Some("b@x.example"));
+        let all = rule("For all", None);
+        let ids = [a.id.clone(), b.id.clone(), all.id.clone()];
+        for r in [a.clone(), b, all] {
+            set.save(r).unwrap();
+        }
+        assert_eq!(only_for(&set, "A@x.example", &ids), vec![a.id]);
+        assert!(only_for(&set, "c@x.example", &ids).is_empty());
     }
 }

@@ -250,7 +250,7 @@ function Test-Rail([System.Diagnostics.Process] $process) {
     $entry = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::RadioButton)
     $scale = [System.Drawing.Graphics]::FromHwnd([IntPtr]::Zero).DpiX / 96
     $items = $window.FindAll([Windows.Automation.TreeScope]::Descendants, $entry)
-    if ($items.Count -ne 3) { throw "the left rail has $($items.Count) entries, not 3" }
+    if ($items.Count -ne 5) { throw "the left rail has $($items.Count) entries, not 5" }
     foreach ($item in $items) {
         $width = $item.Current.BoundingRectangle.Width / $scale
         if ($width -gt 72 -or [Math]::Abs($width - 58) -gt 1) { throw "the rail entry '$($item.Current.Name)' is $width wide, not 58" }

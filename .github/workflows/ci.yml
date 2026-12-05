@@ -248,6 +248,9 @@ jobs:
       - name: Run the Organize page on the fixture
         shell: powershell
         run: ./windows/organize-ui.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe')
+      - name: Run the Rules and Undo pages on the fixture
+        shell: powershell
+        run: ./windows/rules-ui.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe')
       - name: Run the Inbox on the demo mailbox
         shell: powershell
         run: ./windows/inbox-ui.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'publish-fixture/LazyMail.exe')
