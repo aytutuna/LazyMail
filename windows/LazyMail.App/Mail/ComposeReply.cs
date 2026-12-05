@@ -27,9 +27,15 @@ static partial class ComposeReply
             var original = MailAddresses.Parse(m.To).Addresses;
             // Answering something the person sent goes to whoever it was sent to.
             var mine = MailAddresses.Same(from.Email, own);
-            if (!mine) to.Add(from);
+            // The sender asked for answers to go elsewhere (a shop's no-reply address, a list).
+            var replyTo = MailAddresses.Parse(m.ReplyTo).Addresses;
+            if (!mine) to.AddRange(replyTo.Count > 0 ? replyTo : [from]);
             if (kind == ComposeKind.ReplyAll || mine) to.AddRange(original);
-            if (kind == ComposeKind.ReplyAll) cc.AddRange(MailAddresses.Parse(m.Cc).Addresses);
+            if (kind == ComposeKind.ReplyAll)
+            {
+                if (!mine && replyTo.Count > 0) cc.Add(from);
+                cc.AddRange(MailAddresses.Parse(m.Cc).Addresses);
+            }
             to = Others(to, own, []);
             cc = Others(cc, own, to);
             if (to.Count == 0 && cc.Count == 0 && !mine) to.Add(from);

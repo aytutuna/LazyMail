@@ -6,10 +6,11 @@ public class ComposeReplyTests
 {
     const string Me = "me@x.test";
 
-    static MessageDetail Detail(string fromAddr, string to, string cc = "", string subject = "Plan", string? id = "<m1@x.test>", string[]? refs = null) => new(
+    static MessageDetail Detail(string fromAddr, string to, string cc = "", string subject = "Plan", string? id = "<m1@x.test>", string[]? refs = null, string replyTo = "") => new(
         new MessageSummary(1, 1, 1, subject, "Ann", fromAddr, 0, new FlagSet(true, false, false, false, false), false, ""),
         to,
         cc,
+        replyTo,
         id,
         null,
         refs ?? [],
@@ -44,6 +45,29 @@ public class ComposeReplyTests
         var all = ComposeReply.Plan(ComposeKind.ReplyAll, Detail(Me, "bob@y.test, cy@y.test", "dee@y.test"), Me);
         Assert.Equal(["bob@y.test", "cy@y.test"], Emails(all.To));
         Assert.Equal(["dee@y.test"], Emails(all.Cc));
+    }
+
+    [Fact]
+    public void AReplyGoesWhereTheReplyToHeaderSays()
+    {
+        var plan = ComposeReply.Plan(ComposeKind.Reply, Detail("noreply@shop.test", "me@x.test", replyTo: "Support <support@shop.test>"), Me);
+        Assert.Equal(["support@shop.test"], Emails(plan.To));
+        Assert.Empty(plan.Cc);
+    }
+
+    [Fact]
+    public void ReplyAllAnswersTheReplyToAndKeepsTheSenderInCc()
+    {
+        var plan = ComposeReply.Plan(ComposeKind.ReplyAll, Detail("ann@y.test", "me@x.test, bob@y.test", "cy@y.test", replyTo: "list@y.test"), Me);
+        Assert.Equal(["list@y.test", "bob@y.test"], Emails(plan.To));
+        Assert.Equal(["ann@y.test", "cy@y.test"], Emails(plan.Cc));
+    }
+
+    [Fact]
+    public void AReplyToOnSomethingTheCallerSentIsIgnored()
+    {
+        var plan = ComposeReply.Plan(ComposeKind.Reply, Detail(Me, "bob@y.test", replyTo: "other@x.test"), Me);
+        Assert.Equal(["bob@y.test"], Emails(plan.To));
     }
 
     [Fact]
