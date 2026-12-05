@@ -22,6 +22,7 @@ public class TodayCardsTests
         Assert.Equal([TodayCard.Inbox, TodayCard.Proposals], TodayCards.Show(Quiet() with { Proposals = 3 }));
         Assert.Equal([TodayCard.Inbox, TodayCard.RuleNotices], TodayCards.Show(Quiet() with { RuleNotices = 1 }));
         Assert.Equal([TodayCard.Inbox, TodayCard.SignIn], TodayCards.Show(Quiet() with { NeedsSignIn = 1 }));
+        Assert.Equal([TodayCard.Inbox, TodayCard.JoinRequests], TodayCards.Show(Quiet() with { JoinRequests = 1 }));
         Assert.Equal([TodayCard.Inbox, TodayCard.Ai], TodayCards.Show(Quiet() with { AiSignedOut = true }));
         Assert.Equal([TodayCard.Inbox, TodayCard.Ai], TodayCards.Show(Quiet() with { HasAllowance = true }));
     }
@@ -29,7 +30,7 @@ public class TodayCardsTests
     [Fact]
     public void EveryCardKeepsItsPlaceWhenSeveralAreShown()
     {
-        var all = new TodayFacts(2, 1, 1, 1, true, true);
-        Assert.Equal([TodayCard.Inbox, TodayCard.Proposals, TodayCard.RuleNotices, TodayCard.SignIn, TodayCard.Ai], TodayCards.Show(all));
+        var all = new TodayFacts(2, 1, 1, 1, true, true, 1);
+        Assert.Equal([TodayCard.Inbox, TodayCard.Proposals, TodayCard.RuleNotices, TodayCard.SignIn, TodayCard.JoinRequests, TodayCard.Ai], TodayCards.Show(all));
     }
 }

@@ -42,7 +42,7 @@ public sealed partial class TodayPage : Page
 
     void OnEvent(CoreEvent e)
     {
-        if (e is CoreEvent.FolderSynced or CoreEvent.RuleNotice or CoreEvent.NeedsSignIn or CoreEvent.AiSignedOut or CoreEvent.AiAllowance or CoreEvent.OrganizeProgress)
+        if (e is CoreEvent.FolderSynced or CoreEvent.RuleNotice or CoreEvent.NeedsSignIn or CoreEvent.AiSignedOut or CoreEvent.AiAllowance or CoreEvent.OrganizeProgress or CoreEvent.JoinRequested)
             refresh.Start(TimeSpan.FromMilliseconds(400), async () => await Fill());
     }
 
@@ -76,8 +76,17 @@ public sealed partial class TodayPage : Page
             {
             }
 
+            var joins = Array.Empty<JoinRequest>();
+            try
+            {
+                joins = await host.Read(c => c.JoinRequests());
+            }
+            catch (CoreException)
+            {
+            }
+
             var state = host.State;
-            var facts = new TodayFacts(accounts.Length, proposals, state.RuleNotices.Count, state.NeedsSignIn.Count, state.AiSignedOut, allowance is not null);
+            var facts = new TodayFacts(accounts.Length, proposals, state.RuleNotices.Count, state.NeedsSignIn.Count, state.AiSignedOut, allowance is not null, joins.Length);
             var left = new List<UIElement>();
             var right = new List<UIElement>();
             foreach (var card in TodayCards.Show(facts))
@@ -95,6 +104,9 @@ public sealed partial class TodayPage : Page
                         break;
                     case TodayCard.SignIn:
                         right.Add(SignInCard(accounts));
+                        break;
+                    case TodayCard.JoinRequests:
+                        right.Add(Card("TodayJoin", "TodayJoinTitle", Body(string.Format(Strings.Get("TodayJoinBody"), string.Join(", ", joins.Select(j => j.Name)))), Act("TodayOpenDevices", () => args.Window.OpenSettings("Devices"), primary: true)));
                         break;
                     case TodayCard.Ai:
                         right.Add(AiCard(allowance));
