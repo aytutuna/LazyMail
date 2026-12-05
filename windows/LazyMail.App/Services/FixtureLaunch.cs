@@ -35,7 +35,8 @@ static class FixtureLaunch
     // the core answers that the device has to join.
     public static AccountOutcome NoKeyOutcome(Core core, string accountId)
     {
-        var dir = Path.Combine(Path.GetTempPath(), "alazy-fixture-first-" + Guid.NewGuid());
+        var dir = Path.Combine(AppData.Root, "fixture-first-device");
+        if (Directory.Exists(dir)) Directory.Delete(dir, true);
         Directory.CreateDirectory(dir);
         var first = new Core(dir, "First PC", new PlainKey(), new NoTokens());
         var firstId = first.AddAccount(new AccountSetup("me@demo.test", "Me", ProviderKind.Local, null, null, null, false)).Account.Id;
