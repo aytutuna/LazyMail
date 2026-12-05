@@ -336,6 +336,12 @@ sealed class ModelFetch
 
     public string? Failure { get; private set; }
 
+    // Keeps one check of the installed model at a time, and what it found until the fetch state or the
+    // number of downloads changes: reading the model's state hashes its whole file.
+    public SemaphoreSlim Gate { get; } = new(1, 1);
+
+    public (ModelFetchState Fetch, int Downloads, ModelFetchState Result)? Checked { get; set; }
+
     // Raised on the UI thread after the state changed.
     public event Action? Changed;
 
@@ -352,6 +358,9 @@ sealed class ModelFetch
         Failure = null;
         Changed?.Invoke();
     }
+
+    // A reason the model is not usable that is found by a check, which must not trigger another one.
+    public void Note(string detail) => Failure = detail;
 
     public void Fail(string detail)
     {

@@ -27,6 +27,7 @@
     <Compile Include="..\LazyMail.App\Mail\AutomationScheduler.cs" />
     <Compile Include="..\LazyMail.App\Mail\EngineNotice.cs" />
     <Compile Include="..\LazyMail.App\Mail\FirstRun.cs" />
+    <Compile Include="..\LazyMail.App\Mail\ModelCheck.cs" />
     <Compile Include="..\LazyMail.App\Mail\TodayCards.cs" />
     <Compile Include="..\LazyMail.App\Mail\OrganizeFlow.cs" />
     <Compile Include="..\LazyMail.App\Generated\*.cs" />
