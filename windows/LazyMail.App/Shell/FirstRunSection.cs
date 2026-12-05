@@ -236,30 +236,33 @@ sealed class FirstRunSection : SettingsSection
     async Task SetUpBuiltIn(AiModelInfo main, AiModelInfo? vision)
     {
         await SaveAi(c => UseOnAllTasks(c, "builtin"));
+        _ = Download(main, vision);
+    }
+
+    // Runs on the UI thread like the AI page's own download, since both change host.Downloading.
+    async Task Download(AiModelInfo main, AiModelInfo? vision)
+    {
         var host = Host;
-        _ = Task.Run(async () =>
+        try
         {
-            try
+            foreach (var wanted in new[] { main, vision }.OfType<AiModelInfo>().Where(m => !m.Installed))
             {
-                foreach (var wanted in new[] { main, vision }.OfType<AiModelInfo>().Where(m => !m.Installed))
+                host.Downloading.Add(wanted.Id);
+                try
                 {
-                    host.Downloading.Add(wanted.Id);
-                    try
-                    {
-                        await host.Read(c => c.AiDownloadModel(wanted.Id));
-                    }
-                    finally
-                    {
-                        host.Downloading.Remove(wanted.Id);
-                    }
+                    await host.Read(c => c.AiDownloadModel(wanted.Id));
                 }
-                await host.Write(AiSection.ModelQueue, c => c.AiLoadModel(main.Id));
+                finally
+                {
+                    host.Downloading.Remove(wanted.Id);
+                }
             }
-            catch (CoreException)
-            {
-                // The AI page lists the model as missing and offers the download again.
-            }
-        });
+            await host.Write(AiSection.ModelQueue, c => c.AiLoadModel(main.Id));
+        }
+        catch (CoreException)
+        {
+            // The AI page lists the model as missing and offers the download again.
+        }
     }
 
     Task UseServer(AiLocalServer server)
