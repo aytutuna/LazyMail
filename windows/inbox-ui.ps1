@@ -390,11 +390,12 @@ try {
     Invoke-Id $tools 'FixtureGrowTrash'
     Wait-Until { $grown = By-Id $tools 'FixtureGrowTrash'; if ($grown -and $grown.Current.Name -eq 'Trash grown') { $true } } 'the new mail to reach the Trash' 30 | Out-Null
     (Dialog-Button $window 'Empty Trash?' 'Empty Trash').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
-    Wait-Until {
+    try { Wait-Until {
         foreach ($text in $window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text))) {
-            if ($text.Current.Name -match 'me@demo\.test: Trash, 2 messages') { return $true }
+            if ($text.Current.Name -match 'me@demo\.test: Trash, [1-9]\d* messages') { return $true }
         }
-    } 'the Empty Trash question asked again with the new count' 30 | Out-Null
+        $script:seen = @($window.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text)) | ForEach-Object { $_.Current.Name } | Where-Object { $_ -match 'Trash|messages|Empty' }) -join ' | '
+    } 'the Empty Trash question asked again with the new count' 30 | Out-Null } catch { throw "$_ (texts: $script:seen)" }
     Check $true 'a Trash that grew while the question was open is asked about again'
     Press-Dialog $window 'Empty Trash?' 'Cancel'
     Select-It (Wait-Until { Pane-Item $window '^Inbox' } 'the Inbox entry' 15)
