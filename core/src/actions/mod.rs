@@ -855,7 +855,12 @@ async fn revert_action<O: MailOps>(
                         "some of the messages were moved since"
                     });
                 }
-                Ok(Reverted::NotMine) => return Ok(Reverted::NotMine),
+                Ok(Reverted::NotMine) => {
+                    if n > 0 {
+                        keep_rest(store, entry, action, n)?;
+                    }
+                    return Ok(Reverted::NotMine);
+                }
                 Err(e) => {
                     // The first part failing keeps the entry on the list as it is.
                     if n > 0 {
