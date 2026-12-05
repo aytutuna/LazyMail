@@ -107,6 +107,13 @@ public class FolderPaneTests
     }
 
     [Fact]
+    public void AlazysSettingsFolderAndLabelAreNotListed()
+    {
+        var layout = FolderPane.Build([(Account("a", "me@x.test"), [Inbox(), Folder(3, "Clients"), Folder(9, "Alazy"), Label("Alazy", "Alazy")])]);
+        Assert.Equal(["Inbox", "Folders and labels", "Clients"], Names(layout));
+    }
+
+    [Fact]
     public void OnlyTheOwnFoldersAndLabelsCanBeChanged()
     {
         Assert.True(FolderPane.IsEditable(Folder(1, "Clients")));

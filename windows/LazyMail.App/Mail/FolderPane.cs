@@ -70,7 +70,7 @@ static class FolderPane
             {
                 // With several accounts each lists everything it has; with one the mailboxes above are its own.
                 var duplicate = accounts.Count == 1 && view.Role is { } r && shown.Contains(r) && covered.Add(r);
-                if (duplicate) continue;
+                if (duplicate || view.Role is null && IsSettingsView(view)) continue;
                 var place = new Place(view.Role ?? "", account.Id, view.View);
                 own.Add(new PaneEntry(PaneKind.Folder, view.Name, place, view.Unread, accounts.Count > 1 ? account.Address : null, view, IsEditable(view)));
             }
@@ -101,6 +101,13 @@ static class FolderPane
     public const string SettingsFolder = "Alazy";
 
     public static bool IsSettings(string name) => string.Equals(name, SettingsFolder, StringComparison.OrdinalIgnoreCase);
+
+    static bool IsSettingsView(ViewInfo view) => view.View switch
+    {
+        CoreView.Folder => IsSettings(view.Name),
+        CoreView.Label l => IsSettings(l.Name),
+        _ => false,
+    };
 
     // The core refuses the special folders, Gmail's own labels and the settings folder; the pane does not offer them.
     public static bool IsEditable(ViewInfo view) => view.Role is null && view.View switch
