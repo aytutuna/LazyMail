@@ -494,6 +494,7 @@ impl Shared {
             role,
             unread: 0,
             total: 0,
+            delimiter: None,
         })
     }
 

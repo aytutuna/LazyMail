@@ -903,3 +903,22 @@ fn a_reset_inbox_refilled_in_one_go_announces_nothing() {
     finish_download(&core, inbox);
     assert_eq!(announced(&rx), None);
 }
+
+#[test]
+fn a_folder_carries_the_delimiter_its_listing_gave() {
+    let (_dir, core) = core_with(Provider::Other);
+    let dotted = folder(&core, "INBOX.Clients", "");
+    folder(&core, "Plain", "");
+    {
+        let acc = core.shared.account("a1").unwrap();
+        acc.store
+            .lock()
+            .unwrap()
+            .set_delimiter(dotted, Some("."))
+            .unwrap();
+    }
+    let views = core.shared.views("a1").unwrap();
+    assert_eq!(row(&views, "INBOX.Clients").delimiter.as_deref(), Some("."));
+    assert_eq!(row(&views, "Plain").delimiter, None);
+    assert_eq!(views[0].delimiter, None);
+}

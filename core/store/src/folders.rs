@@ -144,7 +144,8 @@ impl Store {
             .flatten())
     }
 
-    fn delimiters(&self) -> Result<std::collections::HashMap<i64, String>> {
+    /// The delimiter of every folder whose listing gave one.
+    pub fn delimiters(&self) -> Result<std::collections::HashMap<i64, String>> {
         let mut st = self
             .conn
             .prepare("SELECT id, delimiter FROM folders WHERE delimiter IS NOT NULL")?;

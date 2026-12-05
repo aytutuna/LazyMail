@@ -619,6 +619,9 @@ pub struct ViewInfo {
     pub role: Option<String>,
     pub unread: u32,
     pub total: u32,
+    /// What separates the parts of a nested name on this server; none for the Inbox and for a
+    /// folder the server's listing has not given one for, which nest with '/'.
+    pub delimiter: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]

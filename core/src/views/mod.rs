@@ -135,6 +135,7 @@ impl Shared {
         let inbox = store.scope_counts(&store.inbox_scope(gmail)?)?;
         let counts: HashMap<i64, Counts> = store.folder_counts()?.into_iter().collect();
 
+        let delimiters = store.delimiters()?;
         let mut rest = Vec::new();
         for f in store.folders()? {
             if f.role.as_deref() == Some("inbox") {
@@ -148,6 +149,7 @@ impl Shared {
                 role: f.role,
                 unread: c.map_or(0, |c| c.unread),
                 total: c.map_or(0, |c| c.total),
+                delimiter: delimiters.get(&f.id).cloned(),
             });
         }
         let mut labels = store.label_counts()?;
@@ -174,6 +176,7 @@ impl Shared {
                 role: role.map(String::from),
                 unread: l.counts.unread,
                 total: l.counts.total,
+                delimiter: Some("/".into()),
             });
         }
         rest.sort_by_cached_key(|v| (rank(v.role.as_deref()), v.name.to_lowercase()));
@@ -184,6 +187,7 @@ impl Shared {
             role: Some("inbox".into()),
             unread: inbox.unread,
             total: inbox.total,
+            delimiter: None,
         }];
         out.extend(rest);
         Ok(out)
