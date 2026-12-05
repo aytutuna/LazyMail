@@ -302,7 +302,7 @@ fn a_message_without_html_has_only_its_text() {
     let (_dir, core) = core_with(Provider::Fastmail);
     let inbox = folder(&core, "INBOX", "inbox");
     let id = put(&core, inbox, mail("<a>", 10, true));
-    let m = core.message_html("a1".into(), id).unwrap();
+    let m = core.message_html("a1".into(), id, false, false).unwrap();
     assert_eq!(m.text, "text");
     assert_eq!(m.remote_images, 0);
     assert!(m.html.unwrap().contains("white-space:pre-wrap"));
@@ -455,7 +455,7 @@ fn an_email_with_only_html_gets_its_text_from_it() {
             })
             .unwrap()
     };
-    let m = core.message_html("a1".into(), id).unwrap();
+    let m = core.message_html("a1".into(), id, false, false).unwrap();
     assert_eq!(m.text, "Hello & welcome\nFirst\nsecond\nLast");
     assert!(m.html.is_some());
 
@@ -477,7 +477,9 @@ fn an_email_with_only_html_gets_its_text_from_it() {
             .unwrap()
     };
     assert_eq!(
-        core.message_html("a1".into(), both).unwrap().text,
+        core.message_html("a1".into(), both, false, false)
+            .unwrap()
+            .text,
         "plain words"
     );
 }
@@ -510,7 +512,7 @@ fn links_leave_the_shown_html_and_stay_in_the_list() {
         "<p style=\"color:#222\"><a href=\"http://evil.example/x\">https://bank.example</a> \
          <a href=\"https://news.example/\">news</a></p>",
     );
-    let m = core.message_html("a1".into(), id).unwrap();
+    let m = core.message_html("a1".into(), id, false, false).unwrap();
     let html = m.html.unwrap();
     assert!(
         !html.contains("evil.example") && !html.contains("news.example"),
@@ -621,6 +623,52 @@ fn the_unified_list_merges_accounts_by_date_with_one_offset_and_limit() {
     assert!(subjects(12, 5).is_empty());
     // An account without a view of the role adds nothing.
     assert!(core.all_threads("sent".into(), 0, 10).unwrap().is_empty());
+}
+
+#[test]
+fn web_images_come_back_only_when_allowed() {
+    let (_dir, core) = core_with(Provider::Other);
+    let inbox = folder(&core, "INBOX", "inbox");
+    let id = body(
+        &core,
+        "a1",
+        inbox,
+        "<w>",
+        "<p>hi</p><img src=\"https://cdn.example/a.png\"><script src=\"https://cdn.example/s.js\"></script>\
+         <table><tr><td background=\"https://img.example:8080/b.png\">x</td></tr></table>\
+         <img src=\"https://t.example/o.gif\" width=\"1\" height=\"1\"><img src=\"http://printer/p.png\">",
+    );
+    let shut = core.message_html("a1".into(), id, false, false).unwrap();
+    let open = core.message_html("a1".into(), id, true, false).unwrap();
+    assert!(!shut.html.as_deref().unwrap().contains("example"));
+    let html = open.html.unwrap();
+    assert!(html.contains("src=\"https://cdn.example/a.png\""), "{html}");
+    assert!(
+        html.contains("background=\"https://img.example:8080/b.png\""),
+        "{html}"
+    );
+    assert!(!html.contains("script"), "{html}");
+    assert_eq!((shut.remote_images, open.remote_images), (2, 2));
+    assert_eq!((shut.trackers, open.trackers), (1, 1));
+    let listed = [
+        "https://cdn.example/a.png",
+        "https://img.example:8080/b.png",
+    ];
+    assert_eq!(shut.image_addresses, listed);
+    assert_eq!(open.image_addresses, listed);
+    assert_eq!(
+        core.message_image_addresses("a1".into(), id, false)
+            .unwrap(),
+        listed
+    );
+    let plain = body(&core, "a1", inbox, "<x>", "<p>no pictures</p>");
+    assert!(core
+        .message_image_addresses("a1".into(), plain, false)
+        .unwrap()
+        .is_empty());
+    assert!(core
+        .message_image_addresses("a1".into(), 9999, false)
+        .is_err());
 }
 
 #[test]

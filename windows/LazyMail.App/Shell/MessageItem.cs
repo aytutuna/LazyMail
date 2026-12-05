@@ -114,7 +114,7 @@ sealed class MessageItem : UserControl
         body.Visibility = Visibility.Visible;
         try
         {
-            var (message, html) = await host.Read(c => (c.Message(accountId, Summary.Id), c.MessageHtml(accountId, Summary.Id)));
+            var (message, html) = await host.Read(c => (c.Message(accountId, Summary.Id), c.MessageHtml(accountId, Summary.Id, false, false)));
             if (!Expanded || mine != load) return;
             failure.Visibility = Visibility.Collapsed;
             ShowFiles(message, html.InlineAttachments);

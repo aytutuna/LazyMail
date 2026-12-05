@@ -8,6 +8,7 @@ mod mismatch;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -15,6 +16,35 @@ use std::sync::{Arc, Mutex};
 use ammonia::{Builder, Url};
 
 use crate::types::LinkInfo;
+
+/// Most distinct `scheme://host[:port]` sources one email may list; the allowed sources end up in
+/// a content-policy header.
+const MAX_SOURCES: usize = 256;
+
+/// The image addresses of one email, from at most `MAX_SOURCES` distinct sources.
+#[derive(Default)]
+pub(super) struct Found {
+    list: Vec<String>,
+    sources: HashSet<String>,
+}
+
+impl Found {
+    /// Lists the addresses together, or none of them when they would pass the limit.
+    pub(super) fn admit(&mut self, urls: &[String]) -> bool {
+        let new: HashSet<String> = urls
+            .iter()
+            .filter_map(|u| Url::parse(u).ok())
+            .map(|u| u.origin().ascii_serialization())
+            .filter(|s| !self.sources.contains(s))
+            .collect();
+        if self.sources.len() + new.len() > MAX_SOURCES {
+            return false;
+        }
+        self.sources.extend(new);
+        self.list.extend_from_slice(urls);
+        true
+    }
+}
 
 /// Images that arrive with the email, by content id in lower case, as data: URLs.
 pub(crate) type Cids = HashMap<String, String>;
@@ -34,6 +64,13 @@ pub(crate) struct Cleaned {
     /// With the links' real addresses.
     pub html: String,
     pub remote_images: u32,
+    /// Tracking pixels, which are never kept or listed.
+    pub trackers: u32,
+    /// Where the images that were counted would load from, as the browser writes them: img src and
+    /// srcset, the background attribute and CSS url() in image properties, http and https only.
+    /// Listed whether or not they were let through, from at most 256 distinct sources; images
+    /// from further sources are counted but neither listed nor kept.
+    pub image_addresses: Vec<String>,
     pub links: Vec<LinkInfo>,
     /// The email sets text or background colours of its own, in markup or in CSS.
     pub own_colours: bool,
@@ -90,10 +127,37 @@ fn font_size(value: &str) -> Option<Cow<'_, str>> {
 }
 
 pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
-    let budget = bound::Budget::new();
+    run(html, mode, cids, false, false, bound::Budget::new())
+}
+
+/// An email's HTML, with its remote images kept in the markup when `images` is set. Only the image
+/// positions change: no script, frame, link target, form, import or font comes back. `strict`
+/// also drops the images of style rules that load only on hover, click or print, uncounted.
+pub(crate) fn clean_email(html: &str, cids: Arc<Cids>, images: bool, strict: bool) -> Cleaned {
+    run(
+        html,
+        Mode::Email,
+        cids,
+        images,
+        strict,
+        bound::Budget::new(),
+    )
+}
+
+fn run(
+    html: &str,
+    mode: Mode,
+    cids: Arc<Cids>,
+    images: bool,
+    strict: bool,
+    budget: bound::Budget,
+) -> Cleaned {
+    let images = images && mode == Mode::Email;
+    let found = Arc::new(Mutex::new(Found::default()));
     let (html, mut shortened) = bound::bound(html, &budget, mode == Mode::Fragment);
     let html = html.as_str();
     let remote = Arc::new(AtomicU32::new(0));
+    let trackers = Arc::new(AtomicU32::new(0));
     let used = Arc::new(Mutex::new(HashSet::new()));
     let colours = Arc::new(AtomicBool::new(false));
     let mut body = Builder::default();
@@ -101,7 +165,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
         .add_tags(["font", "tfoot"])
         .add_clean_content_tags(["title"])
         .add_generic_attributes(["style", "dir"])
-        .add_tag_attributes("img", ["border", "srcset"])
+        .add_tag_attributes("img", ["border", "srcset", "data-tracker"])
         .add_tag_attributes("font", ["color", "face", "size"])
         .add_tag_attributes(
             "table",
@@ -142,6 +206,10 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
         Mode::Email => {
             body.add_tags(["big"])
                 .add_generic_attributes(["class", "id"]);
+            // A closed details keeps its content unrendered until a click, so its images would load then.
+            if strict {
+                body.rm_tags(["details", "summary"]);
+            }
         }
         // Their text stays; nested, they would grow it without limit.
         Mode::Fragment => {
@@ -153,24 +221,32 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
         }
     }
     let counter = remote.clone();
+    let pixels = trackers.clone();
     let own = colours.clone();
-    let seen = used.clone();
+    let seen = found.clone();
+    let cid_used = used.clone();
     let src_remote = AtomicBool::new(false);
     let has_srcset = AtomicBool::new(false);
     body.set_tag_attribute_value("img", "data-end", "");
     body.attribute_filter(move |tag, attr, value| match (tag, attr) {
         ("img", "src") => {
             // Counted once per element, at its end marker below.
-            let found = AtomicU32::new(0);
-            let kept = image(value, &cids, &found, &seen);
-            src_remote.store(found.load(Ordering::Relaxed) > 0, Ordering::Relaxed);
+            let counted = AtomicU32::new(0);
+            let kept = image(value, &cids, &counted, &seen, &cid_used, images);
+            src_remote.store(counted.load(Ordering::Relaxed) > 0, Ordering::Relaxed);
             kept
         }
         ("img", "srcset") => {
-            has_srcset.store(srcset_remote(value), Ordering::Relaxed);
-            None
+            let (kept, addresses) =
+                srcset_images(value, |u| seen.lock().unwrap().admit(&[u.to_string()]));
+            has_srcset.store(!addresses.is_empty(), Ordering::Relaxed);
+            kept.filter(|_| images).map(Cow::Owned)
         }
         // Set on every img, so the filter sees it after the element's own attributes.
+        ("img", "data-tracker") => {
+            pixels.fetch_add(1, Ordering::Relaxed);
+            None
+        }
         ("img", "data-end") => {
             let remote = src_remote.swap(false, Ordering::Relaxed);
             let srcset = has_srcset.swap(false, Ordering::Relaxed);
@@ -180,10 +256,10 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
             None
         }
         (_, "background") => {
-            if is_remote(value) {
-                counter.fetch_add(1, Ordering::Relaxed);
-            }
-            None
+            let url = web_url(value)?;
+            counter.fetch_add(1, Ordering::Relaxed);
+            let listed = seen.lock().unwrap().admit(&[url.to_string()]);
+            (images && listed).then(|| Cow::Owned(url.into()))
         }
         ("a", "href") => link(value),
         ("font", "size") if mode == Mode::Fragment => font_size(value),
@@ -194,7 +270,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
             Some(Cow::Borrowed(value))
         }
         (_, "style") => {
-            let style = css::declarations(value, mode);
+            let style = css::declarations(value, mode, images, &seen);
             counter.fetch_add(style.remote, Ordering::Relaxed);
             if style.colour {
                 own.store(true, Ordering::Relaxed);
@@ -206,7 +282,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
     let mut html_out = String::new();
     if mode == Mode::Email && html.to_ascii_lowercase().contains("<style") {
         for sheet in style_blocks(html) {
-            let sheet = css::sheet(&sheet);
+            let sheet = css::sheet(&sheet, images, strict, &found);
             remote.fetch_add(sheet.remote, Ordering::Relaxed);
             if sheet.colour {
                 colours.store(true, Ordering::Relaxed);
@@ -225,12 +301,17 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
         body_html
     });
     let (links, anchors) = links(&html_out);
+    let mut image_addresses = std::mem::take(&mut found.lock().unwrap().list);
+    let mut once = HashSet::new();
+    image_addresses.retain(|a| once.insert(a.clone()));
     let cids_used = std::mem::take(&mut *used.lock().unwrap());
     Cleaned {
+        image_addresses,
         links,
         anchors,
         html: html_out,
         remote_images: remote.load(Ordering::Relaxed),
+        trackers: trackers.load(Ordering::Relaxed),
         own_colours: colours.load(Ordering::Relaxed),
         shortened,
         cids_used,
@@ -381,7 +462,9 @@ fn image<'a>(
     src: &'a str,
     cids: &Cids,
     remote: &AtomicU32,
+    found: &Mutex<Found>,
     used: &Mutex<HashSet<String>>,
+    keep: bool,
 ) -> Option<Cow<'a, str>> {
     let src = src.trim();
     let lower = src.to_ascii_lowercase();
@@ -394,21 +477,21 @@ fn image<'a>(
     if lower.starts_with("data:image/") {
         return Some(Cow::Owned(src.to_string()));
     }
-    if is_remote(&lower) {
-        remote.fetch_add(1, Ordering::Relaxed);
-    }
-    None
+    let url = web_url(src)?;
+    remote.fetch_add(1, Ordering::Relaxed);
+    let listed = found.lock().unwrap().admit(&[url.to_string()]);
+    (keep && listed).then(|| Cow::Owned(url.into()))
 }
 
-/// Whether a srcset names an image that is not inside the email. Candidates are read as a browser
-/// does: an address runs to the next space, and one that ends in a comma has no descriptors, so
-/// the commas inside a data: address do not split it.
-fn srcset_remote(srcset: &str) -> bool {
+/// The candidates of a srcset as a browser reads them: an address runs to the next space, and one
+/// that ends in a comma has no descriptors, so the commas inside a data: address do not split it.
+fn srcset_candidates(srcset: &str) -> Vec<(&str, &str)> {
+    let mut out = Vec::new();
     let mut rest = srcset;
     loop {
         rest = rest.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == ',');
         if rest.is_empty() {
-            return false;
+            return out;
         }
         let end = rest
             .find(|c: char| c.is_ascii_whitespace())
@@ -416,14 +499,149 @@ fn srcset_remote(srcset: &str) -> bool {
         let (url, after) = rest.split_at(end);
         rest = after;
         let address = url.trim_end_matches(',');
+        let mut descriptor = "";
         if address.len() == url.len() {
-            rest = rest.find(',').map_or("", |i| &rest[i + 1..]);
+            let stop = rest.find(',').unwrap_or(rest.len());
+            descriptor = rest[..stop].trim();
+            rest = &rest[(stop + 1).min(rest.len())..];
         }
-        let lower = address.to_ascii_lowercase();
-        if !(lower.starts_with("data:") || lower.starts_with("cid:")) {
-            return true;
+        out.push((address, descriptor));
+    }
+}
+
+/// A srcset cut down to its web candidates, each written as the browser will request it, and
+/// their addresses. A candidate the browser would drop, or whose descriptor is not a plain width
+/// or density, is dropped.
+fn srcset_images(
+    srcset: &str,
+    mut admit: impl FnMut(&str) -> bool,
+) -> (Option<String>, Vec<String>) {
+    let mut kept = Vec::new();
+    let mut addresses = Vec::new();
+    for (address, descriptor) in srcset_candidates(srcset) {
+        let number = descriptor.strip_suffix(['x', 'w']).unwrap_or(descriptor);
+        let plain = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+        if !descriptor.is_empty() && !plain {
+            continue;
+        }
+        let Some(url) = web_url(address) else {
+            continue;
+        };
+        let url = String::from(url);
+        // A trailing comma would end the candidate early.
+        if url.ends_with(',') {
+            continue;
+        }
+        addresses.push(url.clone());
+        if admit(&url) {
+            kept.push(format!("{url} {descriptor}").trim_end().to_string());
         }
     }
+    ((!kept.is_empty()).then(|| kept.join(", ")), addresses)
+}
+
+/// An address on the web: http or https, written out in full with a host, in the form the browser
+/// will request it, with http upgraded to https. `//host/page` and its backslash forms are read
+/// from the app's https page as `https://host/page`; `https:page` is not an address.
+pub(super) fn web_url(src: &str) -> Option<Url> {
+    let url = parse_web(src)?;
+    (url.username().is_empty() && url.password().is_none() && public_host(&url)).then_some(url)
+}
+
+fn parse_web(src: &str) -> Option<Url> {
+    let s: String = src
+        .trim_matches(|c| c <= ' ')
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    let lower = s.to_ascii_lowercase();
+    let slashes = |t: &str| t.starts_with(['/', '\\']) && t[1..].starts_with(['/', '\\']);
+    // The URL parser of a page served over https reads a backslash as a slash.
+    let after_scheme = lower
+        .strip_prefix("https:")
+        .or_else(|| lower.strip_prefix("http:"));
+    let s = if slashes(&s) {
+        format!("https:{s}")
+    } else if after_scheme.is_some_and(slashes) {
+        s
+    } else {
+        return None;
+    };
+    let mut url = Url::parse(&s).ok()?;
+    // As Chrome does for an image on a page served over https; nothing goes out over plain http.
+    if url.scheme() == "http" {
+        url.set_scheme("https").ok()?;
+    }
+    Some(url)
+}
+
+/// A host the open internet can name. Addresses on the reader's own machine or network are not
+/// images, they are requests to a router or a local service, so they are never listed or kept.
+fn public_host(url: &Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.trim_end_matches('.');
+    match host.trim_matches(['[', ']']).parse::<IpAddr>() {
+        Ok(IpAddr::V4(a)) => public_v4(a),
+        Ok(IpAddr::V6(a)) => match embedded_v4(a) {
+            Some(v4) => public_v4(v4),
+            None => {
+                let [first, second, third, ..] = a.segments();
+                !(a.is_loopback()
+                    || (first, second, third) == (0x64, 0xff9b, 1)
+                    || a.is_unspecified()
+                    || a.is_multicast()
+                    || first & 0xfe00 == 0xfc00
+                    || first & 0xffc0 == 0xfe80
+                    || first & 0xffc0 == 0xfec0)
+            }
+        },
+        Err(_) => {
+            // A name without a dot, or ending in one networks use for themselves, is not on the
+            // open internet.
+            const LOCAL: [&str; 8] = [
+                ".localhost",
+                ".local",
+                ".lan",
+                ".internal",
+                ".intranet",
+                ".home.arpa",
+                ".home",
+                ".localdomain",
+            ];
+            host.contains('.') && !LOCAL.iter().any(|s| host.ends_with(s))
+        }
+    }
+}
+
+/// The IPv4 address an IPv6 one carries: mapped, compatible, NAT64 or 6to4.
+fn embedded_v4(a: Ipv6Addr) -> Option<Ipv4Addr> {
+    let s = a.segments();
+    let [hi, lo] = [s[6], s[7]].map(u16::to_be_bytes);
+    let low = Ipv4Addr::new(hi[0], hi[1], lo[0], lo[1]);
+    match s {
+        [0, 0, 0, 0, 0, 0xffff | 0, ..] | [0x64, 0xff9b, 0, 0, 0, 0, ..] => Some(low),
+        [0x2002, a, b, ..] => {
+            let [a, b] = [a, b].map(u16::to_be_bytes);
+            Some(Ipv4Addr::new(a[0], a[1], b[0], b[1]))
+        }
+        _ => None,
+    }
+}
+
+fn public_v4(a: Ipv4Addr) -> bool {
+    let [x, y, z, _] = a.octets();
+    !(a.is_loopback()
+        || a.is_private()
+        || a.is_link_local()
+        || a.is_unspecified()
+        || a.is_multicast()
+        || x == 0
+        || x >= 240
+        || (x == 100 && (64..128).contains(&y))
+        || (x == 198 && (18..20).contains(&y))
+        || [x, y, z] == [192, 0, 0])
 }
 
 /// An address on the network, as opposed to one inside the email or the document. Browsers read

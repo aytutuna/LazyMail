@@ -74,11 +74,11 @@ static class Fixture
             if (c.RoleView(account, "inbox") is null) return 0;
             var thread = c.ThreadMessages(account, newest.ThreadId);
             c.Message(account, thread[^1].Id);
-            c.MessageHtml(account, thread[^1].Id);
+            c.MessageHtml(account, thread[^1].Id, false, false);
             return thread.Length;
         });
         await Time("one message", c => c.Message(account, messages[^1].Id));
-        await Time("cleaned HTML of one message", c => c.MessageHtml(account, messages[^1].Id));
+        await Time("cleaned HTML of one message", c => c.MessageHtml(account, messages[^1].Id, false, false));
         await Time("views", c => c.Views(account));
         var trashed = await Time("first page of Trash conversations", c => c.AllThreads("trash", 0, 50));
         if (trashed.Length > 0)

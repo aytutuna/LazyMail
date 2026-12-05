@@ -319,12 +319,38 @@ impl Shared {
             .map(|h| html::clean(&h, Mode::Fragment, Arc::default()).html))
     }
 
+    /// Where the email's remote images would load from: the `image_addresses` of `message_html`.
+    pub(crate) fn message_image_addresses(
+        &self,
+        account_id: &str,
+        message_id: i64,
+        block_lazy_images: bool,
+    ) -> Result<Vec<String>> {
+        let acc = self.account(account_id)?;
+        let m = acc
+            .store
+            .lock()
+            .unwrap()
+            .message(message_id)?
+            .ok_or_else(|| not_found("message"))?;
+        Ok(m.body_html
+            .map(|h| {
+                html::clean_email(&h, Arc::default(), false, block_lazy_images).image_addresses
+            })
+            .unwrap_or_default())
+    }
+
     /// The email's HTML made safe to show, with the images it carries put in place. Images
-    /// the account has not downloaded yet are fetched, when the server can be reached.
+    /// the account has not downloaded yet are fetched, when the server can be reached. The
+    /// images on the web stay out unless `allow_images` is set, and then they come back only
+    /// where an image goes: nothing else in the email changes. `block_lazy_images` also drops the
+    /// images of style rules that load only on hover, click or print.
     pub(crate) async fn message_html(
         &self,
         account_id: &str,
         message_id: i64,
+        allow_images: bool,
+        block_lazy_images: bool,
     ) -> Result<MessageHtml> {
         let acc = self.account(account_id)?;
         let m = acc
@@ -350,6 +376,8 @@ impl Shared {
                     html: None,
                     text,
                     remote_images: 0,
+                    trackers: 0,
+                    image_addresses: Vec::new(),
                     links: Vec::new(),
                     own_colours: false,
                     shortened: false,
@@ -361,6 +389,8 @@ impl Shared {
                 html: Some(cleaned.with_link_slots()),
                 text,
                 remote_images: 0,
+                trackers: 0,
+                image_addresses: Vec::new(),
                 links: cleaned.links,
                 own_colours: false,
                 shortened: cleaned.shortened,
@@ -396,7 +426,7 @@ impl Shared {
             cids.insert(key, uri);
         }
 
-        let cleaned = html::clean(source, Mode::Email, Arc::new(cids));
+        let cleaned = html::clean_email(source, Arc::new(cids), allow_images, block_lazy_images);
         let inline_attachments = put_in
             .into_iter()
             .filter(|(_, key)| cleaned.cids_used.contains(key))
@@ -406,6 +436,8 @@ impl Shared {
             html: Some(cleaned.with_link_slots()),
             text: text(Some(source)),
             remote_images: cleaned.remote_images,
+            trackers: cleaned.trackers,
+            image_addresses: cleaned.image_addresses,
             links: cleaned.links,
             own_colours: cleaned.own_colours,
             shortened: cleaned.shortened,

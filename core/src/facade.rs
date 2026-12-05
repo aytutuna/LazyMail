@@ -304,14 +304,37 @@ impl Core {
         self.shared.message(&account_id, message_id)
     }
 
-    /// The email's HTML made safe to show: nothing in it loads from the network, images that
-    /// come with the email are in place, and the images that would have loaded are counted.
+    /// The email's HTML made safe to show: images that come with the email are in place, and the
+    /// images on the web are counted and left out, unless `allow_images` is set, which keeps
+    /// them in image positions only, with http addresses upgraded to https. Tracking pixels are
+    /// dropped either way and counted in `trackers`. `image_addresses` lists what the images
+    /// would load from. Nothing else in it loads from the network either way. Images in style
+    /// rules that load only on hover, click or print stay by default; `block_lazy_images`
+    /// (the setting `block_lazy_images_on`) removes them without counting them.
     pub fn message_html(
         &self,
         account_id: String,
         message_id: i64,
+        allow_images: bool,
+        block_lazy_images: bool,
     ) -> Result<MessageHtml, CoreError> {
-        self.run(self.shared.message_html(&account_id, message_id))
+        self.run(
+            self.shared
+                .message_html(&account_id, message_id, allow_images, block_lazy_images),
+        )
+    }
+
+    /// The `image_addresses` of `message_html` without the rest of it, for the command line: the
+    /// images on the web in image positions only (img src and srcset, the background attribute,
+    /// CSS url() in image properties), as https addresses, each once, trackers left out.
+    pub fn message_image_addresses(
+        &self,
+        account_id: String,
+        message_id: i64,
+        block_lazy_images: bool,
+    ) -> Result<Vec<String>, CoreError> {
+        self.shared
+            .message_image_addresses(&account_id, message_id, block_lazy_images)
     }
 
     /// The email's body for a reply or a forward: cleaned HTML that can only style itself, with
@@ -460,6 +483,18 @@ impl Core {
 
     pub fn set_setting(&self, key: String, value: String) -> Result<(), CoreError> {
         self.run(self.shared.set_setting(&key, Some(&value)))
+    }
+
+    /// Whether images that load on hover, click or print are blocked (the privacy setting
+    /// "Block images that load on hover, click or print"). Off until the person turns it on;
+    /// pass it to `message_html`.
+    pub fn block_lazy_images_on(&self) -> Result<bool, CoreError> {
+        self.run(self.shared.block_lazy_images_on())
+    }
+
+    /// Needs the settings sync to be ready, since the choice is shared by every device.
+    pub fn set_block_lazy_images(&self, on: bool) -> Result<(), CoreError> {
+        self.run(self.shared.set_block_lazy_images(on))
     }
 
     pub fn remove_setting(&self, key: String) -> Result<(), CoreError> {
