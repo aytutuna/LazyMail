@@ -571,6 +571,45 @@ fn a_gmail_archive_takes_the_inbox_label_off_and_undo_puts_it_back() {
 }
 
 #[test]
+fn a_gmail_move_to_a_label_is_the_label_and_an_archive_and_undo_gives_back_the_inbox_only() {
+    let mut r = rig();
+    let (id, _, _) = message(&r.acc.store, &["\\Inbox"]);
+    let replay = r.play(&format!(
+        "{}{}C: <tag> UID STORE 38 +X-GM-LABELS (\"Receipts\")\n\
+         S: <tag> OK Success\n{LOGOUT}",
+        login(),
+        select("[Gmail]/All Mail", 5),
+    ));
+    r.core
+        .edit_label("g1".into(), id, "Receipts".into(), true)
+        .unwrap();
+    replay.finish().unwrap();
+    let replay = r.play(&format!(
+        "{}{}C: <tag> UID STORE 38 -X-GM-LABELS.SILENT (\\Inbox)\n\
+         S: <tag> OK Success\n{LOGOUT}",
+        login(),
+        select("[Gmail]/All Mail", 5),
+    ));
+    r.core.archive_message("g1".into(), id).unwrap();
+    replay.finish().unwrap();
+    assert_eq!(r.labels(id), vec!["Receipts".to_string()]);
+    assert_eq!(r.entries().len(), 1);
+
+    // The label edit has no Undo entry yet (slice 7b), so Undo brings the Inbox back and the label stays.
+    let replay = r.play(&format!(
+        "{}{}C: <tag> UID STORE 38 +X-GM-LABELS.SILENT (\\Inbox)\n\
+         S: <tag> OK Success\n{LOGOUT}",
+        login(),
+        select("[Gmail]/All Mail", 5),
+    ));
+    r.core.undo_last("g1".into()).unwrap();
+    replay.finish().unwrap();
+    let mut labels = r.labels(id);
+    labels.sort();
+    assert_eq!(labels, vec!["Receipts".to_string(), "\\Inbox".to_string()]);
+}
+
+#[test]
 fn emptying_gmail_spam_keeps_the_settings_messages() {
     let mut r = rig();
     let (spam, own, plain) = {

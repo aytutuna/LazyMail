@@ -537,7 +537,7 @@ public sealed partial class InboxPage : Page
     {
         try
         {
-            var folders = await actions.TrashFolders();
+            var folders = await actions.TrashFolders(place.AccountId);
             if (folders.Count == 0)
             {
                 Say(Strings.Get("StatusNoTrash"));

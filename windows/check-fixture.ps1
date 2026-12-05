@@ -17,7 +17,7 @@ $exports = (& $dumpbin /nologo /exports $Dll) -join "`n"
 if ($exports -notmatch 'uniffi_lazymail_core_fn_method_core_folders') { throw "$Dll exports no core calls" }
 
 $wrong = @()
-foreach ($name in 'seed_demo_mailbox', 'set_ai_address_override', 'set_demo_settings_state', 'join_demo_settings_of') {
+foreach ($name in 'seed_demo_mailbox', 'set_ai_address_override', 'set_demo_settings_state', 'join_demo_settings_of', 'grow_demo_trash', 'emit_demo_event') {
     $has = $exports -match "uniffi_lazymail_core_fn_method_core_$name\b"
     Write-Host ("{0}: {1}" -f $name, $(if ($has) { 'exported' } else { 'not exported' }))
     if ($has -ne ($Expect -eq 'present')) { $wrong += $name }

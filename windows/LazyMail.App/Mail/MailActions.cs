@@ -152,11 +152,13 @@ sealed class MailActions(CoreHost host)
     }
 
     // The Trash folder of each account that has one, with what it holds, for the person to read before emptying.
-    public Task<List<TrashFolder>> TrashFolders() => host.Read(c =>
+    // Opened from one account's own Trash it is that account's alone.
+    public Task<List<TrashFolder>> TrashFolders(string? onlyAccount) => host.Read(c =>
     {
         var found = new List<TrashFolder>();
         foreach (var account in c.Accounts())
         {
+            if (onlyAccount is not null && account.Id != onlyAccount) continue;
             if (c.RoleView(account.Id, "trash") is not CoreView.Folder trash) continue;
             if (c.Folders(account.Id).FirstOrDefault(f => f.Id == trash.Id) is { } folder)
                 found.Add(new TrashFolder(account.Id, account.Address, folder.Id, folder.Name, folder.Total));
