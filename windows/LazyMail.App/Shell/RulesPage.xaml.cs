@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.RegularExpressions;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -316,18 +315,19 @@ public sealed partial class RulesPage : Page
             panel.Children.Add(Text(e.Summary ?? Strings.Get("DigestNoSummary"), "AlazyBodySecondary"));
             panel.Children.Add(Row(
                 Small(Strings.Get("UnsubscribeButton"), string.Format(Strings.Get("UnsubscribeName"), e.Sender), () => Run(() => Unsubscribe(e)), "DigestUnsubscribe"),
-                Small(Strings.Get("ArchiveEntry"), string.Format(Strings.Get("ArchiveEntryName"), e.Sender), () => Run(() => ArchiveFrom(AddressOf(e.Sender))), "DigestArchive")));
+                Small(Strings.Get("ArchiveEntry"), string.Format(Strings.Get("ArchiveEntryName"), e.Sender), () => Run(() => ArchiveEntry(e)), "DigestArchive")));
             DigestRows.Children.Add(panel);
         }
         if (digest.Omitted > 0)
             DigestRows.Children.Add(Text(string.Format(Strings.Get("AndMore"), digest.Omitted)));
     }
 
-    // The sender of a newsletter is shown as "Name <address>" or just the address.
-    static string AddressOf(string sender)
+    // The entry shows the sender's name; the store matches on the address.
+    async Task ArchiveEntry(DigestEntryInfo entry)
     {
-        var inside = Regex.Match(sender, "<([^>]+)>");
-        return (inside.Success ? inside.Groups[1].Value : sender).Trim();
+        var id = accountId;
+        var from = await host.Read(core => core.Message(id, entry.MessageId).Summary.FromAddr);
+        await ArchiveFrom(from);
     }
 
     async Task Unsubscribe(DigestEntryInfo entry)
