@@ -2451,6 +2451,16 @@ fn tracking_pixels_are_dropped_counted_and_never_listed() {
 }
 
 #[test]
+fn images_carry_no_loading_attribute() {
+    let c = allowed(
+        "<img src=\"https://a.example/a.png\" loading=\"lazy\" alt=\"a\">\
+         <img src=\"https://a.example/b.png\" LOADING=eager>",
+    );
+    assert_eq!(c.remote_images, 2);
+    assert!(!c.html.contains("loading"), "{}", c.html);
+}
+
+#[test]
 fn a_cut_image_address_is_not_listed_or_kept() {
     let long = format!("https://a.example/t?{}", "a=1&".repeat(3_000));
     let c = allowed(&format!(
