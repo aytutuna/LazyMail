@@ -51,6 +51,7 @@ sealed class ComposeWindow : Window
     bool saving;
     bool sending;
     bool done;
+    bool pasteAsText;
     bool closing;
     // Set by the person's typing in the editor, which the text boxes and attachments can't show.
     bool edited;
@@ -214,6 +215,22 @@ sealed class ComposeWindow : Window
         return accelerator;
     }
 
+    string ContentMessage(EditorFormat format, string html, string text, QuoteSource? quote = null, bool flowed = false) =>
+        ComposeBridge.SetContent(format, html, text, quote, flowed, pasteAsText);
+
+    // The Mail setting that pastes everything as plain text; unreadable settings leave the default.
+    async Task<bool> ReadPasteAsText()
+    {
+        try
+        {
+            return SettingValue.Bool((await host.SyncedValues())?.GetValueOrDefault(SyncedKeys.PastePlain), false);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     async Task Start()
     {
         host.Event += OnEvent;
@@ -232,6 +249,7 @@ sealed class ComposeWindow : Window
         await loaded.Task;
         MatchEditorTheme();
         ((FrameworkElement)Content).ActualThemeChanged += (_, _) => MatchEditorTheme();
+        pasteAsText = await ReadPasteAsText();
         try
         {
             await Fill();
@@ -299,7 +317,7 @@ sealed class ComposeWindow : Window
             if (bcc.Text.Length > 0) bccRow.Visibility = Visibility.Visible;
             subject.Text = link.Subject;
         }
-        editor.Post(ComposeBridge.SetContent(EditorFormat.Rich, link is { Body.Length: > 0 } ? TextToHtml(link.Body) : "", ""));
+        editor.Post(ContentMessage(EditorFormat.Rich, link is { Body.Length: > 0 } ? TextToHtml(link.Body) : "", ""));
     }
 
     async Task FillAnswer()
@@ -325,7 +343,7 @@ sealed class ComposeWindow : Window
             DateTimeOffset.FromUnixTimeSeconds(detail.Summary.Date).ToLocalTime().ToString("ddd, d MMM yyyy HH:mm", CultureInfo.CurrentCulture),
             detail.Summary.Subject,
             html);
-        editor.Post(ComposeBridge.SetContent(EditorFormat.Rich, "", "", quote));
+        editor.Post(ContentMessage(EditorFormat.Rich, "", "", quote));
         if (kind == ComposeKind.Forward) await Keep(detail);
     }
 
@@ -346,13 +364,13 @@ sealed class ComposeWindow : Window
         kind = ComposeReply.DraftKind(draft.InReplyTo, MailAddresses.Parse(draft.To).Addresses.Concat(MailAddresses.Parse(draft.Cc).Addresses).Count());
         if (detail.BodyHtml is { Length: > 0 } html)
         {
-            editor.Post(ComposeBridge.SetContent(EditorFormat.Rich, LazymailCoreMethods.CleanHtml(html).Html, ""));
+            editor.Post(ContentMessage(EditorFormat.Rich, LazymailCoreMethods.CleanHtml(html).Html, ""));
         }
         else
         {
             plain.IsChecked = true;
             // The saved text part is format=flowed; the page reads it back as written.
-            editor.Post(ComposeBridge.SetContent(EditorFormat.Plain, "", detail.BodyText ?? "", flowed: true));
+            editor.Post(ContentMessage(EditorFormat.Plain, "", detail.BodyText ?? "", flowed: true));
         }
         await Keep(detail);
     }
@@ -431,14 +449,19 @@ sealed class ComposeWindow : Window
         }
         // The words go over; formatting does not survive a switch to plain text.
         editor.Post(target == EditorFormat.Plain
-            ? ComposeBridge.SetContent(target, "", current.Text)
-            : ComposeBridge.SetContent(target, current.Html, current.Text));
+            ? ContentMessage(target, "", current.Text)
+            : ContentMessage(target, current.Html, current.Text));
         Changed();
     }
 
-    void OnEvent(CoreEvent e)
+    async void OnEvent(CoreEvent e)
     {
         if (e is CoreEvent.NeedsSignIn n && n.AccountId == accountId) status.Text = n.Reason;
+        if (e is CoreEvent.SettingsChanged)
+        {
+            pasteAsText = await ReadPasteAsText();
+            editor.Post(ComposeBridge.PasteAsText(pasteAsText));
+        }
     }
 
     // The editor page's messages: changes, the content that was asked for, and pastes that need the host.
@@ -904,6 +927,7 @@ sealed class ComposeWindow : Window
             """
             (() => {
               const data = new DataTransfer();
+              data.setData("text/plain", "plain words");
               data.setData("text/html", '<p>visible words</p><script>alert(1)</script><style>p { color: red }</style><img src="https://tracker.example/p.gif"><a href="https://example.com/">a link</a>');
               const body = document.getElementById("body");
               body.focus();
@@ -913,7 +937,15 @@ sealed class ComposeWindow : Window
         var fail = new Button { Content = "Refuse draft saves" };
         Name(fail, "FixtureFailSaves", "Refuse draft saves");
         fail.Click += (_, _) => failSaves = true;
-        into.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { paste, read, shown, fail } });
+        // The synced settings are not ready in a fixture run, so this stands in for the switch in Settings > Mail.
+        var plainPaste = new Button { Content = "Paste as plain text" };
+        Name(plainPaste, "FixturePastePlain", "Paste as plain text");
+        plainPaste.Click += (_, _) =>
+        {
+            pasteAsText = true;
+            editor.Post(ComposeBridge.PasteAsText(true));
+        };
+        into.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { paste, read, shown, fail, plainPaste } });
     }
 #endif
 }
