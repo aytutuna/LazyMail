@@ -9,11 +9,13 @@ use cssparser::{
     TokenSerializationType,
 };
 
-use super::{is_remote, Mode};
+use std::sync::{Arc, Mutex};
+
+use super::{is_remote, web_url, Found, Mode};
 
 pub(super) struct Css {
     pub text: String,
-    /// Remote images named by the declarations that were dropped.
+    /// Remote images named by the declarations that were dropped or let through.
     pub remote: u32,
     /// A kept declaration sets a text or background colour.
     pub colour: bool,
@@ -21,7 +23,16 @@ pub(super) struct Css {
 
 struct Cx {
     mode: Mode,
+    /// Declarations that load web images in image properties stay.
+    images: bool,
+    /// Drop the images of rules that load only on hover, click or print.
+    strict: bool,
+    /// The rules being read load only on hover, click or print.
+    lazy_rule: bool,
+    /// The rules being read apply on screen only, never on paper.
+    screen_rule: bool,
     remote: u32,
+    found: Arc<Mutex<Found>>,
     colour: bool,
 }
 
@@ -181,18 +192,32 @@ fn only_string<'a>(inner: &'a [Node]) -> Option<&'a str> {
     }
 }
 
+/// Properties whose `url()` is a picture to draw, which an email may be allowed to load.
+fn image_property(name: &str) -> bool {
+    matches!(
+        name,
+        "background"
+            | "background-image"
+            | "list-style"
+            | "list-style-image"
+            | "border-image"
+            | "border-image-source"
+    )
+}
+
 /// What an email may not keep: anything that names an address other than a picture inside the
-/// markup, and the old scripting hooks.
-fn email_bad(name: &str, nodes: &[Node]) -> bool {
+/// markup, and the old scripting hooks. With `web` set, a web address is a picture too.
+fn email_bad(name: &str, nodes: &[Node], web: bool) -> bool {
+    let picture = |u: &str| is_data_image(u) || web && web_url(u).is_some();
     matches!(unprefixed(name), "behavior" | "binding")
         || any(nodes, &|n| match n {
-            Tok(Token::UnquotedUrl(u)) => !is_data_image(u),
+            Tok(Token::UnquotedUrl(u)) => !picture(u),
             Block(open, inner) => {
                 let Some(f) = function_name(open) else {
                     return matches!(open, Token::CurlyBracketBlock);
                 };
                 if f == "url" {
-                    !only_string(inner).is_some_and(is_data_image)
+                    !only_string(inner).is_some_and(picture)
                 } else {
                     f == "expression" || IMAGE_FUNCTIONS.contains(&unprefixed(&f))
                 }
@@ -204,26 +229,169 @@ fn email_bad(name: &str, nodes: &[Node]) -> bool {
 /// Whether anything inside names a remote address, as a url token or as a string.
 fn names_remote(nodes: &[Node]) -> bool {
     any(nodes, &|n| match n {
-        Tok(Token::UnquotedUrl(u) | Token::QuotedString(u)) => is_remote(u),
+        Tok(Token::UnquotedUrl(u) | Token::QuotedString(u)) => web_url(u).is_some(),
         _ => false,
     })
 }
 
+/// Whether a declaration names a remote address that is not on the web, such as `https:page` or a
+/// host on the reader's own network.
+fn names_refused(nodes: &[Node], inside: bool) -> bool {
+    nodes.iter().any(|n| match n {
+        Tok(Token::UnquotedUrl(u)) => is_remote(u) && web_url(u).is_none(),
+        Tok(Token::QuotedString(u)) => inside && is_remote(u) && web_url(u).is_none(),
+        Tok(_) => false,
+        Block(open, inner) => {
+            let image = function_name(open)
+                .is_some_and(|f| f == "url" || IMAGE_FUNCTIONS.contains(&unprefixed(&f)));
+            names_refused(inner, inside || image)
+        }
+    })
+}
+
 /// The remote images a declaration would have loaded: each `url`, and each image function once.
+/// A declaration that also names an address that can never load is dropped and counts nothing, as
+/// it would if it held that address alone.
 fn count_remote(nodes: &[Node]) -> u32 {
+    if names_refused(nodes, false) {
+        return 0;
+    }
+    count_web(nodes)
+}
+
+fn count_web(nodes: &[Node]) -> u32 {
     nodes
         .iter()
         .map(|n| match n {
-            Tok(Token::UnquotedUrl(u)) => is_remote(u) as u32,
+            Tok(Token::UnquotedUrl(u)) => web_url(u).is_some() as u32,
             Tok(_) => 0,
             Block(open, inner) => match function_name(open) {
                 Some(f) if f == "url" || IMAGE_FUNCTIONS.contains(&unprefixed(&f)) => {
                     names_remote(inner) as u32
                 }
-                _ => count_remote(inner),
+                _ => count_web(inner),
             },
         })
         .sum()
+}
+
+/// Whether a style attribute hides the element or makes it a pixel: display none, visibility
+/// hidden or collapse, opacity 0, or a width or height of 1 pixel or less. Read from the tokens,
+/// so escapes and comments in names and values count as the browser reads them.
+pub(super) fn hides(style: &str) -> bool {
+    let css = newlines(style);
+    let mut parser = Parser::new(&css);
+    RuleBodyParser::new(&mut parser, &mut Hidden).any(|d| d == Ok(true))
+}
+
+struct Hidden;
+
+impl<'i> DeclarationParser<'i> for Hidden {
+    type Declaration = bool;
+    type Error = ();
+
+    fn parse_value(
+        &mut self,
+        name: CowRcStr<'i>,
+        input: &mut Parser<'i>,
+        _start: &ParserState,
+    ) -> Result<bool, ParseError<()>> {
+        let mut bad = false;
+        let (nodes, _) = split_important(collect(input, &mut bad));
+        let v: Vec<&Node> = nodes
+            .iter()
+            .filter(|n| !matches!(n, Tok(Token::WhiteSpace(_))))
+            .collect();
+        let [value] = v[..] else {
+            return Ok(false);
+        };
+        Ok(match lower(&name).as_str() {
+            "display" => word(value, &["none"]),
+            "visibility" => word(value, &["hidden", "collapse"]),
+            "opacity" => matches!(
+                value,
+                Tok(Token::Number { value: 0.0, .. }
+                    | Token::Percentage {
+                        unit_value: 0.0,
+                        ..
+                    })
+            ),
+            "width" | "height" => match value {
+                Tok(Token::Number { value, .. }) => *value == 0.0,
+                Tok(Token::Dimension { value, unit, .. }) => {
+                    *value == 0.0 || unit.eq_ignore_ascii_case("px") && (0.0..=1.0).contains(value)
+                }
+                Tok(Token::Percentage { unit_value, .. }) => *unit_value == 0.0,
+                _ => false,
+            },
+            _ => false,
+        })
+    }
+}
+
+impl AtRuleParser<'_> for Hidden {
+    type Prelude = ();
+    type AtRule = bool;
+    type Error = ();
+}
+
+impl QualifiedRuleParser<'_> for Hidden {
+    type Prelude = ();
+    type QualifiedRule = bool;
+    type Error = ();
+}
+
+impl RuleBodyItemParser<'_, bool, ()> for Hidden {
+    fn parse_declarations(&self) -> bool {
+        true
+    }
+
+    fn parse_qualified(&self) -> bool {
+        false
+    }
+}
+
+/// The web addresses that the urls in the nodes name.
+fn web_images(nodes: &[Node]) -> Vec<String> {
+    let mut out = Vec::new();
+    for n in nodes {
+        match n {
+            Tok(Token::UnquotedUrl(u)) => out.extend(web_url(u).map(String::from)),
+            Tok(_) => {}
+            Block(open, inner) if function_name(open).as_deref() == Some("url") => {
+                out.extend(only_string(inner).and_then(web_url).map(String::from));
+            }
+            Block(_, inner) => out.extend(web_images(inner)),
+        }
+    }
+    out
+}
+
+/// The web addresses written as the browser will request them, http upgraded to https.
+fn upgrade_urls(nodes: &mut [Node]) {
+    for n in nodes {
+        match n {
+            Tok(t) => {
+                if let Token::UnquotedUrl(u) = t {
+                    if let Some(url) = web_url(u) {
+                        *t = Token::UnquotedUrl(String::from(url).into());
+                    }
+                }
+            }
+            Block(open, inner) if function_name(open).as_deref() == Some("url") => {
+                for n in inner.iter_mut() {
+                    if let Tok(t) = n {
+                        if let Token::QuotedString(s) = t {
+                            if let Some(url) = web_url(s) {
+                                *t = Token::QuotedString(String::from(url).into());
+                            }
+                        }
+                    }
+                }
+            }
+            Block(_, inner) => upgrade_urls(inner),
+        }
+    }
 }
 
 /// The value without a trailing `!important`, and whether it had one.
@@ -420,9 +588,10 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
         _start: &ParserState,
     ) -> Result<Option<String>, ParseError<()>> {
         let mut bad = false;
-        let (nodes, important) = split_important(collect(input, &mut bad));
+        let (mut nodes, important) = split_important(collect(input, &mut bad));
         let name = lower(&name);
         let fragment = self.cx.mode == Mode::Fragment;
+        let picture = image_property(&name);
         let ok = !bad
             && nodes
                 .iter()
@@ -430,10 +599,35 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
             && if fragment {
                 fragment_ok(&name, &nodes)
             } else {
-                !email_bad(&name, &nodes)
+                !email_bad(&name, &nodes, picture)
             };
-        if !ok {
+        // A fragment drops every picture declaration but still counts the web images it names.
+        let counted = !ok && fragment && picture && !bad && !email_bad(&name, &nodes, true);
+        let web = if (ok && picture) || counted {
+            web_images(&nodes)
+        } else {
+            Vec::new()
+        };
+        // What a late rule may change is only how already shown things look, never whether
+        // anything renders or loads, whatever an earlier rule hid.
+        if self.cx.strict && self.cx.lazy_rule && !paints_only(&name) {
+            return Ok(None);
+        }
+        // What a screen rule hides or takes away on screen shows again on paper, where it would
+        // load. A screen rule that names its own picture stays; that picture loads with the page.
+        if self.cx.strict
+            && self.cx.screen_rule
+            && (stops_rendering(&name) || image_property(&name) && web.is_empty())
+        {
+            return Ok(None);
+        }
+        if !web.is_empty() {
             self.cx.remote += count_remote(&nodes);
+        }
+        upgrade_urls(&mut nodes);
+        let listed = web.is_empty() || self.cx.found.lock().unwrap().admit(&web);
+        let keep = ok && (web.is_empty() || self.cx.images && listed);
+        if !keep {
             return Ok(None);
         }
         if matches!(
@@ -485,7 +679,7 @@ struct Rules<'c> {
 fn prelude(input: &mut Parser) -> Result<String, ParseError<()>> {
     let mut bad = false;
     let nodes = collect(input, &mut bad);
-    if bad || email_bad("", &nodes) {
+    if bad || email_bad("", &nodes, false) {
         return Err(invalid());
     }
     Ok(render(&nodes))
@@ -506,10 +700,13 @@ impl<'i> QualifiedRuleParser<'i> for Rules<'_> {
         _start: &ParserState,
         input: &mut Parser<'i>,
     ) -> Result<String, ParseError<()>> {
+        let outer = self.cx.lazy_rule;
+        self.cx.lazy_rule |= loads_late(&prelude);
         let mut decls = Declarations { cx: &mut *self.cx };
         let body: Vec<String> = RuleBodyParser::new(input, &mut decls)
             .filter_map(|d| d.ok().flatten())
             .collect();
+        self.cx.lazy_rule = outer;
         if prelude.is_empty() || body.is_empty() {
             return Err(invalid());
         }
@@ -539,6 +736,10 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
         _start: &ParserState,
         input: &mut Parser<'i>,
     ) -> Result<String, ParseError<()>> {
+        let outer = (self.cx.lazy_rule, self.cx.screen_rule);
+        let print = matches_print(&prelude);
+        self.cx.lazy_rule |= print;
+        self.cx.screen_rule |= !print;
         let mut inner = Rules {
             cx: &mut *self.cx,
             depth: self.depth + 1,
@@ -546,11 +747,78 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
         let body: String = StyleSheetParser::new(input, &mut inner)
             .filter_map(Result::ok)
             .collect();
+        (self.cx.lazy_rule, self.cx.screen_rule) = outer;
         if body.is_empty() {
             return Err(invalid());
         }
         Ok(format!("@media {prelude}{{{body}}}"))
     }
+}
+
+/// Whether an `@media` prelude can match on paper: a query names print, uses not, or has no
+/// media type of its own. A screen or all query, with any features, is not one.
+fn matches_print(prelude: &str) -> bool {
+    let lower = prelude.to_ascii_lowercase();
+    lower.split(',').any(|q| {
+        let words: Vec<&str> = q
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+            .filter(|w| !w.is_empty())
+            .collect();
+        let kind = words.iter().find(|w| **w != "only");
+        !matches!(kind, Some(&"screen" | &"all"))
+            || words.iter().any(|w| matches!(*w, "print" | "not"))
+    })
+}
+
+/// Properties that can stop an element from rendering, or set one that can, through a variable.
+fn stops_rendering(name: &str) -> bool {
+    matches!(name, "display" | "content-visibility" | "all") || name.starts_with("--")
+}
+
+/// Properties a late rule may set under the strict option: they change colours, weight and
+/// shadows of what is already drawn, and nothing that starts or stops a box or a fetch.
+fn paints_only(name: &str) -> bool {
+    matches!(
+        name,
+        "color"
+            | "background-color"
+            | "border-color"
+            | "border-top-color"
+            | "border-right-color"
+            | "border-bottom-color"
+            | "border-left-color"
+            | "outline-color"
+            | "text-decoration"
+            | "text-decoration-line"
+            | "text-decoration-color"
+            | "text-decoration-style"
+            | "text-decoration-thickness"
+            | "font-weight"
+            | "font-style"
+            | "text-shadow"
+            | "box-shadow"
+            | "opacity"
+    )
+}
+
+/// Whether a rule's selector holds a state that only comes about when the person points at,
+/// clicks or targets something, so an image in it loads only then. Escapes are already gone from
+/// the rendered prelude. `[open` is a clicked `details`.
+fn loads_late(selector: &str) -> bool {
+    let lower = selector.to_ascii_lowercase();
+    [
+        ":hover",
+        ":focus",
+        ":active",
+        ":target",
+        ":checked",
+        ":open",
+        ":popover-open",
+        ":modal",
+        "[open",
+    ]
+    .iter()
+    .any(|state| lower.contains(state))
 }
 
 /// No `</style` can be written, whatever the tokens held.
@@ -565,11 +833,16 @@ fn finish(cx: Cx, css: String) -> Css {
 /// A style sheet from a `style` element of an email: the rules that stay, with no external
 /// reference, and the number of images that were dropped. Fonts, imports and every at-rule other
 /// than `@media` go entirely.
-pub(super) fn sheet(css: &str) -> Css {
+pub(super) fn sheet(css: &str, images: bool, strict: bool, found: &Arc<Mutex<Found>>) -> Css {
     let css = newlines(css);
     let mut cx = Cx {
         mode: Mode::Email,
+        images,
+        strict,
+        lazy_rule: false,
+        screen_rule: false,
         remote: 0,
+        found: found.clone(),
         colour: false,
     };
     let mut parser = Parser::new(&css);
@@ -584,11 +857,16 @@ pub(super) fn sheet(css: &str) -> Css {
 }
 
 /// The value of a `style` attribute. In `Mode::Fragment` only the allowed properties stay.
-pub(super) fn declarations(css: &str, mode: Mode) -> Css {
+pub(super) fn declarations(css: &str, mode: Mode, images: bool, found: &Arc<Mutex<Found>>) -> Css {
     let css = newlines(css);
     let mut cx = Cx {
         mode,
+        images,
+        strict: false,
+        lazy_rule: false,
+        screen_rule: false,
         remote: 0,
+        found: found.clone(),
         colour: false,
     };
     let mut parser = Parser::new(&css);

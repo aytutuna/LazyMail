@@ -98,7 +98,24 @@ enum Command {
     /// Show one message
     Show { account: String, message: i64 },
     /// Show the cleaned HTML of a message, the images left out and its links
-    Html { account: String, message: i64 },
+    Html {
+        account: String,
+        message: i64,
+        /// Keep the images on the web where an image goes
+        #[arg(long)]
+        images: bool,
+        /// Drop images that load on hover, click or print
+        #[arg(long)]
+        strict: bool,
+    },
+    /// List the addresses of a message's images on the web
+    ImageAddresses {
+        account: String,
+        message: i64,
+        /// Leave out images that load on hover, click or print
+        #[arg(long)]
+        strict: bool,
+    },
     /// Show a message's HTML as a reply or a forward quotes it
     QuoteHtml { account: String, message: i64 },
     /// Clean HTML read from standard input the way pasted text is cleaned
@@ -533,7 +550,22 @@ fn run(dir: Option<PathBuf>, device: &str, command: Command) -> Result<(), Failu
             }
             Ok(())
         }
-        Command::Html { account, message } => html(&core, account, message),
+        Command::Html {
+            account,
+            message,
+            images,
+            strict,
+        } => html(&core, account, message, images, strict),
+        Command::ImageAddresses {
+            account,
+            message,
+            strict,
+        } => {
+            for a in core.message_image_addresses(account, message, strict)? {
+                println!("{a}");
+            }
+            Ok(())
+        }
         Command::Search {
             account,
             words,
@@ -797,9 +829,20 @@ fn print_thread(t: &ThreadSummary) {
     );
 }
 
-fn html(core: &Core, account: String, message: i64) -> Result<(), Failure> {
-    let m = core.message_html(account, message)?;
-    println!("remote images left out: {}", m.remote_images);
+fn html(
+    core: &Core,
+    account: String,
+    message: i64,
+    images: bool,
+    strict: bool,
+) -> Result<(), Failure> {
+    let m = core.message_html(account, message, images, strict)?;
+    println!(
+        "remote images {}: {}",
+        if images { "allowed" } else { "left out" },
+        m.remote_images
+    );
+    println!("trackers removed: {}", m.trackers);
     println!("own colours: {}", m.own_colours);
     println!("shortened: {}", m.shortened);
     println!("inline attachments: {:?}", m.inline_attachments);
