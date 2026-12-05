@@ -2561,7 +2561,7 @@ fn only_the_first_256_sources_are_listed_and_the_rest_are_not_kept() {
     assert_eq!(c.remote_images, 302);
 }
 
-const LATE_RULES: [&str; 16] = [
+const LATE_RULES: [&str; 18] = [
     "a:hover{background:url(https://l.example/h.png)}",
     "a:focus{background-image:url(https://l.example/f.png)}",
     "a:focus-within{background:url(https://l.example/w.png)}",
@@ -2577,6 +2577,8 @@ const LATE_RULES: [&str; 16] = [
     "@media not screen{p{background:url(https://l.example/m.png)}}",
     "@media (update:none){p{background:url(https://l.example/z.png)}}",
     "@media print{p{background:url(https://l.example/p.png)}}",
+    "@media (min-width:700px) and (max-width:760px){p{background:url(https://l.example/w2.png)}}",
+    "@media screen and (max-width:600px){p{background:url(https://l.example/s2.png)}}",
     "@media screen and (min-width:1px){@media print{p{background:url(https://l.example/q.png)}}}",
 ];
 
@@ -2633,4 +2635,29 @@ fn the_strict_option_leaves_other_rules_alone() {
         strict("<style>a:hover{color:red}</style>", true).html,
         allowed("<style>a:hover{color:red}</style>").html
     );
+}
+
+#[test]
+fn the_strict_option_keeps_late_rules_from_revealing_images() {
+    let hover = "<style>.w{display:none} a:hover~.w{display:block}</style>                 <a>x</a><div class=w><div style=\"background:url(https://t.example/hover)\">y</div></div>";
+    let print = "<style>.w{display:none} @media print{.w{display:block;visibility:visible}}</style>                 <div class=w><div style=\"background:url(https://t.example/print)\">y</div></div>";
+    for html in [hover, print] {
+        let c = strict(html, true);
+        assert!(c.html.contains(".w{display:none}"), "{}", c.html);
+        assert!(!c.html.contains("display:block"), "{}", c.html);
+        assert!(!c.html.contains("visibility"), "{}", c.html);
+    }
+}
+
+#[test]
+fn the_strict_option_opens_details_so_nothing_loads_on_a_click() {
+    let html = "<details><summary>View offer</summary>                <div style=\"background:url(https://t.example/clicked)\">z</div></details>";
+    let c = strict(html, true);
+    assert!(!c.html.contains("<details"), "{}", c.html);
+    assert!(
+        c.html.contains("View offer") && c.html.contains("clicked"),
+        "{}",
+        c.html
+    );
+    assert!(allowed(html).html.contains("<details"));
 }

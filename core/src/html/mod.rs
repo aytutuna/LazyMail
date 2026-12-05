@@ -207,6 +207,10 @@ fn run(
         Mode::Email => {
             body.add_tags(["big"])
                 .add_generic_attributes(["class", "id"]);
+            // A closed details keeps its content unrendered until a click, so its images would load then.
+            if strict {
+                body.rm_tags(["details", "summary"]);
+            }
         }
         // Their text stays; nested, they would grow it without limit.
         Mode::Fragment => {

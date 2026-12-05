@@ -609,6 +609,16 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
         } else {
             Vec::new()
         };
+        // A late rule must not reveal what an earlier rule hid, or the image would load then.
+        if self.cx.strict
+            && self.cx.lazy_rule
+            && matches!(
+                name.as_str(),
+                "display" | "visibility" | "content-visibility"
+            )
+        {
+            return Ok(None);
+        }
         if !web.is_empty() && self.cx.strict && self.cx.lazy_rule {
             self.cx.lazy += count_remote(&nodes);
             return Ok(None);
@@ -730,10 +740,7 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
     ) -> Result<String, ParseError<()>> {
         let outer = self.cx.lazy_rule;
         // Anything that is not plainly a screen query is taken as one that applies when printing.
-        self.cx.lazy_rule |= prelude
-            .to_ascii_lowercase()
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .any(|w| matches!(w, "print" | "not" | "update"));
+        self.cx.lazy_rule |= !plain_screen(&prelude);
         let mut inner = Rules {
             cx: &mut *self.cx,
             depth: self.depth + 1,
@@ -747,6 +754,16 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
         }
         Ok(format!("@media {prelude}{{{body}}}"))
     }
+}
+
+/// Every query of an `@media` prelude is `screen` or `all` with no feature to differ on paper.
+fn plain_screen(prelude: &str) -> bool {
+    let lower = prelude.to_ascii_lowercase();
+    lower.split(',').all(|q| {
+        let q = q.trim();
+        let q = q.strip_prefix("only ").unwrap_or(q).trim();
+        matches!(q, "screen" | "all")
+    })
 }
 
 /// Whether a rule's selector holds a state that only comes about when the person points at,
