@@ -281,6 +281,17 @@ impl<F: Folder> Replica<F> {
         self.seen.clear();
     }
 
+    /// The settings this device holds and its clock, to put back after a pull that read under a key
+    /// that turned out to be replaced.
+    pub(crate) fn settings_state(&self) -> (Hlc, BTreeMap<String, Entry>) {
+        (self.last, self.entries.clone())
+    }
+
+    pub(crate) fn restore_settings(&mut self, (last, entries): (Hlc, BTreeMap<String, Entry>)) {
+        self.last = last;
+        self.entries = entries;
+    }
+
     /// Called as a rotation takes over, while the devices of the old key are still known.
     fn note_left_out(&mut self, kept: impl Iterator<Item = DeviceId>) {
         let kept: HashSet<DeviceId> = kept.collect();
@@ -306,13 +317,6 @@ impl<F: Folder> Replica<F> {
         self.adopted = None;
         self.own_rotation = None;
         self.conflict = false;
-    }
-
-    /// Drops a key that turned out not to be the person's, and what was read with it.
-    pub(crate) fn forget_key(&mut self) {
-        self.drop_key();
-        self.seen.clear();
-        self.entries.clear();
     }
 
     /// Drops the key and what the folder said under it, but keeps this device's own settings.
