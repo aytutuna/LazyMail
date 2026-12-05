@@ -25,6 +25,16 @@ public class AlertsTests
     }
 
     [Fact]
+    public async Task AFirstAccountWaitingForTheSyncIsAnnounced()
+    {
+        var file = Path.Combine(Path.GetTempPath(), "alazy-alerts-" + Guid.NewGuid() + ".json");
+        var defaults = new NotifyDefaults(new LocalSettings(file), () => Task.FromResult<Dictionary<string, string>?>(null), (_, _) => Task.CompletedTask);
+        await defaults.Add(Address, 0);
+        var alerts = new Alerts(_ => Task.FromResult<string?>(Address), defaults, () => Task.FromResult<Dictionary<string, string>?>(null));
+        Assert.Equal(new Alert.NewMail(Address, 3), await alerts.For(NewMail(3)));
+    }
+
+    [Fact]
     public async Task AQuietAccountAnnouncesNothing()
     {
         Assert.Null(await Make(Notifying(Notify.None)).For(NewMail(3)));
