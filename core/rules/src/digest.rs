@@ -277,21 +277,18 @@ pub async fn build_digest<L: Lease>(
     digest.omitted += omitted;
     digest.written_by = written_by.or(digest.written_by);
     digest.through = Some(digest.through.map_or(through, |t| t.max(through)));
-    digest.entries.extend(
-        found
-            .iter()
-            .zip(summaries)
-            .map(|(m, summary)| DigestEntry {
-                message_id: m.id,
-                sender: if m.from_name.is_empty() {
-                    m.from_addr.clone()
-                } else {
-                    m.from_name.clone()
-                },
-                subject: m.subject.clone(),
-                summary,
-            }),
-    );
+    digest
+        .entries
+        .extend(found.iter().zip(summaries).map(|(m, summary)| DigestEntry {
+            message_id: m.id,
+            sender: if m.from_name.is_empty() {
+                m.from_addr.clone()
+            } else {
+                m.from_name.clone()
+            },
+            subject: m.subject.clone(),
+            summary,
+        }));
     store
         .lock()
         .unwrap()
