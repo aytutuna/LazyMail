@@ -91,8 +91,11 @@ public partial class App : Application
         {
             settings.Set(LocalKeys.FirstRunStep, flow.Step.ToString());
             settings.Set(LocalKeys.FirstRunAi, flow.Ai.ToString());
+            settings.Set(LocalKeys.FirstRunSetupFailed, flow.Marks.SetupFailed);
+            settings.Set(LocalKeys.FirstRunAllowance, flow.AllowanceApplied);
+            settings.Set(LocalKeys.FirstRunEngines, flow.EnginesPointed);
             if (!flow.Active) settings.Set(LocalKeys.FirstRunDone, true);
-        });
+        }, new FirstRunMarks(settings.Get(LocalKeys.FirstRunSetupFailed, false), settings.Get(LocalKeys.FirstRunAllowance, false), settings.Get(LocalKeys.FirstRunEngines, false)));
         await ResumeFirstRun(host, firstRun);
         window = new MainWindow(host, settings, firstRun);
         async void Announce(CoreEvent e)
@@ -137,20 +140,14 @@ public partial class App : Application
     }
 
     // What a restart can have cut short: the cloud allowance is written after the step is saved, and
-    // the model download only lives in memory. Both are cheap to check again.
+    // a model that arrived while the app was closed still has to be pointed at.
     static async Task ResumeFirstRun(CoreHost host, FirstRunFlow flow)
     {
         if (!flow.Active) return;
         try
         {
             await flow.ApplyAfterAccount((id, on) => host.Write(SettingsSection.AiQueue, core => core.AiSetAccountAllowsCloud(id, on)));
-            if (flow.Ai != AiChoice.Local) return;
-            var tier = await host.Read(core => core.AiRecommendedTier());
-            var models = await host.Read(core => core.AiModels());
-            if (FirstRunSection.RecommendedModel(tier, models) is not { } main) return;
-            var engines = await host.Read(core => core.AiTaskEngines());
-            var engineSet = AiSection.Tasks.All(task => engines.Any(e => e.Task == task && e.EngineId == "builtin"));
-            if (flow.ModelInterrupted(main.Installed, engineSet)) host.ModelFetch.Fail(Strings.Get("FirstRunModelInterrupted"));
+            await FirstRunModel.State(host, flow);
         }
         catch (CoreException)
         {

@@ -229,17 +229,76 @@ public class FirstRunTests
         Assert.Equal([("a1", true)], written);
     }
 
+    [Fact]
+    public void ARestartAfterAFailedSetupShowsTheFailedScreenAndARealMustJoinStillJoins()
+    {
+        var marks = new FirstRunMarks(SetupFailed: true);
+        var failed = FirstRunFlow.Open("Account", null, "a1", SettingsState.NoKey, _ => { }, marks);
+        Assert.Equal(FirstRunStep.Account, failed.Step);
+        Assert.Equal(SettingsState.NoKey, failed.FailedState);
+        Assert.Equal("a1", failed.AccountId);
+
+        Assert.Equal(FirstRunStep.Join, FirstRunFlow.Open("Account", null, "a1", SettingsState.NoKey, _ => { }).Step);
+
+        // Try again asks for the setup once more and lands where a first try would have.
+        failed.SetupRetried(new AccountOutcome.MustJoin());
+        Assert.Equal(FirstRunStep.Join, failed.Step);
+        Assert.Null(failed.FailedState);
+    }
+
+    [Fact]
+    public void AFailedSetupIsSavedWithTheStepAndForgottenOnceItWorks()
+    {
+        var marks = new List<FirstRunMarks>();
+        var flow = FirstRunFlow.Open(null, null, null, SettingsState.NoSyncAccount, f => marks.Add(f.Marks));
+        flow.Begin();
+        flow.Choose(AiChoice.Hosted);
+        flow.AccountAdded("a1", new AccountOutcome.Failed("no answer"));
+        Assert.True(marks[^1].SetupFailed);
+        flow.SetupRetried(new AccountOutcome.Created("CODE"));
+        Assert.False(marks[^1].SetupFailed);
+    }
+
+    [Fact]
+    public async Task TheAllowanceIsWrittenOnceAndARestartLeavesALaterChangeAlone()
+    {
+        var saved = new List<FirstRunMarks>();
+        var flow = AtAccount();
+        flow.AccountAdded("a1", new AccountOutcome.NoSync());
+        Assert.Single(await Allowed(flow));
+        Assert.Empty(await Allowed(flow));
+
+        var flowSaved = FirstRunFlow.Open("Tray", "Hosted", "a1", SettingsState.Ready, f => saved.Add(f.Marks), new FirstRunMarks(AllowanceApplied: true));
+        Assert.Empty(await Allowed(flowSaved));
+
+        var interrupted = FirstRunFlow.Open("Tray", "Hosted", "a1", SettingsState.Ready, f => saved.Add(f.Marks));
+        Assert.Single(await Allowed(interrupted));
+        Assert.True(saved[^1].AllowanceApplied);
+    }
+
     [Theory]
-    [InlineData("Local", true, true, false)]
-    [InlineData("Local", false, true, true)]
-    [InlineData("Local", true, false, true)]
-    [InlineData("Hosted", false, false, false)]
-    public void ARestartNoticesAModelDownloadThatNeverFinished(string ai, bool installed, bool engineSet, bool interrupted) =>
-        Assert.Equal(interrupted, FirstRunFlow.Open("Tray", ai, "a1", SettingsState.Ready, _ => { }).ModelInterrupted(installed, engineSet));
+    [InlineData("Local", false, false, "Failed")]
+    [InlineData("Local", false, true, "Running")]
+    [InlineData("Local", true, false, "None")]
+    [InlineData("Local", true, true, "Running")]
+    [InlineData("Hosted", false, false, "None")]
+    public void TheModelStateComesFromWhatIsInstalledNotFromAFlagThatSticks(string ai, bool installed, bool running, string expected) =>
+        Assert.Equal(Enum.Parse<ModelFetchState>(expected), FirstRunFlow.Open("Tray", ai, "a1", SettingsState.Ready, _ => { }).ModelState(running, installed));
 
     [Fact]
     public void AFinishedFirstRunHasNoModelToWaitFor() =>
-        Assert.False(FirstRunFlow.Open("Done", "Local", "a1", SettingsState.Ready, _ => { }).ModelInterrupted(false, false));
+        Assert.Equal(ModelFetchState.None, FirstRunFlow.Open("Done", "Local", "a1", SettingsState.Ready, _ => { }).ModelState(false, false));
+
+    [Fact]
+    public void PointingTheEnginesIsRememberedAcrossARestart()
+    {
+        var marks = default(FirstRunMarks);
+        var flow = FirstRunFlow.Open("Tray", "Local", "a1", SettingsState.Ready, f => marks = f.Marks);
+        Assert.False(flow.EnginesPointed);
+        flow.PointedEngines();
+        Assert.True(marks.EnginesPointed);
+        Assert.True(FirstRunFlow.Open("Tray", "Local", "a1", SettingsState.Ready, _ => { }, marks).EnginesPointed);
+    }
 
     [Fact]
     public void TheSavedChoiceOfAiComesBack()
@@ -251,7 +310,7 @@ public class FirstRunTests
     [Fact]
     public void EveryAnswerOfTheFirstRunStaysOnThisPc()
     {
-        foreach (var key in new[] { LocalKeys.FirstRunStep, LocalKeys.FirstRunAi, LocalKeys.FirstRunDone, LocalKeys.Tray, LocalKeys.CrashReports })
+        foreach (var key in new[] { LocalKeys.FirstRunStep, LocalKeys.FirstRunAi, LocalKeys.FirstRunSetupFailed, LocalKeys.FirstRunAllowance, LocalKeys.FirstRunEngines, LocalKeys.FirstRunDone, LocalKeys.Tray, LocalKeys.CrashReports })
             Assert.False(SyncedKeys.IsSynced(key), key);
     }
 

@@ -19,6 +19,9 @@ static class LocalKeys
     public const string FirstRunStep = "firstRun.step";
     // The person's pending answer of section 23 step 2; the engine it names is set up as they answer.
     public const string FirstRunAi = "firstRun.ai";
+    public const string FirstRunSetupFailed = "firstRun.setupFailed";
+    public const string FirstRunAllowance = "firstRun.allowance";
+    public const string FirstRunEngines = "firstRun.engines";
     public const string CrashReports = "crashReports";
     public const string ReadingPaneBelow = "readingPaneBelow";
     public const string Appearance = "appearance";

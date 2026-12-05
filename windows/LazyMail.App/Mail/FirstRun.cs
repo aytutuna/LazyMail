@@ -49,17 +49,24 @@ abstract record AccountOutcome
     };
 }
 
+// What the first run has already done on this PC, kept with the step so a restart does not do it twice
+// or take the wrong turn: the settings setup failed, the cloud allowance was written, and the task
+// engines were pointed at the built-in model.
+readonly record struct FirstRunMarks(bool SetupFailed = false, bool AllowanceApplied = false, bool EnginesPointed = false);
+
 // Where the person is in the first run. The window keeps one for the run of the app and the
 // screens move it along; `save` is called after every move so a restart carries on from there.
 sealed class FirstRunFlow
 {
     readonly Action<FirstRunFlow> save;
 
-    FirstRunFlow(FirstRunStep step, AiChoice ai, Action<FirstRunFlow> save)
+    FirstRunFlow(FirstRunStep step, AiChoice ai, Action<FirstRunFlow> save, FirstRunMarks marks)
     {
         Step = step;
         Ai = ai;
         this.save = save;
+        AllowanceApplied = marks.AllowanceApplied;
+        EnginesPointed = marks.EnginesPointed;
     }
 
     public FirstRunStep Step { get; private set; }
@@ -78,6 +85,12 @@ sealed class FirstRunFlow
     // Set instead of the detail when a restart finds the settings in a state that needs the person.
     public SettingsState? FailedState { get; private set; }
 
+    public bool AllowanceApplied { get; private set; }
+
+    public bool EnginesPointed { get; private set; }
+
+    public FirstRunMarks Marks => new(FailedDetail is not null || FailedState is not null, AllowanceApplied, EnginesPointed);
+
     public bool Active => Step != FirstRunStep.Done;
 
     // Steps 1 to 3 fill the page; from step 4 on the Today page shows the rest.
@@ -85,20 +98,25 @@ sealed class FirstRunFlow
 
     // `step` and `ai` are what was saved last time. Mail accounts without a saved step belong to a
     // person who was never asked, so they are not asked now. `state` is what the core says about the
-    // settings of `accountId`, the first account, if there is one.
-    public static FirstRunFlow Open(string? step, string? ai, string? accountId, SettingsState state, Action<FirstRunFlow> save)
+    // settings of `accountId`, the first account, if there is one. A setup that failed leaves no key
+    // behind, so without `marks.SetupFailed` a restart could not tell it from a mailbox to join.
+    public static FirstRunFlow Open(string? step, string? ai, string? accountId, SettingsState state, Action<FirstRunFlow> save, FirstRunMarks marks = default)
     {
         var choice = Enum.TryParse<AiChoice>(ai, out var parsed) ? parsed : AiChoice.Hosted;
         var hasAccounts = accountId is not null;
         if (!Enum.TryParse<FirstRunStep>(step, out var saved)) saved = hasAccounts ? FirstRunStep.Done : FirstRunStep.Welcome;
-        if (saved == FirstRunStep.Done) return new FirstRunFlow(saved, choice, save);
+        if (saved == FirstRunStep.Done) return new FirstRunFlow(saved, choice, save, marks);
         if (!hasAccounts && saved > FirstRunStep.Account) saved = FirstRunStep.Welcome;
-        var flow = new FirstRunFlow(saved, choice, save) { AccountId = accountId };
+        var flow = new FirstRunFlow(saved, choice, save, marks) { AccountId = accountId };
         // An account made before the restart is not made again; what the settings sync came to is read again.
         if (hasAccounts && saved is FirstRunStep.Welcome or FirstRunStep.Ai or FirstRunStep.Account)
         {
             switch (state)
             {
+                case SettingsState.NoKey when marks.SetupFailed && saved == FirstRunStep.Account:
+                    flow.Step = FirstRunStep.Account;
+                    flow.FailedState = state;
+                    break;
                 case SettingsState.NoKey:
                     flow.Step = FirstRunStep.Join;
                     break;
@@ -155,6 +173,7 @@ sealed class FirstRunFlow
                 break;
             case AccountOutcome.Failed failed:
                 FailedDetail = failed.Detail;
+                save(this);
                 break;
             default:
                 To(FirstRunStep.Tray);
@@ -194,15 +213,29 @@ sealed class FirstRunFlow
 
     // The calls that wait for an account: hosted and cloud engines may read mail only once the
     // person has chosen one of them and an account exists.
+    // Written once: a later change in Settings is the person's and a restart must not undo it.
     public async Task ApplyAfterAccount(Func<string, bool, Task> allowCloud)
     {
-        if (AccountId is null || Ai is not (AiChoice.Hosted or AiChoice.Cloud)) return;
+        if (AccountId is null || AllowanceApplied || Ai is not (AiChoice.Hosted or AiChoice.Cloud)) return;
         await allowCloud(AccountId, true);
+        AllowanceApplied = true;
+        save(this);
     }
 
-    // A restart during "Use this computer" drops the download, and the task engines are only pointed
-    // at the built-in model once it is installed.
-    public bool ModelInterrupted(bool installed, bool engineSet) => Active && Ai == AiChoice.Local && !(installed && engineSet);
+    public void PointedEngines()
+    {
+        EnginesPointed = true;
+        save(this);
+    }
+
+    // What a first run that chose this computer is waiting for, worked out from the core so a model
+    // that arrives by another path, such as Settings, counts: `running` is a download of this run.
+    public ModelFetchState ModelState(bool running, bool installed)
+    {
+        if (!Active || Ai != AiChoice.Local) return ModelFetchState.None;
+        if (running) return ModelFetchState.Running;
+        return installed ? ModelFetchState.None : ModelFetchState.Failed;
+    }
 
     void Move(FirstRunStep from, FirstRunStep to)
     {
