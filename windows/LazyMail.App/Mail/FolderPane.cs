@@ -88,6 +88,17 @@ static class FolderPane
         return typed.Replace("/", delimiter);
     }
 
+    // What a delete asks before it goes, or null when this computer knows of nothing to lose. A folder takes the
+    // folders inside it along, so they are counted in; the core asks again about what the server holds besides.
+    public static string? DeleteBody(ViewInfo view, IEnumerable<ViewInfo> views)
+    {
+        if (view.View is CoreView.Label) return view.Total > 0 ? string.Format(Strings.Get("DeleteLabelBody"), view.Name, view.Total) : null;
+        var prefix = view.Name + (view.Delimiter is { Length: > 0 } d ? d : "/");
+        var inside = views.Where(v => v.View is CoreView.Folder && v.Name.StartsWith(prefix, StringComparison.Ordinal)).ToList();
+        if (inside.Count > 0) return string.Format(Strings.Get("DeleteFolderInsideBody"), view.Name, view.Total + inside.Sum(v => (long)v.Total), inside.Count);
+        return view.Total > 0 ? string.Format(Strings.Get("DeleteFolderBody"), view.Name, view.Total) : null;
+    }
+
     // The core refuses the special folders and Gmail's own labels; the pane does not offer them.
     public static bool IsEditable(ViewInfo view) => view.Role is null && view.View switch
     {

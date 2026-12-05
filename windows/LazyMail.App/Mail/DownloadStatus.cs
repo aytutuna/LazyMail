@@ -28,6 +28,11 @@ sealed class DownloadStatus
                 return limited.Remove(s.AccountId) | running.Remove((s.AccountId, s.Folder));
             case CoreEvent.FolderFailed f:
                 return running.Remove((f.AccountId, f.Folder));
+            // A download that stops for a sign-in sends no final word of its own.
+            case CoreEvent.NeedsSignIn n:
+                var stopped = running.Keys.Where(k => k.Account == n.AccountId).ToList();
+                foreach (var key in stopped) running.Remove(key);
+                return limited.Remove(n.AccountId) | (stopped.Count > 0);
             case CoreEvent.DownloadLimit l:
                 limited[l.AccountId] = l.ResumeAt;
                 return true;

@@ -185,23 +185,22 @@ public sealed partial class InboxPage
     async void OnDeleteFolder(object sender, RoutedEventArgs e)
     {
         if (Pane.SelectedItem is not PaneEntry { Editable: true, View: { } view, Place: { AccountId: { } accountId } } entry) return;
-        var label = view.View is CoreView.Label;
-        // A folder with mail in it asks first; one that looks empty here may still hold mail this computer has not seen.
-        if (view.Total > 0)
+        // A folder with mail or folders in it asks first; one that looks empty here may still hold mail this computer has not seen.
+        var body = FolderPane.DeleteBody(view, await host.Read(c => c.Views(accountId)));
+        if (body is not null)
         {
-            var body = string.Format(Strings.Get(label ? "DeleteLabelBody" : "DeleteFolderBody"), entry.Name, view.Total);
             if (!await Ask(string.Format(Strings.Get("DeleteFolderTitle"), entry.Text), new TextBlock { Text = body, TextWrapping = TextWrapping.Wrap }, Strings.Get("FolderDelete"))) return;
         }
         try
         {
             try
             {
-                await host.Write(accountId, c => c.DeleteFolder(accountId, view.View, view.Total > 0));
+                await host.Write(accountId, c => c.DeleteFolder(accountId, view.View, body is not null));
             }
-            catch (CoreException.Invalid) when (view.Total == 0)
+            catch (CoreException.Invalid) when (body is null)
             {
-                var body = new TextBlock { Text = string.Format(Strings.Get("DeleteFolderMore"), entry.Name), TextWrapping = TextWrapping.Wrap };
-                if (!await Ask(string.Format(Strings.Get("DeleteFolderTitle"), entry.Text), body, Strings.Get("FolderDelete"))) return;
+                var more = new TextBlock { Text = string.Format(Strings.Get("DeleteFolderMore"), entry.Name), TextWrapping = TextWrapping.Wrap };
+                if (!await Ask(string.Format(Strings.Get("DeleteFolderTitle"), entry.Text), more, Strings.Get("FolderDelete"))) return;
                 await host.Write(accountId, c => c.DeleteFolder(accountId, view.View, true));
             }
             await RefreshPane();

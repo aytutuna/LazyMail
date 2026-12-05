@@ -35,6 +35,20 @@ public class DownloadStatusTests
     }
 
     [Fact]
+    public void AnAccountThatNeedsSigningInStopsShowingItsDownload()
+    {
+        var status = new DownloadStatus();
+        status.Apply(Progress("INBOX", 5));
+        status.Apply(Progress("Sent", 5));
+        status.Apply(Progress("INBOX", 5, account: "b"));
+        status.Apply(new CoreEvent.DownloadLimit("a", 1_800_000_000));
+        Assert.True(status.Apply(new CoreEvent.NeedsSignIn("a", "The password was refused.")));
+        Assert.Equal(["b"], status.Folders.Select(p => p.AccountId));
+        Assert.Empty(status.Limits);
+        Assert.False(status.Apply(new CoreEvent.NeedsSignIn("a", "The password was refused.")));
+    }
+
+    [Fact]
     public void ALimitIsShownUntilTheDownloadMovesAgain()
     {
         var status = new DownloadStatus();
