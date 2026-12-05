@@ -60,6 +60,8 @@ pub struct Store {
     depth: Cell<u32>,
     /// Attachment files to delete once the outermost transaction has committed.
     doomed: RefCell<Vec<String>>,
+    /// How many times a folder has been reset through this handle.
+    resets: Cell<u64>,
 }
 
 impl Store {
@@ -97,6 +99,7 @@ impl Store {
             wrapper,
             depth: Cell::new(0),
             doomed: RefCell::new(Vec::new()),
+            resets: Cell::new(0),
         };
         store.sweep_attachments()?;
         Ok(store)

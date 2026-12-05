@@ -849,6 +849,29 @@ fn bob_of(s: &Servers) -> AccountSetup {
     setup
 }
 
+#[test]
+#[ignore]
+fn setting_up_again_keeps_a_request_that_is_out() {
+    let s = servers();
+    let time = Time::now();
+    let dir_a = TempDir::new().unwrap();
+    let a = open(dir_a.path(), "laptop", &time);
+    a.add_account(s.setup()).unwrap();
+    let dir_b = TempDir::new().unwrap();
+    let (b, _) = second_device(&s, &dir_b, &time, "phone");
+
+    b.request_join().unwrap();
+    assert_eq!(b.setup_settings(), SettingsSetup::MustJoin);
+
+    let request = a.join_requests().unwrap().pop().unwrap();
+    a.offer_join(request.nonce.clone()).unwrap();
+    let offer = b.join_offers().unwrap().pop().unwrap();
+    let code = a.join_code(request.nonce.clone()).unwrap().unwrap();
+    a.approve_join(request.nonce, offer.code).unwrap();
+    b.finish_join(offer.device_id, code).unwrap();
+    assert_eq!(b.settings_state(), SettingsState::Ready);
+}
+
 // The old key is let go only once the new folder has a key of its own.
 #[test]
 #[ignore]

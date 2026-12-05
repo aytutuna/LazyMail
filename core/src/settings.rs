@@ -117,7 +117,10 @@ impl Shared {
                     })
                 }
                 Err(lazymail_sync::Error::FolderInUse) => {
-                    *slot = None;
+                    // A request that is out belongs to the slot; dropping it would lose the answer.
+                    if !slot.as_ref().is_some_and(|r| r.is_joining()) {
+                        *slot = None;
+                    }
                     Ok(SettingsSetup::MustJoin)
                 }
                 Err(e) => Err(e.into()),

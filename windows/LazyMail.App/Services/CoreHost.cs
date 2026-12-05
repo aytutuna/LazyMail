@@ -23,6 +23,8 @@ sealed class CoreHost : IDisposable
 
     public NotifyDefaults Notify { get; }
 
+    public Alerts Alerts { get; }
+
     // Offers waiting for the new device's answer outlive the Settings window, so they are kept per app run.
     public JoinProgress Join { get; }
 
@@ -38,6 +40,10 @@ sealed class CoreHost : IDisposable
             async () => (await Read(c => c.JoinRequests())).Select(r => r.Nonce));
         // The check runs in the queue, after any write the person made while the defaults were being worked out.
         Notify = new(local, SyncedValues, (k, v) => SetIfUnset(writes, core.Setting, core.SetSetting, k, v));
+        Alerts = new(
+            async id => (await Read(c => c.Accounts())).FirstOrDefault(a => a.Id == id)?.Address,
+            Notify,
+            SyncedValues);
     }
 
     public static Task<CoreHost> Open(string dataDir, WrappingKey key, TokenProvider tokens, LocalSettings local, Action<Action> post) =>
