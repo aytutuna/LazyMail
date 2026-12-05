@@ -378,6 +378,8 @@ public sealed partial class RulesPage : Page
         var end = new DateTimeOffset(today.AddDays(1)).ToUnixTimeSeconds();
         var day = today.ToString("yyyy-MM-dd");
         var seenKey = EngineNotice.DigestSeenKey(kind, address);
+        // What the person was told it could cost; the build leaves out newsletters that came after it.
+        DigestEstimate? shown = null;
         if (EngineNotice.Needed(kind, seenKey is not null && settings.Get(seenKey, false)) == NoticeStep.Ask)
         {
             var recipient = kind == AiEngineClass.Hosted || engine is null ? Strings.Get("RecipientHostedModel") : engine.Label;
@@ -386,7 +388,8 @@ public sealed partial class RulesPage : Page
             if (kind == AiEngineClass.Cloud)
             {
                 // An own key is paid by the person, so the most it can cost comes with the notice.
-                var estimate = await host.Read(core => core.DigestEstimate(id, day, start, end));
+                shown = await host.Read(core => core.DigestEstimate(id, day, start, end));
+                var estimate = shown.Estimate;
                 var cost = EngineNotice.Cost(estimate.MaxCostUsd);
                 body += " " + (cost is null ? Strings.Get("CostUnknown") : string.Format(Strings.Get("CostUpTo"), cost));
                 // An account that does not allow the engine sends nothing, so there is nothing to ask.
@@ -398,7 +401,7 @@ public sealed partial class RulesPage : Page
                 if (seenKey is not null) settings.Set(seenKey, true);
             }
         }
-        var result = await host.Write(id, core => core.DigestBuild(id, day, start, end));
+        var result = await host.Write(id, core => core.DigestBuild(id, day, start, end, shown?.Through));
         await RefreshDigestDays();
         // A new digest is shown by the refresh; the other answers say why there is none.
         var why = result switch

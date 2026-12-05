@@ -338,6 +338,15 @@ impl From<rules::Digest> for DigestInfo {
     }
 }
 
+/// An estimate with the arrival number it counted through. Passing `through` to
+/// `digest_build` keeps the digest to the newsletters the estimate showed; later ones wait for
+/// the next digest.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct DigestEstimate {
+    pub estimate: crate::AiEstimate,
+    pub through: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum DigestResult {
     Built {

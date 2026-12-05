@@ -267,6 +267,7 @@ fn day() -> DayRange {
         label: "2026-11-29".into(),
         start: NOW - 3600,
         end: NOW + 3600,
+        through: None,
     }
 }
 
@@ -540,4 +541,56 @@ fn the_digest_request_holds_only_what_the_account_allows() {
             .is_none()
     );
     assert_eq!(engine.asked(), 0);
+}
+
+#[tokio::test]
+async fn a_newsletter_that_comes_after_the_estimate_waits_for_the_next_digest() {
+    let (mb, [a, b, c]) = digest_mailbox();
+    let engine = Scripted::new(EngineClass::Hosted, vec![Ok(summaries(&[(1, "A sale.")]))]);
+    let through = mb.store.lock().unwrap().last_arrival().unwrap();
+    let shown = DayRange {
+        through: Some(through),
+        ..day()
+    };
+    let task = digest_task(&mb.store, "acct", &shown, &engine, &allowing("acct"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(task.items.len(), 3);
+
+    // Mail that syncs in while the person reads the estimate.
+    let late = mb.add_with(
+        mb.inbox,
+        "Late <late@news.example>",
+        "Flash sale",
+        "Now",
+        NOW - 10,
+        NEWS,
+    );
+    let outcome = build_digest(
+        &mb.store,
+        "acct",
+        &shown,
+        &engine,
+        &allowing("acct"),
+        &PriceTable::builtin(),
+        &MemoryLog::default(),
+        &mut Held(true),
+        PowerSource::Mains,
+        NOW,
+    )
+    .await
+    .unwrap();
+    let DigestOutcome::Built(digest) = outcome else {
+        panic!("{outcome:?}");
+    };
+    let ids: Vec<i64> = digest.entries.iter().map(|e| e.message_id).collect();
+    assert_eq!(ids, vec![c, b, a]);
+    assert!(!ids.contains(&late));
+    assert_eq!(engine.asked(), 1);
+
+    // The next estimate still has it to send.
+    let next = digest_task(&mb.store, "acct", &day(), &engine, &allowing("acct"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.items.len(), 4);
 }

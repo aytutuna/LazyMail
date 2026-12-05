@@ -312,7 +312,7 @@ pub fn rules(core: &Core, cmd: RulesCmd) -> Result<(), Failure> {
             day,
             start,
             end,
-        } => match core.digest_build(account, day, start, end)? {
+        } => match core.digest_build(account, day, start, end, None)? {
             DigestResult::Built { digest } => println!(
                 "{} newsletters, {} more not listed",
                 digest.entries.len(),
@@ -325,7 +325,7 @@ pub fn rules(core: &Core, cmd: RulesCmd) -> Result<(), Failure> {
             day,
             start,
             end,
-        } => crate::ai::print_estimate(&core.digest_estimate(account, day, start, end)?),
+        } => crate::ai::print_estimate(&core.digest_estimate(account, day, start, end)?.estimate),
         RulesCmd::DigestShow { account, day } => match day {
             None => {
                 for d in core.digest_days(account, 30)? {

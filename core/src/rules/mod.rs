@@ -831,20 +831,23 @@ impl Shared {
     // Digest
 
     /// Makes the digest of one account's day, once, on the main computer. `start` and `end`
-    /// are the day in the person's time zone, as Unix seconds. An error leaves no digest, so
-    /// the next call tries again.
+    /// are the day in the person's time zone, as Unix seconds; with `through`, from the
+    /// estimate the person saw, only newsletters that had arrived by then are read. An error
+    /// leaves no digest, so the next call tries again.
     pub(crate) async fn digest_build(
         &self,
         account_id: &str,
         day: &str,
         start: i64,
         end: i64,
+        through: Option<i64>,
     ) -> Result<DigestResult> {
         let acc = self.account(account_id)?;
         let range = lazymail_rules::DayRange {
             label: day.to_string(),
             start,
             end,
+            through,
         };
         let tools = self.ai_tools(DIGEST_TASK).await?;
         let mut lease = MainComputer {
@@ -883,20 +886,24 @@ impl Shared {
         day: &str,
         start: i64,
         end: i64,
-    ) -> Result<crate::AiEstimate> {
+    ) -> Result<DigestEstimate> {
         let acc = self.account(account_id)?;
+        let through = acc.store.lock().unwrap().last_arrival()?;
         let range = lazymail_rules::DayRange {
             label: day.to_string(),
             start,
             end,
+            through: Some(through),
         };
-        self.ai_estimate_built(DIGEST_TASK, |engine, policy| {
-            let task = self.rules_result(lazymail_rules::digest_task(
-                &acc.store, &acc.id, &range, engine, policy,
-            ))?;
-            Ok(task.into_iter().collect())
-        })
-        .await
+        let estimate = self
+            .ai_estimate_built(DIGEST_TASK, |engine, policy| {
+                let task = self.rules_result(lazymail_rules::digest_task(
+                    &acc.store, &acc.id, &range, engine, policy,
+                ))?;
+                Ok(task.into_iter().collect())
+            })
+            .await?;
+        Ok(DigestEstimate { estimate, through })
     }
 
     pub(crate) fn digest(&self, account_id: &str, day: &str) -> Result<Option<DigestInfo>> {

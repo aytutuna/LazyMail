@@ -119,12 +119,14 @@ impl Store {
         Ok(Scope::Folders(inboxes))
     }
 
-    /// Messages dated in `from..to` (Unix seconds), oldest first, in every folder.
-    pub fn messages_between(&self, from: i64, to: i64) -> Result<Vec<i64>> {
-        let mut st = self
-            .conn
-            .prepare("SELECT id FROM messages WHERE date >= ?1 AND date < ?2 ORDER BY date, id")?;
-        let rows = st.query_map(params![from, to], |r| r.get(0))?;
+    /// Messages dated in `from..to` (Unix seconds), oldest first, in every folder. With
+    /// `through`, only those that had arrived by that arrival number.
+    pub fn messages_between(&self, from: i64, to: i64, through: Option<i64>) -> Result<Vec<i64>> {
+        let mut st = self.conn.prepare(
+            "SELECT id FROM messages WHERE date >= ?1 AND date < ?2
+             AND arrival <= coalesce(?3, arrival) ORDER BY date, id",
+        )?;
+        let rows = st.query_map(params![from, to, through], |r| r.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 

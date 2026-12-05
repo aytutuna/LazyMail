@@ -158,15 +158,20 @@ impl Core {
 
     /// Makes an account's digest of the newsletters of one day, on the main computer, once.
     /// `start` and `end` bound the day in the person's time zone, as Unix seconds. The core
-    /// reads the power source itself; on battery nothing is built.
+    /// reads the power source itself; on battery nothing is built. With the `through` of the
+    /// estimate the person saw, newsletters that came later are left for the next digest.
     pub fn digest_build(
         &self,
         account_id: String,
         day: String,
         start: i64,
         end: i64,
+        through: Option<i64>,
     ) -> Result<DigestResult, CoreError> {
-        self.run(self.shared.digest_build(&account_id, &day, start, end))
+        self.run(
+            self.shared
+                .digest_build(&account_id, &day, start, end, through),
+        )
     }
 
     /// The cost and recipient of building a day's digest, worked out without sending anything.
@@ -177,7 +182,7 @@ impl Core {
         day: String,
         start: i64,
         end: i64,
-    ) -> Result<crate::AiEstimate, CoreError> {
+    ) -> Result<DigestEstimate, CoreError> {
         self.run(self.shared.digest_estimate(&account_id, &day, start, end))
     }
 

@@ -719,9 +719,15 @@ fn unsubscribing_archiving_and_the_digest_work_through_the_facade() {
     let estimate = core
         .digest_estimate(id.clone(), "2023-01-03".into(), start, end)
         .unwrap();
-    assert_eq!(estimate.items_sent, 0);
+    assert_eq!(estimate.estimate.items_sent, 0);
     let built = core
-        .digest_build(id.clone(), "2023-01-03".into(), start, end)
+        .digest_build(
+            id.clone(),
+            "2023-01-03".into(),
+            start,
+            end,
+            Some(estimate.through),
+        )
         .unwrap();
     let DigestResult::Built { digest } = built else {
         panic!("{built:?}");
@@ -730,7 +736,7 @@ fn unsubscribing_archiving_and_the_digest_work_through_the_facade() {
     assert_eq!(digest.entries[0].summary, None);
     assert_eq!(env.model_calls(), 0);
     assert_eq!(
-        core.digest_build(id.clone(), "2023-01-03".into(), start, end,)
+        core.digest_build(id.clone(), "2023-01-03".into(), start, end, None)
             .unwrap(),
         DigestResult::Exists
     );

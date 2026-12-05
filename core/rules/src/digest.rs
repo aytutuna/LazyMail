@@ -28,6 +28,9 @@ pub struct DayRange {
     pub label: String,
     pub start: i64,
     pub end: i64,
+    /// Only mail that had arrived by this arrival number is read, so a digest never sends more
+    /// than the estimate the person saw. None reads the whole day.
+    pub through: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,7 +111,7 @@ fn select(
             .map(|f| f.id)
             .collect();
         let mut found = Vec::new();
-        for id in s.messages_between(range.start, range.end)? {
+        for id in s.messages_between(range.start, range.end, range.through)? {
             if let Some(m) = s.message(id)? {
                 if !skipped.contains(&m.folder_id) && is_newsletter(&m) {
                     found.push(m);
