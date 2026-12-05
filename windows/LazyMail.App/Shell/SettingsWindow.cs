@@ -52,4 +52,6 @@ sealed class SettingsWindow : Window
         nav.SelectedItem = nav.MenuItems[0];
         Closed += (_, _) => (page.Child as SettingsSection)?.Detach();
     }
+
+    public void Show(string tag) => nav.SelectedItem = nav.MenuItems.OfType<NavigationViewItem>().First(i => (string)i.Tag == tag);
 }

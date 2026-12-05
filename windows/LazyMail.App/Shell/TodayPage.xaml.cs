@@ -97,7 +97,7 @@ public sealed partial class TodayPage : Page
                         right.Add(SignInCard(accounts));
                         break;
                     case TodayCard.Ai:
-                        right.Add(Card("TodayAi", "TodayAiTitle", Body(AiLine(allowance))));
+                        right.Add(AiCard(allowance));
                         break;
                 }
             }
@@ -193,13 +193,22 @@ public sealed partial class TodayPage : Page
             var address = accounts.FirstOrDefault(a => a.Id == id)?.Address ?? id;
             rows.Children.Add(Body(string.Format(Strings.Get("TodaySignInLine"), address, reason)));
         }
-        rows.Children.Add(Act("TodayOpenSettings", args.Window.OpenSettings));
+        rows.Children.Add(Act("TodayOpenSettings", () => args.Window.OpenSettings()));
         return Card("TodaySignIn", "TodaySignInTitle", rows);
     }
 
-    static string AiLine(AiAllowance? allowance)
+    UIElement AiCard(AiAllowance? allowance)
     {
-        if (allowance is null) return Strings.Get("AlazySignedOut");
+        // Signed out comes first: an allowance kept from before the sign-in ended says nothing about now.
+        if (host.State.AiSignedOut || allowance is null)
+            return Card("TodayAi", "TodayAiTitle", Body(Strings.Get("AlazySignedOut")), Act("TodayOpenSettings", () => args.Window.OpenSettings("Accounts")));
+        if (allowance.RemainingMicrousd == 0)
+            return Card("TodayAi", "TodayAiTitle", Body(Strings.Get("ProblemAllowanceUsed")), Act("TodayOpenAiSettings", () => args.Window.OpenSettings("Ai")));
+        return Card("TodayAi", "TodayAiTitle", Body(AiLine(allowance)));
+    }
+
+    static string AiLine(AiAllowance allowance)
+    {
         if (allowance.RemainingMicrousd is not { } left) return Strings.Get("AlazyPlan");
         var amount = $"{left / 1_000_000.0:F2}";
         return allowance.ResetsAt is { } at

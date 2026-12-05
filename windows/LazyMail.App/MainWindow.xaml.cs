@@ -114,13 +114,14 @@ public sealed partial class MainWindow : Window
     // The first run is over its full-page steps: the Today page takes the rest.
     internal void ShowToday() => Pages.Navigate(typeof(TodayPage), new PageArgs(Host, settings, this));
 
-    internal void OpenSettings()
+    internal void OpenSettings(string? section = null)
     {
         if (settingsWindow is null)
         {
             settingsWindow = new SettingsWindow(Host, settings, OpenOrganize);
             settingsWindow.Closed += (_, _) => settingsWindow = null;
         }
+        if (section is not null) settingsWindow.Show(section);
         settingsWindow.Activate();
     }
 

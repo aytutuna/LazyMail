@@ -519,5 +519,6 @@
   <data name="TodaySignInTitle" xml:space="preserve"><value>Needs sign-in</value></data>
   <data name="TodaySignInLine" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="TodayOpenSettings" xml:space="preserve"><value>Open Settings</value></data>
+  <data name="TodayOpenAiSettings" xml:space="preserve"><value>Open AI settings</value></data>
   <data name="TodayAiTitle" xml:space="preserve"><value>Hosted AI</value></data>
 </root>
