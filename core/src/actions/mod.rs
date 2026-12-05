@@ -508,16 +508,7 @@ impl Shared {
         let acc = self.account(account_id)?;
         let target = self.target(&acc, view)?;
         let old = target.name();
-        // An IMAP folder nests by the delimiter its listing gave; Gmail and Graph use '/'.
-        let sep = match &target {
-            Target::Folder(f) if acc.mode() == MailAccess::Imap => acc
-                .store
-                .lock()
-                .unwrap()
-                .folder_delimiter(f.id)?
-                .unwrap_or_else(|| "/".into()),
-            _ => "/".into(),
-        };
+        let sep = self.nest_sep(&acc, &target)?;
         if is_inside(old, name, &sep) {
             return Err(invalid("a folder cannot be moved inside itself"));
         }
@@ -550,6 +541,19 @@ impl Shared {
         }
     }
 
+    /// An IMAP folder nests by the delimiter its listing gave; Gmail and Graph use '/'.
+    fn nest_sep(&self, acc: &AccountRt, target: &Target) -> Result<String> {
+        Ok(match target {
+            Target::Folder(f) if acc.mode() == MailAccess::Imap => acc
+                .store
+                .lock()
+                .unwrap()
+                .folder_delimiter(f.id)?
+                .unwrap_or_else(|| "/".into()),
+            _ => "/".into(),
+        })
+    }
+
     pub(crate) async fn delete_folder(
         &self,
         account_id: &str,
@@ -558,6 +562,20 @@ impl Shared {
     ) -> Result<()> {
         let acc = self.account(account_id)?;
         let target = self.target(&acc, view)?;
+        if let Target::Folder(f) = &target {
+            // Deleting a folder takes the ones inside it along, and a role must not go that way.
+            let sep = self.nest_sep(&acc, &target)?;
+            let folders = acc.store.lock().unwrap().folders()?;
+            if let Some(held) = folders
+                .iter()
+                .find(|g| g.role.is_some() && is_inside(&f.name, &g.name, &sep))
+            {
+                return Err(invalid(format!(
+                    "{} holds {}, which has to stay; move it out first",
+                    f.name, held.name
+                )));
+            }
+        }
         let _job = self.begin_job(&acc.id)?;
         // The question is asked about what the server holds, which the store may not have
         // downloaded yet, so the count and the delete share one connection. Holds

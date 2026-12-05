@@ -1123,6 +1123,24 @@ fn a_graph_folder_with_folders_inside_asks_before_it_is_deleted() {
 }
 
 #[test]
+fn a_folder_with_a_role_folder_inside_is_not_deleted() {
+    let r = graph_rig();
+    let clients = {
+        let s = r.acc.store.lock().unwrap();
+        s.upsert_remote_folder("sent-id", "Clients/Sent", Some("sent"))
+            .unwrap();
+        s.upsert_remote_folder("clients-id", "Clients", None)
+            .unwrap()
+    };
+    let view = MailView::Folder { id: clients.id };
+    for confirm in [false, true] {
+        let e = refused(r.core.delete_folder("o1".into(), view.clone(), confirm));
+        assert!(e.contains("Clients/Sent"), "{e}");
+    }
+    assert!(r.requests().is_empty());
+}
+
+#[test]
 fn a_graph_archive_uses_an_archive_folder_that_has_no_role_yet() {
     let r = graph_rig();
     let (id, _, _) = r.mailbox();
