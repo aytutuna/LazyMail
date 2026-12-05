@@ -191,10 +191,12 @@ try {
     # With the paste setting on, pasted HTML arrives as the plain text from the same clipboard.
     Invoke-It (By-Name $main 'New mail' $ControlType::Button)
     $third = Wait-Until { Window-Named $process 'New message' } 'a compose window for the plain paste' 30
-    Press-Id $third 'FixturePastePlain'
     $plainText = ''
     $deadline = (Get-Date).AddSeconds($Seconds)
     while ($plainText -notmatch 'plain words' -and (Get-Date) -lt $deadline) {
+        # The page may still be loading, so the switch is pressed again with each paste.
+        Press-Id $third 'FixturePastePlain'
+        Start-Sleep -Seconds 2
         Press-Id $third 'FixturePasteHtml'
         Start-Sleep -Milliseconds 1500
         Press-Id $third 'FixtureReadEditor'
