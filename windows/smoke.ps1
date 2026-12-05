@@ -1,10 +1,13 @@
-# Starts the app and checks the window title, that a clean start opens the first run, that the window is per-monitor v2 DPI aware, the core version from Cargo.toml, that the Inbox page
-# opens with no message selected, that the Settings window opens from the gear and from Ctrl+, with
-# every section, that About shows the core version from Cargo.toml, that the Start at login switch writes
-# and clears its value (in a test key, never the real Run key), that closing the window with the tray on
-# leaves the app running until Quit, and that a second launch hands over to the first instead of opening
-# another process. Then takes the device key away and checks that the app stops with a message and
-# leaves the stored mail alone.
+# Starts the app and checks, in order:
+#   - the window title, that a clean start opens the first run, and per-monitor v2 DPI awareness
+#   - the core version from Cargo.toml, and that the Inbox page opens with no message selected
+#   - that the Settings window opens from the gear and from Ctrl+, with every section
+#   - that About shows the core version from Cargo.toml
+#   - that the Start at login switch writes and clears its value (in a test key, never the real Run key)
+#   - that closing the window with the tray on leaves the app running until Quit
+#   - that a second launch hands over to the first instead of opening another process
+# Then it takes the device key away and checks that the app stops with a message and leaves the
+# stored mail alone.
 # Run with Windows PowerShell 5.1, which loads UIAutomationClient without extra setup.
 #   powershell windows/smoke.ps1 -Exe <path to LazyMail.exe> [-Seconds 30]
 param(
