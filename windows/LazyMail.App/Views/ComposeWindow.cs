@@ -329,7 +329,8 @@ sealed class ComposeWindow : Window
         else
         {
             plain.IsChecked = true;
-            editor.Post(ComposeBridge.SetContent(EditorFormat.Plain, "", detail.BodyText ?? ""));
+            // The saved text part is format=flowed; the page reads it back as written.
+            editor.Post(ComposeBridge.SetContent(EditorFormat.Plain, "", detail.BodyText ?? "", flowed: true));
         }
         await Keep(detail);
     }

@@ -12,7 +12,7 @@ export type QuoteMessage = {
 
 // What the host tells a page.
 export type ToPage =
-  | { type: "set-content"; format: Format; html: string; text: string; quote?: QuoteMessage; signature: string; pasteAsText: boolean }
+  | { type: "set-content"; format: Format; html: string; text: string; quote?: QuoteMessage; signature: string; pasteAsText: boolean; flowed: boolean }
   | { type: "get-content"; id: string }
   | { type: "insert-html"; html: string }
   | { type: "focus" };
@@ -81,11 +81,12 @@ function parseSetContent(o: Obj): Parsed<ToPage> {
   const signature = str(o.signature ?? "");
   const q = o.quote == null ? undefined : quote(o.quote);
   const pasteAsText = o.pasteAsText ?? false;
+  const flowed = o.flowed ?? false;
   if (html === null) return refuse(o.html);
   if (text === null) return refuse(o.text);
   if (signature === null) return refuse(o.signature);
-  if (f === null || q === null || typeof pasteAsText !== "boolean") return invalid;
-  return { ok: true, msg: { type: "set-content", format: f, html, text, quote: q, signature, pasteAsText } };
+  if (f === null || q === null || typeof pasteAsText !== "boolean" || typeof flowed !== "boolean") return invalid;
+  return { ok: true, msg: { type: "set-content", format: f, html, text, quote: q, signature, pasteAsText, flowed } };
 }
 
 export function parseToPage(data: unknown): Parsed<ToPage> {

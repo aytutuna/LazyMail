@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { htmlToText, plainToHtml, toFlowed } from "../src/text.ts";
+import { fromFlowed, htmlToText, plainToHtml, toFlowed } from "../src/text.ts";
 
 test("paragraphs and line breaks", () => {
   assert.equal(htmlToText("<p>One</p><p>Two<br>three</p>"), "One\n\nTwo\nthree");
@@ -129,4 +129,19 @@ test("flowed text keeps quotes and the signature separator", () => {
 test("flowed text stuffs a wrapped line that starts with >", () => {
   const lines = toFlowed("x".repeat(74) + " > quoted-looking continuation").split("\n");
   assert.equal(lines[1], " > quoted-looking continuation");
+});
+
+test("flowed text read back is the text that was written", () => {
+  const long = "word ".repeat(80).trim();
+  const quoted = "> " + "quoted ".repeat(30).trim();
+  const text = [long, " From here", "From me", " > not a quote", quoted, ">> deeper", "", "-- ", "me"].join("\n");
+  const flowed = toFlowed(text);
+  assert.ok(flowed.split("\n").length > text.split("\n").length);
+  assert.equal(fromFlowed(flowed), text);
+  assert.equal(toFlowed(fromFlowed(flowed)), flowed);
+});
+
+test("flowed text does not join across a signature separator or a change of quote depth", () => {
+  assert.equal(fromFlowed("end \n-- \nme"), "end \n-- \nme");
+  assert.equal(fromFlowed("> a \nb"), "> a \nb");
 });

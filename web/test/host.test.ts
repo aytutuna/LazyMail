@@ -41,6 +41,7 @@ test("set-content defaults to empty rich text", () => {
   const r = parseToPage({ type: "set-content" });
   assert.ok(r.ok && r.msg.type === "set-content");
   assert.deepEqual([r.msg.format, r.msg.html, r.msg.text, r.msg.signature, r.msg.pasteAsText], ["rich", "", "", "", false]);
+  assert.equal(r.msg.flowed, false);
 });
 
 test("set-content takes a quote", () => {

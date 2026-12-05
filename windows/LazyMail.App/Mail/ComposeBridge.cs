@@ -29,9 +29,10 @@ static class ComposeBridge
 {
     public static string Name(EditorFormat f) => f == EditorFormat.Plain ? "plain" : "rich";
 
-    public static string SetContent(EditorFormat format, string html, string text, QuoteSource? quote = null)
+    public static string SetContent(EditorFormat format, string html, string text, QuoteSource? quote = null, bool flowed = false)
     {
         var msg = new JsonObject { ["type"] = "set-content", ["format"] = Name(format), ["html"] = html, ["text"] = text };
+        if (flowed) msg["flowed"] = true;
         if (quote is not null)
         {
             msg["quote"] = new JsonObject

@@ -226,6 +226,14 @@ public class ComposeBridgeTests
         Assert.Equal("me@x.test", (string?)json["quote"]!["to"]![0]);
         Assert.Equal("<p>old</p>", (string?)json["quote"]!["html"]);
     }
+
+    [Fact]
+    public void MarksASavedTextPartAsFlowed()
+    {
+        var plain = System.Text.Json.Nodes.JsonNode.Parse(ComposeBridge.SetContent(EditorFormat.Plain, "", "a ", flowed: true))!;
+        Assert.True((bool)plain["flowed"]!);
+        Assert.Null(System.Text.Json.Nodes.JsonNode.Parse(ComposeBridge.SetContent(EditorFormat.Plain, "", "a"))!["flowed"]);
+    }
 }
 
 public class ComposeOutgoingTests

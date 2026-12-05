@@ -2,7 +2,7 @@ import { listen, MAX_TEXT, send, sendFiles, type Format, type ToPage } from "./h
 import { escapeAttr, escapeHtml } from "./markup.ts";
 import { linkTarget } from "./links.ts";
 import { appendQuote, buildQuote, buildQuotePlain, ownText, restoreQuoteBoxes, stripActive, trimTrailingLines, unwrapQuoteBoxes } from "./quote.ts";
-import { htmlToText, plainToHtml, toFlowed } from "./text.ts";
+import { fromFlowed, htmlToText, plainToHtml, toFlowed } from "./text.ts";
 
 type SetContent = Extract<ToPage, { type: "set-content" }>;
 
@@ -160,7 +160,7 @@ function start(root: HTMLElement): void {
     body.contentEditable = plain ? "plaintext-only" : "true";
     body.classList.toggle("plain", plain);
     if (plain) {
-      const text = msg.text !== "" ? msg.text : htmlToText(msg.html);
+      const text = msg.flowed ? fromFlowed(msg.text) : msg.text !== "" ? msg.text : htmlToText(msg.html);
       body.textContent = text + (msg.quote ? buildQuotePlain(msg.quote.kind, msg.quote) : "");
     } else {
       body.innerHTML = stripActive(msg.html);

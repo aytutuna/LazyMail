@@ -74,6 +74,21 @@ export function toFlowed(text: string): string {
     .join("\n");
 }
 
+// The text of a format=flowed body as the person wrote it (delsp=no): the space stuffing is taken
+// off and lines that were broken after a space are joined again.
+export function fromFlowed(text: string): string {
+  const out: string[] = [];
+  let softDepth = -1;
+  for (const raw of text.replace(/\r\n?/g, "\n").split("\n")) {
+    const depth = /^>*/.exec(raw)![0].length;
+    const line = depth === 0 && raw.startsWith(" ") ? raw.slice(1) : raw;
+    if (softDepth === depth && out.length > 0 && raw !== "-- ") out[out.length - 1] += depth > 0 ? raw.slice(depth).replace(/^ /, "") : line;
+    else out.push(line);
+    softDepth = line.endsWith(" ") && line !== "-- " && line.replace(/^>+/, "").trim() !== "" ? depth : -1;
+  }
+  return out.join("\n");
+}
+
 const BLOCKS = new Set([
   "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "table", "tr", "ul", "ol", "li",
   "blockquote", "pre", "hr", "section", "article", "header", "footer", "address", "dl", "dt", "dd",
