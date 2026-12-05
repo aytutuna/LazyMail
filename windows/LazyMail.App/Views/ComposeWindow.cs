@@ -33,7 +33,7 @@ sealed class ComposeWindow : Window
     readonly TextBlock status = new() { Style = Resource<Style>("AlazyCaption") };
     readonly ToggleButton plain = new() { Content = Strings.Get("ComposePlain") };
     readonly Button send = new() { Content = Strings.Get("ComposeSend"), Style = Resource<Style>("AlazyPrimaryButton") };
-    readonly Microsoft.UI.Dispatching.DispatcherQueueTimer autosave;
+    readonly OneShotTimer autosave = new();
     readonly List<AttachedFile> attached = [];
     readonly Dictionary<string, TaskCompletionSource<EditorContent>> waiting = [];
 
@@ -61,14 +61,6 @@ sealed class ComposeWindow : Window
         this.request = request;
         accountId = request.AccountId;
         kind = request.Kind;
-        autosave = DispatcherQueue.CreateTimer();
-        autosave.Interval = AutosaveAfter;
-        autosave.IsRepeating = false;
-        autosave.Tick += async (_, _) =>
-        {
-            Trace("tick");
-            await SaveDraft();
-        };
 
         ccRow = Row("ComposeCc", cc);
         bccRow = Row("ComposeBcc", bcc);
@@ -175,12 +167,13 @@ sealed class ComposeWindow : Window
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.Children.Add(top);
-        var editorHost = new Border { Style = Resource<Style>("AlazySurface"), Margin = new Thickness(16, 0, 16, 0), Child = editor };
-        Grid.SetRow(editorHost, 1);
-        root.Children.Add(editorHost);
+        // Added before the editor: UI Automation (and so a screen reader) does not reach what follows the web view.
         status.Margin = new Thickness(16, 6, 16, 8);
         Grid.SetRow(status, 2);
         root.Children.Add(status);
+        var editorHost = new Border { Style = Resource<Style>("AlazySurface"), Margin = new Thickness(16, 0, 16, 0), Child = editor };
+        Grid.SetRow(editorHost, 1);
+        root.Children.Add(editorHost);
         root.DragOver += (_, e) =>
         {
             if (e.DataView.Contains(StandardDataFormats.StorageItems)) e.AcceptedOperation = DataPackageOperation.Copy;
@@ -375,8 +368,11 @@ sealed class ComposeWindow : Window
     {
         Trace($"changed loading={loading} done={done}");
         if (loading || done) return;
-        autosave.Stop();
-        autosave.Start();
+        autosave.Start(AutosaveAfter, async () =>
+        {
+            Trace("tick");
+            await SaveDraft();
+        });
     }
 
     async Task AccountPicked()
