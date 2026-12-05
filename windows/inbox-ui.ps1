@@ -111,6 +111,7 @@ public sealed class PictureServer : IDisposable
     readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
     readonly X509Certificate2 certificate;
     readonly List<string> paths = new List<string>();
+    int connections;
 
     public PictureServer(X509Certificate2 certificate)
     {
@@ -120,6 +121,9 @@ public sealed class PictureServer : IDisposable
     }
 
     public int Port { get { return ((IPEndPoint)listener.LocalEndpoint).Port; } }
+
+    // Every accepted connection, used or not: opening one already tells the sender the address and the host name.
+    public int Connections { get { return Thread.VolatileRead(ref connections); } }
 
     public string[] Paths()
     {
@@ -133,6 +137,7 @@ public sealed class PictureServer : IDisposable
             TcpClient client;
             try { client = listener.AcceptTcpClient(); }
             catch (Exception) { return; }
+            Interlocked.Increment(ref connections);
             ThreadPool.QueueUserWorkItem(delegate { Answer(client); });
         }
     }
@@ -402,7 +407,7 @@ try {
     $trackers = Wait-Until { By-Id $window 'TrackersRemoved' } 'the tracker count' 30
     Check ($trackers.Current.Name -match '^\d+ trackers? removed$') "the tracking pixel is counted ($($trackers.Current.Name))"
     Start-Sleep -Seconds 2
-    Check ($pictures.Paths().Count -eq 0) "no picture was requested before Allow ($($pictures.Paths() -join ', '))"
+    Check ($pictures.Connections -eq 0 -and $pictures.Paths().Count -eq 0) "nothing connected to the picture host before Allow ($($pictures.Connections) connections, $($pictures.Paths() -join ', '))"
 
     # Allow images loads that email's picture and nothing else: not the tracking pixel, not another email's.
     $allow.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
