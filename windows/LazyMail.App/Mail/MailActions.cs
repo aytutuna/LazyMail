@@ -35,13 +35,13 @@ sealed class MailActions(CoreHost host)
     public Task Move(MailRow row, Place place, long folderId) => Each(row, place, (c, id) => c.MoveMessage(row.AccountId, id, folderId), undoable: true);
 
     // A Gmail message has no folder to move to: the label goes on, and the place it was in goes off,
-    // which for the Inbox is archiving. Only the archive can be undone.
+    // which for the Inbox is archiving.
     public Task MoveToLabel(MailRow row, Place place, string label) => Each(row, place, (c, id) =>
     {
         c.EditLabel(row.AccountId, id, label, true);
         if (place.Role == "inbox") c.ArchiveMessage(row.AccountId, id);
         else if (place.View is CoreView.Label { Name: { } from } && !from.StartsWith('\\')) c.EditLabel(row.AccountId, id, from, false);
-    }, undoable: place.Role == "inbox");
+    }, undoable: true);
 
     Task Each(MailRow row, Place place, Action<Core, long> act, bool undoable)
     {

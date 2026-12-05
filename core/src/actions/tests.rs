@@ -757,15 +757,10 @@ fn a_gmail_archive_takes_the_inbox_label_off_and_undo_puts_it_back() {
 }
 
 #[test]
-fn a_gmail_move_to_a_label_is_the_label_and_an_archive_and_undo_gives_back_the_inbox_only() {
+fn undoing_a_gmail_move_to_a_label_takes_the_label_off_and_gives_back_the_inbox() {
     let mut r = rig();
     let (id, _, _) = message(&r.acc.store, &["\\Inbox"]);
-    let replay = r.play(&format!(
-        "{}{}C: <tag> UID STORE 38 +X-GM-LABELS (\"Receipts\")\n\
-         S: <tag> OK Success\n{LOGOUT}",
-        login(),
-        select("[Gmail]/All Mail", 5),
-    ));
+    let replay = r.play(&label_script("+", "Receipts"));
     r.core
         .edit_label("g1".into(), id, "Receipts".into(), true)
         .unwrap();
@@ -779,9 +774,8 @@ fn a_gmail_move_to_a_label_is_the_label_and_an_archive_and_undo_gives_back_the_i
     r.core.archive_message("g1".into(), id).unwrap();
     replay.finish().unwrap();
     assert_eq!(r.labels(id), vec!["Receipts".to_string()]);
-    assert_eq!(r.entries().len(), 1);
+    assert_eq!(r.entries().len(), 2);
 
-    // The label edit has no Undo entry yet (slice 7b), so Undo brings the Inbox back and the label stays.
     let replay = r.play(&format!(
         "{}{}C: <tag> UID STORE 38 +X-GM-LABELS.SILENT (\\Inbox)\n\
          S: <tag> OK Success\n{LOGOUT}",
@@ -790,9 +784,36 @@ fn a_gmail_move_to_a_label_is_the_label_and_an_archive_and_undo_gives_back_the_i
     ));
     r.core.undo_last("g1".into()).unwrap();
     replay.finish().unwrap();
-    let mut labels = r.labels(id);
-    labels.sort();
-    assert_eq!(labels, vec!["Receipts".to_string(), "\\Inbox".to_string()]);
+    let replay = r.play(&label_script("-", "Receipts"));
+    r.core.undo_last("g1".into()).unwrap();
+    replay.finish().unwrap();
+    assert_eq!(r.labels(id), vec!["\\Inbox".to_string()]);
+    assert!(r.entries().is_empty());
+}
+
+#[test]
+fn undoing_a_gmail_move_between_labels_puts_the_old_label_back() {
+    let mut r = rig();
+    let (id, _, _) = message(&r.acc.store, &["Receipts"]);
+    let replay = r.play(&label_script("+", "Work"));
+    r.core
+        .edit_label("g1".into(), id, "Work".into(), true)
+        .unwrap();
+    replay.finish().unwrap();
+    let replay = r.play(&label_script("-", "Receipts"));
+    r.core
+        .edit_label("g1".into(), id, "Receipts".into(), false)
+        .unwrap();
+    replay.finish().unwrap();
+    assert_eq!(r.labels(id), vec!["Work".to_string()]);
+
+    let replay = r.play(&label_script("+", "Receipts"));
+    r.core.undo_last("g1".into()).unwrap();
+    replay.finish().unwrap();
+    let replay = r.play(&label_script("-", "Work"));
+    r.core.undo_last("g1".into()).unwrap();
+    replay.finish().unwrap();
+    assert_eq!(r.labels(id), vec!["Receipts".to_string()]);
 }
 
 #[test]
