@@ -160,7 +160,7 @@ function Shoot-Settings($process, $window, [string] $tag, [string[]] $sections) 
     $settings.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
 }
 
-$allSections = 'General', 'Accounts', 'Devices', 'AI', 'Organize', 'Mail', 'Notifications', 'Privacy'
+$allSections = 'General', 'Accounts', 'Devices', 'AI', 'Organize', 'Mail', 'Notifications', 'Privacy', 'About'
 
 foreach ($run in @('light', ''), @('dark', ''), @('light', 'plum'), @('dark', 'plum')) {
     $theme, $accent = $run

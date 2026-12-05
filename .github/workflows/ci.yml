@@ -47,6 +47,20 @@ jobs:
           core/check-fixture.sh target/debug/liblazymail_core.so present
       - uses: EmbarkStudios/cargo-deny-action@v2
 
+  notices:
+    uses: aytutuna/SharedKit/.github/workflows/notices.yml@3765e4c1c2fbfa094bcc84faec2cf542fa06322f
+    with:
+      kit-ref: 3765e4c1c2fbfa094bcc84faec2cf542fa06322f
+      notices-args: |-
+        --name
+        Alazy
+        --cargo
+        Cargo.toml
+        --extra
+        notices/native.txt
+        --fallback
+        notices/licences
+
   core-servers:
     # dovecot.conf.in is the 2.3 format; 24.04 still ships 2.3
     runs-on: ubuntu-24.04

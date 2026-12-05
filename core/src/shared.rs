@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, Weak};
 use std::thread::JoinHandle;
@@ -158,11 +158,19 @@ pub(crate) struct AccountRt {
     pub account: Arc<Mutex<Account>>,
     pub signin: Arc<Mutex<SignIn>>,
     pub store: Arc<Mutex<Store>>,
+    /// The newest arrival number already counted as new Inbox mail.
+    pub inbox_mark: Mutex<i64>,
+    /// Whether the Inbox was settled when `announce_inbox` last looked.
+    pub inbox_ready: AtomicBool,
+    /// The store's reset count when `announce_inbox` last looked.
+    pub inbox_resets: AtomicU64,
     pub pinned: Option<Vec<u8>>,
     pub imap: Mutex<Option<Arc<Imap<Tokens>>>>,
     pub graph: Arc<Graph<Tokens>>,
     /// Rung when something is queued in the Outbox.
     pub wake: Arc<Notify>,
+    /// One Graph sync at a time: the loop and Check mail now would both download the same mail.
+    pub graph_sync: tokio::sync::Mutex<()>,
     pub stop: Mutex<Stop>,
     pub thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -362,6 +370,61 @@ impl Shared {
         )?)
     }
 
+    /// Tells the app how many messages reached the Inbox since the last time. The count comes from
+    /// the store and not from a folder's sync summary because Gmail has no Inbox folder: its Inbox
+    /// is the mail that carries the \Inbox label, whichever folder row holds it. Mail that comes
+    /// in while the Inbox is still being downloaded for the first time, or again after a reset,
+    /// is not new, so the mark moves past it without a word; the sync that finishes the download
+    /// does the same.
+    pub(crate) fn announce_inbox(&self, acc: &AccountRt) {
+        let gmail = crate::views::is_gmail(acc);
+        let count = {
+            let store = acc.store.lock().unwrap();
+            let mut mark = acc.inbox_mark.lock().unwrap();
+            let Ok(last) = store.last_arrival() else {
+                return;
+            };
+            let settled = store.inbox_settled(gmail).unwrap_or(false);
+            let was_ready = acc.inbox_ready.swap(settled, Ordering::SeqCst);
+            let reset = acc.inbox_resets.swap(store.resets(), Ordering::SeqCst) != store.resets();
+            if !settled || !was_ready || reset {
+                *mark = last;
+                return;
+            }
+            let Ok(scope) = store.inbox_scope(gmail) else {
+                return;
+            };
+            // Mail already read on another device is not worth an alert.
+            let Ok(count) = store.unseen_between(&scope, *mark, last) else {
+                return;
+            };
+            *mark = last;
+            count
+        };
+        if count > 0 {
+            self.events.emit(CoreEvent::NewMail {
+                account_id: acc.id.clone(),
+                count,
+            });
+        }
+    }
+
+    /// Called on download progress: an Inbox that was reset or never finished is not new mail,
+    /// even when the whole download ends inside one sync.
+    pub(crate) fn hold_inbox(&self, acc: &AccountRt) {
+        let store = acc.store.lock().unwrap();
+        let mut mark = acc.inbox_mark.lock().unwrap();
+        if !store
+            .inbox_settled(crate::views::is_gmail(acc))
+            .unwrap_or(false)
+        {
+            acc.inbox_ready.store(false, Ordering::SeqCst);
+            if let Ok(last) = store.last_arrival() {
+                *mark = last;
+            }
+        }
+    }
+
     /// Opens a second handle on the account's store, for work that keeps it across awaits.
     pub(crate) fn open_store(&self, acc: &AccountRt) -> Result<Store> {
         let key = self.store_key(&acc.dir)?;
@@ -407,16 +470,24 @@ impl Shared {
     ) -> Arc<AccountRt> {
         let id = account.id.clone();
         self.tokens.remember(&id, &account.address);
+        let inbox_mark = store.last_arrival().unwrap_or(0);
+        let inbox_ready = store
+            .inbox_settled(account.provider == lazymail_accounts::Provider::Gmail)
+            .unwrap_or(false);
         let acc = Arc::new(AccountRt {
             id: id.clone(),
             dir: dir.to_path_buf(),
             account: Arc::new(Mutex::new(account)),
             signin: Arc::new(Mutex::new(signin)),
             store: Arc::new(Mutex::new(store)),
+            inbox_mark: Mutex::new(inbox_mark),
+            inbox_ready: AtomicBool::new(inbox_ready),
+            inbox_resets: AtomicU64::new(0),
             pinned,
             imap: Mutex::new(None),
             graph: Arc::new(Graph::new(&id, self.tokens.clone())),
             wake: Arc::new(Notify::new()),
+            graph_sync: tokio::sync::Mutex::new(()),
             stop: Mutex::new(Stop::new()),
             thread: Mutex::new(None),
         });
@@ -573,27 +644,33 @@ async fn forward(shared: Arc<Shared>, acc: Weak<AccountRt>, mut rx: UnboundedRec
         let account_id = acc.id.clone();
         match update {
             Update::SignIn(e) => shared.sign_in_event(&acc, e),
-            Update::Progress(p) => shared.events.emit(CoreEvent::Progress {
-                account_id,
-                folder: p.folder,
-                phase: match p.phase {
-                    lazymail_imap::Phase::Headers => SyncPhase::Headers,
-                    lazymail_imap::Phase::Bodies => SyncPhase::Bodies,
-                },
-                done: p.done,
-                total: p.total,
-                per_second: p.per_second,
-                remaining_seconds: p.remaining.map(|d| d.as_secs()),
-            }),
-            Update::Synced { folder, summary } => shared.events.emit(CoreEvent::FolderSynced {
-                account_id,
-                folder,
-                summary: SyncSummary {
-                    added: summary.added,
-                    removed: summary.removed,
-                    changed: summary.changed,
-                },
-            }),
+            Update::Progress(p) => {
+                shared.hold_inbox(&acc);
+                shared.events.emit(CoreEvent::Progress {
+                    account_id,
+                    folder: p.folder,
+                    phase: match p.phase {
+                        lazymail_imap::Phase::Headers => SyncPhase::Headers,
+                        lazymail_imap::Phase::Bodies => SyncPhase::Bodies,
+                    },
+                    done: p.done,
+                    total: p.total,
+                    per_second: p.per_second,
+                    remaining_seconds: p.remaining.map(|d| d.as_secs()),
+                })
+            }
+            Update::Synced { folder, summary } => {
+                shared.events.emit(CoreEvent::FolderSynced {
+                    account_id,
+                    folder,
+                    summary: SyncSummary {
+                        added: summary.added,
+                        removed: summary.removed,
+                        changed: summary.changed,
+                    },
+                });
+                shared.announce_inbox(&acc);
+            }
             Update::DownloadLimit { resume_at } => shared.events.emit(CoreEvent::DownloadLimit {
                 account_id,
                 resume_at: resume_at
