@@ -156,10 +156,12 @@ impl Core {
 
     // Digest
 
-    /// Makes an account's digest of the newsletters of one day, on the main computer, once.
-    /// `start` and `end` bound the day in the person's time zone, as Unix seconds. The core
-    /// reads the power source itself; on battery nothing is built. With the `through` of the
-    /// estimate the person saw, newsletters that came later are left out of this day's digest.
+    /// Makes an account's digest of the newsletters of one day, on the main computer. `start`
+    /// and `end` bound the day in the person's time zone, as Unix seconds. The core reads the
+    /// power source itself; on battery nothing is built. With the `through` of the estimate the
+    /// person saw, newsletters that came later are left out. A day that already has its digest
+    /// gets the newsletters that arrived since added to it as a second part, with its own limit;
+    /// when there are none the answer is `Exists`.
     pub fn digest_build(
         &self,
         account_id: String,
@@ -175,7 +177,8 @@ impl Core {
     }
 
     /// The cost and recipient of building a day's digest, worked out without sending anything.
-    /// `start` and `end` are as for `digest_build`.
+    /// `start` and `end` are as for `digest_build`. For a day that has its digest, only the
+    /// newsletters that arrived since count.
     pub fn digest_estimate(
         &self,
         account_id: String,

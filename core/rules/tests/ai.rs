@@ -546,7 +546,13 @@ fn the_digest_request_holds_only_what_the_account_allows() {
 #[tokio::test]
 async fn a_newsletter_that_comes_after_the_estimate_is_not_in_that_days_digest() {
     let (mb, [a, b, c]) = digest_mailbox();
-    let engine = Scripted::new(EngineClass::Hosted, vec![Ok(summaries(&[(1, "A sale.")]))]);
+    let engine = Scripted::new(
+        EngineClass::Hosted,
+        vec![
+            Ok(summaries(&[(1, "A sale.")])),
+            Ok(summaries(&[(1, "Flash sale.")])),
+        ],
+    );
     let through = mb.store.lock().unwrap().last_arrival().unwrap();
     let shown = DayRange {
         through: Some(through),
@@ -588,7 +594,11 @@ async fn a_newsletter_that_comes_after_the_estimate_is_not_in_that_days_digest()
     assert!(!ids.contains(&late));
     assert_eq!(engine.asked(), 1);
 
-    // The day has its digest, so a second build adds nothing and the late one stays out.
+    // A later build for the day adds the late newsletter after the first part, with its own request.
+    let task = digest_task(&mb.store, "acct", &day(), &engine, &allowing("acct"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(task.items.len(), 1);
     let again = build_digest(
         &mb.store,
         "acct",
@@ -599,10 +609,43 @@ async fn a_newsletter_that_comes_after_the_estimate_is_not_in_that_days_digest()
         &MemoryLog::default(),
         &mut Held(true),
         PowerSource::Mains,
-        NOW,
+        NOW + 60,
     )
     .await
     .unwrap();
-    assert!(matches!(again, DigestOutcome::Exists));
-    assert_eq!(engine.asked(), 1);
+    let DigestOutcome::Built(digest) = again else {
+        panic!("{again:?}");
+    };
+    let ids: Vec<i64> = digest.entries.iter().map(|e| e.message_id).collect();
+    assert_eq!(ids, vec![c, b, a, late]);
+    assert_eq!(digest.entries[3].summary.as_deref(), Some("Flash sale."));
+    assert_eq!(digest.created, NOW);
+    assert_eq!(engine.asked(), 2);
+    let stored = load_digest(&mb.store.lock().unwrap(), "2026-11-29")
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored, digest);
+
+    // Nothing has come since, so a third build leaves the digest alone.
+    assert!(
+        digest_task(&mb.store, "acct", &day(), &engine, &allowing("acct"))
+            .unwrap()
+            .is_none()
+    );
+    let last = build_digest(
+        &mb.store,
+        "acct",
+        &day(),
+        &engine,
+        &allowing("acct"),
+        &PriceTable::builtin(),
+        &MemoryLog::default(),
+        &mut Held(true),
+        PowerSource::Mains,
+        NOW + 120,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(last, DigestOutcome::Exists));
+    assert_eq!(engine.asked(), 2);
 }

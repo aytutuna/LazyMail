@@ -834,10 +834,11 @@ impl Shared {
 
     // Digest
 
-    /// Makes the digest of one account's day, once, on the main computer. `start` and `end`
-    /// are the day in the person's time zone, as Unix seconds; with `through`, from the
-    /// estimate the person saw, only newsletters that had arrived by then are read. An error
-    /// leaves no digest, so the next call tries again.
+    /// Makes the digest of one account's day on the main computer, or adds the newsletters that
+    /// arrived since to the digest the day has. `start` and `end` are the day in the person's
+    /// time zone, as Unix seconds; with `through`, from the estimate the person saw, only
+    /// newsletters that had arrived by then are read. An error leaves the digest as it was, so
+    /// the next call tries again.
     pub(crate) async fn digest_build(
         &self,
         account_id: &str,

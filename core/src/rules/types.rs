@@ -340,9 +340,9 @@ impl From<rules::Digest> for DigestInfo {
     }
 }
 
-/// An estimate with the arrival number it counted through. Passing `through` to
-/// `digest_build` keeps the digest to the newsletters the estimate showed. A day has one digest, so one that
-/// arrives after the estimate is not in it.
+/// An estimate with the arrival number it counted through. Passing `through` to `digest_build`
+/// keeps the digest to the newsletters the estimate showed. For a day that already has its digest
+/// the estimate counts only the newsletters that came after it.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct DigestEstimate {
     pub estimate: crate::AiEstimate,
@@ -354,7 +354,7 @@ pub enum DigestResult {
     Built {
         digest: DigestInfo,
     },
-    /// The day already has its digest.
+    /// The day has its digest and no newsletter has come since.
     Exists,
     NotMainComputer,
     /// Model work waits for the charger.

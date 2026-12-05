@@ -55,12 +55,16 @@ pub struct Digest {
     pub omitted: usize,
     /// The engine and model that wrote the summaries, when one did.
     pub written_by: Option<String>,
+    /// The arrival number the digest covers. A later build for the day adds the newsletters
+    /// that arrived after it. Digests made before this was kept have none and stay as they are.
+    #[serde(default)]
+    pub through: Option<i64>,
 }
 
 #[derive(Debug)]
 pub enum DigestOutcome {
     Built(Digest),
-    /// The day already has its digest.
+    /// The day has its digest and no newsletter has come since.
     Exists,
     NotMainComputer,
     /// Model work waits for the charger.
@@ -83,6 +87,10 @@ pub fn is_newsletter(m: &Message) -> bool {
 }
 
 struct Selection {
+    /// The arrival number the selection reads through.
+    through: i64,
+    /// Set when the day already has a digest: the arrival number it covers.
+    after: Option<i64>,
     found: Vec<Message>,
     omitted: usize,
     /// The positions in `found` whose text may go to the engine.
@@ -98,8 +106,21 @@ fn select(
     engine: &dyn Engine,
     policy: &Policy,
 ) -> Result<Selection> {
-    let mut found = {
+    let (through, after, mut found) = {
         let s = store.lock().unwrap();
+        let through = match range.through {
+            Some(t) => t,
+            None => s.last_arrival()?,
+        };
+        // A day that has its digest only reads what came after it.
+        let after = match s.digest(&range.label)? {
+            Some(b) => Some(
+                serde_json::from_slice::<Digest>(&b)?
+                    .through
+                    .unwrap_or(i64::MAX),
+            ),
+            None => None,
+        };
         let skipped: Vec<i64> = s
             .folders()?
             .into_iter()
@@ -111,14 +132,14 @@ fn select(
             .map(|f| f.id)
             .collect();
         let mut found = Vec::new();
-        for id in s.messages_between(range.start, range.end, range.through)? {
+        for id in s.messages_between(range.start, range.end, after, Some(through))? {
             if let Some(m) = s.message(id)? {
                 if !skipped.contains(&m.folder_id) && is_newsletter(&m) {
                     found.push(m);
                 }
             }
         }
-        found
+        (through, after, found)
     };
     found.sort_by_key(|m| std::cmp::Reverse((m.date, m.id)));
     let omitted = found.len().saturating_sub(MAX_ENTRIES);
@@ -173,6 +194,8 @@ fn select(
         max_output_tokens: (allowed.len() as u32 * 150 + 100).min(4000),
     });
     Ok(Selection {
+        through,
+        after,
         found,
         omitted,
         allowed,
@@ -192,8 +215,10 @@ pub fn digest_task(
     Ok(select(store, account, range, engine, policy)?.task)
 }
 
-/// Makes the digest of one account's day, once, on the main computer. The text of a newsletter
-/// goes to the engine only if the account allows it; the others are listed without a summary.
+/// Makes the digest of one account's day on the main computer. The text of a newsletter goes to
+/// the engine only if the account allows it; the others are listed without a summary. A day that
+/// has its digest gets the newsletters that arrived since added to it, as a second part with its
+/// own limit; with none, the answer is `Exists`.
 #[allow(clippy::too_many_arguments)]
 pub async fn build_digest<L: Lease>(
     store: &Mutex<Store>,
@@ -207,7 +232,15 @@ pub async fn build_digest<L: Lease>(
     power: PowerSource,
     now: i64,
 ) -> Result<DigestOutcome> {
-    if store.lock().unwrap().digest(&range.label)?.is_some() {
+    let Selection {
+        through,
+        after,
+        found,
+        omitted,
+        allowed,
+        task,
+    } = select(store, account, range, engine, policy)?;
+    if after.is_some() && found.is_empty() {
         return Ok(DigestOutcome::Exists);
     }
     if !lease.held().await? {
@@ -216,12 +249,6 @@ pub async fn build_digest<L: Lease>(
     if !background_allowed(power) {
         return Ok(DigestOutcome::OnBattery);
     }
-    let Selection {
-        found,
-        omitted,
-        allowed,
-        task,
-    } = select(store, account, range, engine, policy)?;
     let mut summaries: Vec<Option<String>> = vec![None; found.len()];
     let mut written_by = None;
     if let Some(task) = task {
@@ -238,13 +265,20 @@ pub async fn build_digest<L: Lease>(
             }
         }
     }
-    let digest = Digest {
+    let mut digest = load_digest(&store.lock().unwrap(), &range.label)?.unwrap_or(Digest {
         account: account.to_string(),
         day: range.label.clone(),
         created: now,
-        omitted,
-        written_by,
-        entries: found
+        entries: Vec::new(),
+        omitted: 0,
+        written_by: None,
+        through: None,
+    });
+    digest.omitted += omitted;
+    digest.written_by = written_by.or(digest.written_by);
+    digest.through = Some(digest.through.map_or(through, |t| t.max(through)));
+    digest.entries.extend(
+        found
             .iter()
             .zip(summaries)
             .map(|(m, summary)| DigestEntry {
@@ -256,9 +290,8 @@ pub async fn build_digest<L: Lease>(
                 },
                 subject: m.subject.clone(),
                 summary,
-            })
-            .collect(),
-    };
+            }),
+    );
     store
         .lock()
         .unwrap()
