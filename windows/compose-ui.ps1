@@ -156,6 +156,8 @@ try {
     } catch {
         $texts = $compose.FindAll($Descendants, (Condition $AE::ControlTypeProperty $ControlType::Text)) | ForEach-Object { "$($_.Current.AutomationId)=$($_.Current.Name)" }
         $values = Edit-Values $compose
+        $all = $compose.FindAll($Descendants, [Windows.Automation.Condition]::TrueCondition)
+        $values += '; all elements: ' + ((@(foreach ($e in $all) { "$($e.Current.ControlType.ProgrammaticName -replace 'ControlType.','')|$($e.Current.AutomationId)|$($e.Current.Name)" }) | Select-Object -First 150) -join ' ## ')
         throw "$($_.Exception.Message); the texts in the window: $($texts -join ' | '); the boxes: $values; the app's note: $(Crash-Note)"
     }
     Write-Host "status: $saved"
