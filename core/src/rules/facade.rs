@@ -159,7 +159,7 @@ impl Core {
     /// Makes an account's digest of the newsletters of one day, on the main computer, once.
     /// `start` and `end` bound the day in the person's time zone, as Unix seconds. The core
     /// reads the power source itself; on battery nothing is built. With the `through` of the
-    /// estimate the person saw, newsletters that came later are left for the next digest.
+    /// estimate the person saw, newsletters that came later are left out of this day's digest.
     pub fn digest_build(
         &self,
         account_id: String,

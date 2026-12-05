@@ -583,7 +583,7 @@
   <data name="DigestIntro.Text" xml:space="preserve"><value>The day's newsletters with a short summary each. Alazy reads them on your main computer, when you build it, and only when it is plugged in.</value></data>
   <data name="DigestDay.Header" xml:space="preserve"><value>Day</value></data>
   <data name="DigestDay.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Day of the digest</value></data>
-  <data name="DigestBuildButton.Content" xml:space="preserve"><value>Make today's digest</value></data>
+  <data name="DigestBuildButton.Content" xml:space="preserve"><value>Make yesterday's digest</value></data>
   <data name="DigestNone" xml:space="preserve"><value>No digest yet.</value></data>
   <data name="DigestOf" xml:space="preserve"><value>Digest of {0}: {1}.</value></data>
   <data name="DigestEntry" xml:space="preserve"><value>{0}: {1}</value></data>
@@ -592,9 +592,9 @@
   <data name="Newsletters" xml:space="preserve"><value>{0} newsletters</value></data>
   <data name="DigestNotMain" xml:space="preserve"><value>Another computer makes the digest.</value></data>
   <data name="DigestOnBattery" xml:space="preserve"><value>The digest waits until this computer is plugged in.</value></data>
-  <data name="DigestExists" xml:space="preserve"><value>Today's digest is already made.</value></data>
-  <data name="DigestNoticeTitle" xml:space="preserve"><value>Send today's newsletters for summaries?</value></data>
-  <data name="DigestNoticeBody" xml:space="preserve"><value>Alazy sends the text of today's newsletters in {1} to {0} so it can write the summaries. Nothing else leaves this computer.</value></data>
+  <data name="DigestExists" xml:space="preserve"><value>Yesterday's digest is already made.</value></data>
+  <data name="DigestNoticeTitle" xml:space="preserve"><value>Send yesterday's newsletters for summaries?</value></data>
+  <data name="DigestNoticeBody" xml:space="preserve"><value>Alazy sends the text of yesterday's newsletters in {1} to {0} so it can write the summaries. Nothing else leaves this computer.</value></data>
   <data name="DigestNoticeStart" xml:space="preserve"><value>Make the digest</value></data>
   <data name="UnsubscribeButton" xml:space="preserve"><value>Unsubscribe</value></data>
   <data name="UnsubscribeName" xml:space="preserve"><value>Unsubscribe from {0}</value></data>

@@ -544,7 +544,7 @@ fn the_digest_request_holds_only_what_the_account_allows() {
 }
 
 #[tokio::test]
-async fn a_newsletter_that_comes_after_the_estimate_waits_for_the_next_digest() {
+async fn a_newsletter_that_comes_after_the_estimate_is_not_in_that_days_digest() {
     let (mb, [a, b, c]) = digest_mailbox();
     let engine = Scripted::new(EngineClass::Hosted, vec![Ok(summaries(&[(1, "A sale.")]))]);
     let through = mb.store.lock().unwrap().last_arrival().unwrap();
@@ -588,9 +588,21 @@ async fn a_newsletter_that_comes_after_the_estimate_waits_for_the_next_digest() 
     assert!(!ids.contains(&late));
     assert_eq!(engine.asked(), 1);
 
-    // The next estimate still has it to send.
-    let next = digest_task(&mb.store, "acct", &day(), &engine, &allowing("acct"))
-        .unwrap()
-        .unwrap();
-    assert_eq!(next.items.len(), 4);
+    // The day has its digest, so a second build adds nothing and the late one stays out.
+    let again = build_digest(
+        &mb.store,
+        "acct",
+        &day(),
+        &engine,
+        &allowing("acct"),
+        &PriceTable::builtin(),
+        &MemoryLog::default(),
+        &mut Held(true),
+        PowerSource::Mains,
+        NOW,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(again, DigestOutcome::Exists));
+    assert_eq!(engine.asked(), 1);
 }

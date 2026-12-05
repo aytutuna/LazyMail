@@ -364,7 +364,7 @@ public sealed partial class RulesPage : Page
 
     static string HostOf(string url) => Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.IdnHost : url;
 
-    // Building today's digest sends newsletter text to the digest engine. Hosted AI is explained
+    // Building yesterday's digest sends newsletter text to the digest engine. Hosted AI is explained
     // once per account, apart from Organize's notice since the mail differs, and an own cloud key
     // every time (promise 4); a local engine needs no notice.
     void OnDigestBuild(object sender, RoutedEventArgs e) => _ = Run(async () =>
@@ -375,10 +375,11 @@ public sealed partial class RulesPage : Page
         var engineId = tasks.FirstOrDefault(t => t.Task == "digest")?.EngineId ?? "hosted";
         var engine = (await host.Read(core => core.AiEngines())).FirstOrDefault(x => x.Id == engineId);
         var kind = engine?.Class ?? AiEngineClass.Hosted;
-        var today = DateTime.Today;
-        var start = new DateTimeOffset(today).ToUnixTimeSeconds();
-        var end = new DateTimeOffset(today.AddDays(1)).ToUnixTimeSeconds();
-        var day = today.ToString("yyyy-MM-dd");
+        // A day gets one digest, so it is made once the day is over and has all its newsletters.
+        var yesterday = DateTime.Today.AddDays(-1);
+        var start = new DateTimeOffset(yesterday).ToUnixTimeSeconds();
+        var end = new DateTimeOffset(yesterday.AddDays(1)).ToUnixTimeSeconds();
+        var day = yesterday.ToString("yyyy-MM-dd");
         var seenKey = EngineNotice.DigestSeenKey(kind, address);
         // What the person was told it could cost; the build leaves out newsletters that came after it.
         DigestEstimate? shown = null;
