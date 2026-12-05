@@ -97,7 +97,10 @@ sealed class OutboxWindow : Window
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
         if (entry.Status == OutboxStatus.Failed) buttons.Children.Add(Command("OutboxRetry", subject, async () => await host.Write(account, core => core.RetryOutboxItem(account, entry.Id))));
-        if (entry.Status != OutboxStatus.Sending) buttons.Children.Add(Command("OutboxRemove", subject, async () => await host.Write(account, core => core.RemoveOutboxItem(account, entry.Id))));
+        if (entry.Status != OutboxStatus.Sending) buttons.Children.Add(Command("OutboxRemove", subject, async () =>
+        {
+            if (await ConfirmRemove()) await host.Write(account, core => core.RemoveOutboxItem(account, entry.Id));
+        }));
 
         var grid = new Grid { ColumnSpacing = 12 };
         grid.ColumnDefinitions.Add(new ColumnDefinition());
@@ -109,6 +112,22 @@ sealed class OutboxWindow : Window
         AutomationProperties.SetName(card, $"{subject}, {status}");
         AutomationProperties.SetAutomationId(card, "OutboxRow");
         return card;
+    }
+
+    // The Outbox holds the only copy of what was written, so removing it is asked first.
+    async Task<bool> ConfirmRemove()
+    {
+        var dialog = new ContentDialog
+        {
+            XamlRoot = Content.XamlRoot,
+            Title = Strings.Get("OutboxRemoveTitle"),
+            Content = new TextBlock { Text = Strings.Get("OutboxRemoveBody"), TextWrapping = TextWrapping.Wrap },
+            PrimaryButtonText = Strings.Get("OutboxRemove"),
+            CloseButtonText = Strings.Get("Cancel"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        AutomationProperties.SetAutomationId(dialog, "OutboxRemoveAsk");
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
 
     Button Command(string key, string subject, Func<Task> run)
