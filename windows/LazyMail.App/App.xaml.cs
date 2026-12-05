@@ -96,7 +96,6 @@ public partial class App : Application
             settings.Set(LocalKeys.FirstRunEngines, flow.EnginesPointed);
             if (!flow.Active) settings.Set(LocalKeys.FirstRunDone, true);
         }, new FirstRunMarks(settings.Get(LocalKeys.FirstRunSetupFailed, false), settings.Get(LocalKeys.FirstRunAllowance, false), settings.Get(LocalKeys.FirstRunEngines, false)));
-        await ResumeFirstRun(host, firstRun);
         window = new MainWindow(host, settings, firstRun);
         async void Announce(CoreEvent e)
         {
@@ -137,6 +136,8 @@ public partial class App : Application
 #if FIXTURE
         Fixture.ShowTools(host, demo);
 #endif
+        // After the window: loading a model that is installed reads all of it.
+        await ResumeFirstRun(host, firstRun);
     }
 
     // What a restart can have cut short: the cloud allowance is written after the step is saved, and
