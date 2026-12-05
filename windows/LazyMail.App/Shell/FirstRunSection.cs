@@ -130,6 +130,9 @@ sealed class FirstRunSection : SettingsSection
         details[AiChoice.Hosted] = Line(Strings.Get("FirstRunAiHostedNotice"));
 
         var (main, vision) = await BuiltInModels();
+        var servers = await Host.Read(c => c.AiFindLocalServers());
+        // The saved choice may name an engine this computer no longer has.
+        if (picked == AiChoice.Local && main is null || picked == AiChoice.Server && servers.Length == 0) picked = AiChoice.Hosted;
         var visionBox = new CheckBox();
         if (main is not null)
         {
@@ -144,7 +147,6 @@ sealed class FirstRunSection : SettingsSection
             details[AiChoice.Local] = panel;
         }
 
-        var servers = await Host.Read(c => c.AiFindLocalServers());
         into.Children.Add(Option(AiChoice.Server, "FirstRunAiServer", servers.Length > 0));
         var serverBox = new ComboBox { ItemsSource = servers.Select(s => $"{s.Name} ({s.Base})").ToList(), SelectedIndex = servers.Length > 0 ? 0 : -1, MinWidth = 280 };
         AutomationProperties.SetName(serverBox, Strings.Get("FirstRunAiServerName"));
