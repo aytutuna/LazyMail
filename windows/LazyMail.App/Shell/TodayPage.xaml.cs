@@ -79,7 +79,7 @@ public sealed partial class TodayPage : Page
             var joins = Array.Empty<JoinRequest>();
             try
             {
-                joins = await host.Read(c => c.JoinRequests());
+                joins = await host.Read(c => c.KnownJoinRequests());
             }
             catch (CoreException)
             {
