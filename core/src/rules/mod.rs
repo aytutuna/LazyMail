@@ -751,16 +751,25 @@ impl Shared {
             gmail,
         ))?;
         let now = self.now();
-        let (last_entry, was_in) = {
+        let last_entry = acc
+            .store
+            .lock()
+            .unwrap()
+            .undo_entries(now)?
+            .iter()
+            .map(|e| e.id)
+            .max()
+            .unwrap_or(0);
+        #[cfg(feature = "dev-fixture")]
+        let was_in = {
             let s = acc.store.lock().unwrap();
-            let last = s.undo_entries(now)?.iter().map(|e| e.id).max().unwrap_or(0);
             let mut was_in = Vec::new();
             for id in &plan.messages {
                 if let Some(m) = s.message(*id)? {
                     was_in.push((*id, m.folder_id));
                 }
             }
-            (last, was_in)
+            was_in
         };
         #[cfg(feature = "dev-fixture")]
         let report = if acc.mode() == MailAccess::None {
@@ -795,8 +804,6 @@ impl Shared {
                 }
             }
         }
-        #[cfg(not(feature = "dev-fixture"))]
-        let _ = was_in;
         // Every move wrote its own entry; the person sees one archive, so they become one. The
         // old entries go and the new one comes in a single step, so a failure loses no Undo.
         acc.store.lock().unwrap().atomic(|s| {
