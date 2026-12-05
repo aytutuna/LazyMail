@@ -285,6 +285,8 @@ fn an_account_without_a_server_puts_a_move_back_unless_the_message_moved_again()
 struct StoreOps<'a> {
     store: &'a Mutex<Store>,
     fail: Option<i64>,
+    /// Another client of the core writes an Undo entry while this message is moved back.
+    push_during: Option<i64>,
 }
 
 impl MailOps for StoreOps<'_> {
@@ -297,6 +299,13 @@ impl MailOps for StoreOps<'_> {
     async fn move_back(&mut self, message_id: i64, folder_id: i64) -> lazymail_rules::Result<()> {
         if self.fail == Some(message_id) {
             return Err(lazymail_rules::Error::Invalid("connection lost".into()));
+        }
+        if self.push_during == Some(message_id) {
+            self.store
+                .lock()
+                .unwrap()
+                .push_undo(KIND, b"newer", 100)
+                .unwrap();
         }
         self.store
             .lock()
@@ -384,6 +393,7 @@ async fn undoing_a_sender_archive_goes_on_past_a_message_that_moved_since() {
     let mut ops = StoreOps {
         store: &store,
         fail: None,
+        push_during: None,
     };
     let done = revert_action(&store, &mut ops, &entry, &action, 102)
         .await
@@ -404,6 +414,7 @@ async fn a_sender_archive_undo_that_fails_partway_keeps_the_rest_to_try_again() 
     let mut ops = StoreOps {
         store: &store,
         fail: Some(ids[1]),
+        push_during: None,
     };
     revert_action(&store, &mut ops, &entry, &action, 102)
         .await
@@ -421,6 +432,7 @@ async fn a_sender_archive_undo_that_fails_partway_keeps_the_rest_to_try_again() 
     let mut ops = StoreOps {
         store: &store,
         fail: None,
+        push_during: None,
     };
     let done = revert_action(&store, &mut ops, &entry, &action, 103)
         .await
@@ -429,6 +441,27 @@ async fn a_sender_archive_undo_that_fails_partway_keeps_the_rest_to_try_again() 
     assert_eq!(folder_of(&store, ids[1]), inbox);
     assert_eq!(folder_of(&store, ids[2]), inbox);
     assert!(store.lock().unwrap().undo_entries(103).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn undoing_a_sender_archive_leaves_an_entry_made_between_its_parts() {
+    let (_dir, store) = store();
+    let (ids, inbox, _, outer) = archived(&store);
+    let (entry, action) = inner(&outer);
+    let mut ops = StoreOps {
+        store: &store,
+        fail: None,
+        push_during: Some(ids[1]),
+    };
+    let done = revert_action(&store, &mut ops, &entry, &action, 102)
+        .await
+        .unwrap();
+    assert_eq!(done, Reverted::Restored);
+    assert_eq!(folder_of(&store, ids[2]), inbox);
+    // The new entry got the id the archive entry had, and the last part did not take it.
+    let left = store.lock().unwrap().undo_entries(102).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].payload, b"newer");
 }
 
 struct NoTokens;

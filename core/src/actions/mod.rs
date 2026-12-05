@@ -839,8 +839,10 @@ async fn revert_action<O: MailOps>(
         );
         let mut first_restored = false;
         for (n, (kind, payload)) in parts.enumerate() {
+            // Only the first part takes the entry off the list. The id may be reused by a newer
+            // entry by then, which later parts must not delete; 0 is never a row.
             let inner = UndoEntry {
-                id: entry.id,
+                id: if n == 0 { entry.id } else { 0 },
                 kind,
                 payload,
                 created: entry.created,
