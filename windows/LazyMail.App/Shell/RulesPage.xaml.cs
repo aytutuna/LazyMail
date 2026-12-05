@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -375,11 +376,11 @@ public sealed partial class RulesPage : Page
         var engineId = tasks.FirstOrDefault(t => t.Task == "digest")?.EngineId ?? "hosted";
         var engine = (await host.Read(core => core.AiEngines())).FirstOrDefault(x => x.Id == engineId);
         var kind = engine?.Class ?? AiEngineClass.Hosted;
-        // A day gets one digest, so it is made once the day is over and has all its newsletters.
+        // Yesterday is over, so its digest has every newsletter; pressing again adds any that came later.
         var yesterday = DateTime.Today.AddDays(-1);
         var start = new DateTimeOffset(yesterday).ToUnixTimeSeconds();
         var end = new DateTimeOffset(yesterday.AddDays(1)).ToUnixTimeSeconds();
-        var day = yesterday.ToString("yyyy-MM-dd");
+        var day = yesterday.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         var seenKey = EngineNotice.DigestSeenKey(kind, address);
         // What the person was told it could cost; the build leaves out newsletters that came after it.
         DigestEstimate? shown = null;
