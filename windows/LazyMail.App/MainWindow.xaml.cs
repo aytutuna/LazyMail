@@ -140,8 +140,15 @@ public sealed partial class MainWindow : Window
     // Which account the message is from is picked in the window; the first one is the start.
     internal async void NewMail()
     {
-        var accounts = await Host.Read(core => core.Accounts());
-        if (accounts.Length > 0) ComposeWindow.Open(Host, settings, ComposeRequest.NewMail(accounts[0].Id));
+        try
+        {
+            var accounts = await Host.Read(core => core.Accounts());
+            if (accounts.Length > 0) ComposeWindow.Open(Host, settings, ComposeRequest.NewMail(accounts[0].Id));
+        }
+        catch (Exception)
+        {
+            // Nothing opens; New mail can be pressed again.
+        }
     }
 
     void OpenSettings()

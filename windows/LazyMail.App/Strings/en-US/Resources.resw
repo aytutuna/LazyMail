@@ -502,6 +502,10 @@
   <data name="ComposeEditorSilent" xml:space="preserve"><value>The editor did not answer. Try again in a moment.</value></data>
   <data name="ComposeSaved" xml:space="preserve"><value>Draft saved at {0}</value></data>
   <data name="ComposeSaveFailed" xml:space="preserve"><value>Could not save the draft: {0}</value></data>
+  <data name="ComposeCloseTitle" xml:space="preserve"><value>The draft was not saved</value></data>
+  <data name="ComposeCloseBody" xml:space="preserve"><value>What you wrote has not been saved. You can try again, close and lose it, or go back to the message.</value></data>
+  <data name="ComposeSaveAgain" xml:space="preserve"><value>Save again</value></data>
+  <data name="ComposeCloseAnyway" xml:space="preserve"><value>Close without saving</value></data>
   <data name="ComposeBadAddress" xml:space="preserve"><value>{0} is not an email address.</value></data>
   <data name="ComposeNoRecipient" xml:space="preserve"><value>Add at least one recipient.</value></data>
   <data name="ComposeSendFailed" xml:space="preserve"><value>Could not queue the message: {0}</value></data>

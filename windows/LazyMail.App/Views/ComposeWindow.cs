@@ -36,6 +36,8 @@ sealed class ComposeWindow : Window
     readonly OneShotTimer autosave = new();
     readonly List<AttachedFile> attached = [];
     readonly Dictionary<string, TaskCompletionSource<EditorContent>> waiting = [];
+    // Drafts saved for an account the message has since moved away from; removed once the new account has its own.
+    readonly List<(string Account, string MessageId)> stale = [];
 
     AccountInfo[] accounts = [];
     string accountId;
@@ -50,6 +52,10 @@ sealed class ComposeWindow : Window
     bool sending;
     bool done;
     bool closing;
+    // Set by the person's typing in the editor, which the text boxes and attachments can't show.
+    bool edited;
+    // The fields and attachments as Fill left them; a message the person has not changed is not saved.
+    string baseline = "";
     int next;
 
     ComposeWindow(CoreHost host, LocalSettings settings, ComposeRequest request)
@@ -75,12 +81,21 @@ sealed class ComposeWindow : Window
         {
             if (started) return;
             started = true;
-            await Start();
+            try
+            {
+                await Start();
+            }
+            catch (Exception e)
+            {
+                status.Text = Failed(e);
+            }
         };
     }
 
     public static void Open(CoreHost host, LocalSettings settings, ComposeRequest request) =>
         new ComposeWindow(host, settings, request).Activate();
+
+    static string Failed(Exception e) => Strings.Get("ActionFailed") + " " + e.Message;
 
     static T Resource<T>(string key) => (T)Application.Current.Resources[key];
 
@@ -103,7 +118,7 @@ sealed class ComposeWindow : Window
     UIElement Layout()
     {
         Name(from, "ComposeFrom");
-        from.SelectionChanged += async (_, _) => await AccountPicked();
+        from.SelectionChanged += (_, _) => AccountPicked();
         Name(to, "ComposeTo");
         to.TextChanged += (_, _) => Changed();
         Name(subject, "ComposeSubject");
@@ -115,7 +130,11 @@ sealed class ComposeWindow : Window
         Name(send, "ComposeSend");
         send.Click += async (_, _) => await Send();
         Name(plain, "ComposePlain");
-        plain.Click += async (_, _) => await SwitchFormat(plain.IsChecked == true ? EditorFormat.Plain : EditorFormat.Rich);
+        plain.Click += async (_, _) =>
+        {
+            edited = true;
+            await SwitchFormat(plain.IsChecked == true ? EditorFormat.Plain : EditorFormat.Rich);
+        };
         var discard = new Button { Content = Strings.Get("ComposeDiscard"), Style = Resource<Style>("AlazyQuietButton") };
         Name(discard, "ComposeDiscard");
         discard.Click += async (_, _) => await Discard();
@@ -221,18 +240,19 @@ sealed class ComposeWindow : Window
         {
             status.Text = e.Message;
         }
+        baseline = State();
         loading = false;
         if (to.Text.Length == 0) to.Focus(FocusState.Programmatic);
         else editor.Post(ComposeBridge.Focus());
         if (request.Kind != ComposeKind.Draft) await ApplyDefaultFormat();
     }
 
-    // The Mail setting for the format of new messages; the window works the same when it cannot be read.
+    // The Mail setting for the format of new messages, the account's own first; the window works the same when it cannot be read.
     async Task ApplyDefaultFormat()
     {
         try
         {
-            if (await host.SyncedValues() is not { } values || values.GetValueOrDefault(SyncedKeys.WriteFormat) != "plain") return;
+            if (MailPrefs.WriteFormat(await host.SyncedValues(), Own) != "plain") return;
             plain.IsChecked = true;
             await SwitchFormat(EditorFormat.Plain);
         }
@@ -322,6 +342,8 @@ sealed class ComposeWindow : Window
         references = detail.References;
         draftId = draft.DraftId;
         draftMessageId = draft.MessageId;
+        // So that a reopened reply-all still gets the outside-address check on sending.
+        kind = ComposeReply.DraftKind(draft.InReplyTo, MailAddresses.Parse(draft.To).Addresses.Concat(MailAddresses.Parse(draft.Cc).Addresses).Count());
         if (detail.BodyHtml is { Length: > 0 } html)
         {
             editor.Post(ComposeBridge.SetContent(EditorFormat.Rich, LazymailCoreMethods.CleanHtml(html).Html, ""));
@@ -341,6 +363,7 @@ sealed class ComposeWindow : Window
         var wanted = detail.Attachments.Where(a => a.Filename.Length > 0).ToList();
         if (wanted.Count == 0) return;
         status.Text = Strings.Get("ComposeFetching");
+        var missing = new List<string>();
         foreach (var a in wanted)
         {
             try
@@ -350,28 +373,46 @@ sealed class ComposeWindow : Window
             }
             catch (CoreException)
             {
-                status.Text = string.Format(Strings.Get("ComposeAttachFailed"), a.Filename);
-                return;
+                missing.Add(a.Filename);
             }
         }
-        status.Text = "";
+        status.Text = missing.Count > 0 ? string.Format(Strings.Get("ComposeAttachFailed"), string.Join(", ", missing)) : "";
     }
 
     static string TextToHtml(string text) =>
         System.Net.WebUtility.HtmlEncode(text).Replace("\r\n", "\n").Replace("\n", "<br>");
 
-    // Every change starts the countdown to the next saved draft again.
+    string State() => string.Join(
+        "\u0001",
+        accountId,
+        to.Text,
+        cc.Text,
+        bcc.Text,
+        subject.Text,
+        string.Join("\u0002", attached.Select(a => $"{a.Name}:{a.Data.Length}")));
+
+    bool Dirty => edited || State() != baseline;
+
+    // A change the person made starts the countdown to the next saved draft again. The text boxes
+    // also report what Fill put in them, late, so a message that is as it was filled stays unsaved.
     void Changed()
     {
-        if (loading || done) return;
+        if (loading || done || !Dirty) return;
         autosave.Start(AutosaveAfter, async () => await SaveDraft());
     }
 
-    async Task AccountPicked()
+    void Edited()
+    {
+        edited = true;
+        Changed();
+    }
+
+    void AccountPicked()
     {
         if (loading || from.SelectedItem is not ComboBoxItem { Tag: string id } || id == accountId) return;
-        // The saved draft stays with the account it was made for.
-        await RemoveSavedDraft();
+        // The draft stays where it was saved until the new account has saved one of its own.
+        if (draftMessageId is { } old) stale.Add((accountId, old));
+        draftId = draftMessageId = null;
         accountId = id;
         Changed();
     }
@@ -403,10 +444,22 @@ sealed class ComposeWindow : Window
     // The editor page's messages: changes, the content that was asked for, and pastes that need the host.
     async void OnEditorMessage(string json)
     {
+        try
+        {
+            await HandleEditorMessage(json);
+        }
+        catch (Exception e)
+        {
+            status.Text = Failed(e);
+        }
+    }
+
+    async Task HandleEditorMessage(string json)
+    {
         switch (ComposeBridge.Parse(json))
         {
             case EditorEvent.Changed:
-                Changed();
+                Edited();
                 break;
             case EditorEvent.Content c:
                 if (waiting.Remove(c.Value.Id, out var wanted)) wanted.TrySetResult(c.Value);
@@ -455,26 +508,44 @@ sealed class ComposeWindow : Window
     ComposeFields Fields(MailAddresses.Parsed toList, MailAddresses.Parsed ccList, MailAddresses.Parsed bccList) =>
         new(null, toList.Addresses, ccList.Addresses, bccList.Addresses, subject.Text, inReplyTo, references);
 
-    async Task SaveDraft()
+    // False when the draft could not be saved; true when it was, or there was nothing to save.
+    async Task<bool> SaveDraft()
     {
         autosave.Stop();
-        if (saving || sending || done || loading) return;
+        if (done || loading || sending) return true;
+        // A save that is already running finishes first, and this one then saves what came after it.
+        while (saving) await Task.Delay(50);
+        if (done || sending || !Dirty) return true;
         saving = true;
+        var state = State();
+        edited = false;
         try
         {
             var body = await ReadEditor();
             var typed = body.Typed.Trim().Length > 0;
             var empty = !typed && attached.Count == 0 && to.Text.Length == 0 && cc.Text.Length == 0 && bcc.Text.Length == 0 && subject.Text.Length == 0;
-            if (empty && draftMessageId is null) return;
+            if (empty && draftMessageId is null)
+            {
+                baseline = state;
+                await RemoveStale();
+                return true;
+            }
             var message = ComposeOutgoing.Build(
                 Fields(MailAddresses.Parse(to.Text), MailAddresses.Parse(cc.Text), MailAddresses.Parse(bcc.Text)),
                 body,
                 attached);
             var account = accountId;
             var (id, replaces) = (draftId, draftMessageId);
+#if FIXTURE
+            if (failSaves) throw new CoreException.Invalid("the fixture refuses draft saves");
+#endif
             var saved = await host.Write(account, core => core.DraftSave(account, id, replaces, message));
-            (draftId, draftMessageId) = (saved.DraftId, saved.MessageId);
+            if (account == accountId) (draftId, draftMessageId) = (saved.DraftId, saved.MessageId);
+            else stale.Add((account, saved.MessageId));
+            baseline = state;
+            await RemoveStale();
             status.Text = string.Format(Strings.Get("ComposeSaved"), DateTime.Now.ToString("t", CultureInfo.CurrentCulture));
+            return true;
         }
         catch (CoreException e)
         {
@@ -492,21 +563,31 @@ sealed class ComposeWindow : Window
         {
             saving = false;
         }
+        edited = true;
+        return false;
     }
 
     async Task RemoveSavedDraft()
     {
-        if (draftMessageId is not { } id) return;
-        var account = accountId;
-        try
-        {
-            await host.Write(account, core => core.DraftRemove(account, id));
-        }
-        catch (CoreException)
-        {
-            // It stays in Drafts, and the person can remove it there.
-        }
+        if (draftMessageId is { } id) stale.Add((accountId, id));
         draftId = draftMessageId = null;
+        await RemoveStale();
+    }
+
+    async Task RemoveStale()
+    {
+        foreach (var draft in stale.ToList())
+        {
+            try
+            {
+                await host.Write(draft.Account, core => core.DraftRemove(draft.Account, draft.MessageId));
+                stale.Remove(draft);
+            }
+            catch (CoreException)
+            {
+                // It stays in Drafts, and the person can remove it there.
+            }
+        }
     }
 
     async Task Send()
@@ -635,31 +716,88 @@ sealed class ComposeWindow : Window
         Close();
     }
 
-    // Closing keeps what was written as a draft. The close is held back while it is saved.
+    // Closing keeps what was written as a draft. The close is held back while it is saved, and
+    // when it can't be saved the person chooses, so nothing typed is lost without being asked.
     async void OnClosing(Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowClosingEventArgs e)
     {
         if (done || !started || loading) return;
         e.Cancel = true;
-        if (closing) return;
+        // A send in progress closes the window itself when it succeeds, and keeps it when it does not.
+        if (closing || sending) return;
         closing = true;
-        await SaveDraft();
-        done = true;
-        Close();
+        try
+        {
+            if (!await SaveBeforeClosing()) return;
+            done = true;
+            Close();
+        }
+        catch (Exception ex)
+        {
+            status.Text = Failed(ex);
+        }
+        finally
+        {
+            closing = false;
+        }
+    }
+
+    async Task<bool> SaveBeforeClosing()
+    {
+        while (true)
+        {
+            var saved = await SaveDraft();
+            if (sending) return false;
+            if (saved) return true;
+            var dialog = new ContentDialog
+            {
+                XamlRoot = Content.XamlRoot,
+                Title = Strings.Get("ComposeCloseTitle"),
+                Content = new TextBlock { Text = Strings.Get("ComposeCloseBody"), TextWrapping = TextWrapping.Wrap },
+                PrimaryButtonText = Strings.Get("ComposeSaveAgain"),
+                SecondaryButtonText = Strings.Get("ComposeCloseAnyway"),
+                CloseButtonText = Strings.Get("Cancel"),
+                DefaultButton = ContentDialogButton.Primary,
+            };
+            AutomationProperties.SetAutomationId(dialog, "ComposeCloseDialog");
+            switch (await dialog.ShowAsync())
+            {
+                case ContentDialogResult.Primary:
+                    continue;
+                case ContentDialogResult.Secondary:
+                    return true;
+                default:
+                    return false;
+            }
+        }
     }
 
     async Task PickFiles()
     {
         var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(AppWindow.Id);
         picker.FileTypeFilter.Add("*");
-        var picked = await picker.PickMultipleFilesAsync();
-        await AddFiles(picked.Select(p => p.Path));
+        try
+        {
+            var picked = await picker.PickMultipleFilesAsync();
+            await AddFiles(picked.Select(p => p.Path));
+        }
+        catch (Exception e)
+        {
+            status.Text = Failed(e);
+        }
     }
 
     async Task AddDropped(DataPackageView view)
     {
         if (!view.Contains(StandardDataFormats.StorageItems)) return;
-        var items = await view.GetStorageItemsAsync();
-        await AddFiles(items.OfType<Windows.Storage.StorageFile>().Select(f => f.Path));
+        try
+        {
+            var items = await view.GetStorageItemsAsync();
+            await AddFiles(items.OfType<Windows.Storage.StorageFile>().Select(f => f.Path));
+        }
+        catch (Exception e)
+        {
+            status.Text = Failed(e);
+        }
     }
 
     async Task AddFiles(IEnumerable<string> paths)
@@ -672,8 +810,9 @@ sealed class ComposeWindow : Window
                 var type = (await Windows.Storage.StorageFile.GetFileFromPathAsync(path)).ContentType;
                 Attach(new AttachedFile(Path.GetFileName(path), type.Length > 0 ? type : "application/octet-stream", data));
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            catch (Exception)
             {
+                // The path can come from a drop or a picker and be anything: unreadable, gone, or not a file.
                 status.Text = string.Format(Strings.Get("ComposeAttachFailed"), Path.GetFileName(path));
             }
         }
@@ -682,15 +821,23 @@ sealed class ComposeWindow : Window
     // A picture copied to the clipboard, such as a screenshot, becomes an attachment.
     async Task PasteImage()
     {
-        var view = Clipboard.GetContent();
-        if (!view.Contains(StandardDataFormats.Bitmap)) return;
-        var reference = await view.GetBitmapAsync();
-        using var stream = await reference.OpenReadAsync();
-        using var memory = new MemoryStream();
-        await stream.AsStreamForRead().CopyToAsync(memory);
-        var type = stream.ContentType.Length > 0 ? stream.ContentType : "image/png";
-        var extension = type == "image/png" ? "png" : type == "image/jpeg" ? "jpg" : "bmp";
-        Attach(new AttachedFile($"image-{DateTime.Now:yyyyMMdd-HHmmss}.{extension}", type, memory.ToArray()));
+        try
+        {
+            var view = Clipboard.GetContent();
+            if (!view.Contains(StandardDataFormats.Bitmap)) return;
+            var reference = await view.GetBitmapAsync();
+            using var stream = await reference.OpenReadAsync();
+            using var memory = new MemoryStream();
+            await stream.AsStreamForRead().CopyToAsync(memory);
+            var type = stream.ContentType.Length > 0 ? stream.ContentType : "image/png";
+            var extension = type == "image/png" ? "png" : type == "image/jpeg" ? "jpg" : "bmp";
+            Attach(new AttachedFile($"image-{DateTime.Now:yyyyMMdd-HHmmss}.{extension}", type, memory.ToArray()));
+        }
+        catch (Exception e)
+        {
+            // Another program can hold the clipboard.
+            status.Text = Failed(e);
+        }
     }
 
     void Attach(AttachedFile file)
@@ -733,6 +880,8 @@ sealed class ComposeWindow : Window
     };
 
 #if FIXTURE
+    bool failSaves;
+
     // For the UI test: pastes HTML through the page's own paste handler, and shows the document the
     // editor holds, which UI Automation cannot read from inside the web page.
     void FixtureTools(StackPanel into)
@@ -754,7 +903,10 @@ sealed class ComposeWindow : Window
               body.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
             })()
             """);
-        into.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { paste, read, shown } });
+        var fail = new Button { Content = "Refuse draft saves" };
+        Name(fail, "FixtureFailSaves", "Refuse draft saves");
+        fail.Click += (_, _) => failSaves = true;
+        into.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { paste, read, shown, fail } });
     }
 #endif
 }
