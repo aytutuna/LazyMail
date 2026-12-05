@@ -81,7 +81,9 @@ sealed class InboxSource(CoreHost host)
             targets.Add(new MoveTarget(f.Name, f.Id));
         }
         // A Gmail message is moved by its labels: the target's goes on and the place it leaves goes off.
-        if (gmail)
+        // In Trash and Spam no label would take it out, so there only the folders are offered, and
+        // All Mail among them.
+        if (gmail && !from.Bin)
         {
             foreach (var v in c.Views(accountId))
                 if (v.Role is null && v.View is CoreView.Label { Name: { } label } && !label.StartsWith('\\') && !(from.View is CoreView.Label here && here.Name == label))
