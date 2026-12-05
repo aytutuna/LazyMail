@@ -1,7 +1,8 @@
 <Window
     x:Class="LazyMail.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ap="using:Microsoft.UI.Xaml.Automation">
     <Grid x:Name="Root" Background="{ThemeResource AlazyBackground}">
         <Grid.RowDefinitions>
             <RowDefinition Height="40" />
