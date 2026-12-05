@@ -108,8 +108,9 @@ impl Connection {
     /// asks about them as it does about mail.
     pub async fn holds_inside(&mut self, name: &str) -> Result<(u32, u32)> {
         let inner = self.folders_under(name).await?;
-        let mut messages = self.message_count(name).await?;
-        for n in &inner {
+        // The folder itself goes last, so it is the one left selected as before the delete.
+        let mut messages = 0u32;
+        for n in inner.iter().map(String::as_str).chain([name]) {
             messages = messages.saturating_add(self.message_count(n).await?);
         }
         Ok((messages, inner.len() as u32))
