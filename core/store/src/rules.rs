@@ -48,6 +48,21 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// How many messages in the scope arrived after `arrival`, up to `upto`, and are still unread.
+    pub fn unseen_between(&self, scope: &Scope, arrival: i64, upto: i64) -> Result<u32> {
+        let (clause, mut args) = scope.clause();
+        args.push(Value::Integer(arrival));
+        args.push(Value::Integer(upto));
+        Ok(self.conn.query_row(
+            &format!(
+                "SELECT count(*) FROM messages m WHERE {clause} AND (m.flags & 1) = 0
+                 AND m.arrival > ? AND m.arrival <= ?"
+            ),
+            params_from_iter(args),
+            |r| r.get(0),
+        )?)
+    }
+
     /// The date of the newest message in the scope, 0 for none.
     pub fn newest_date(&self, scope: &Scope) -> Result<i64> {
         let (clause, args) = scope.clause();
@@ -117,6 +132,22 @@ impl Store {
             .map(|f| f.id)
             .collect();
         Ok(Scope::Folders(inboxes))
+    }
+
+    /// Whether the Inbox has been downloaded once, so that what arrives next is new mail. On Gmail
+    /// the Inbox is a label, so it is All Mail's state that counts. A folder keeps no sync state
+    /// until its first download is complete, and `reset_folder` takes it away again.
+    pub fn inbox_settled(&self, gmail: bool) -> Result<bool> {
+        let role = if gmail { "all" } else { "inbox" };
+        let folders: Vec<_> = self
+            .folders()?
+            .into_iter()
+            .filter(|f| f.role.as_deref() == Some(role))
+            .collect();
+        Ok(!folders.is_empty()
+            && folders
+                .iter()
+                .all(|f| f.sync.uidnext.is_some() || f.sync.delta_link.is_some()))
     }
 
     /// Messages dated in `from..to` (Unix seconds), oldest first, in every folder. With

@@ -1001,3 +1001,45 @@ async fn a_failed_write_of_queued_changes_does_not_fail_the_pull() {
     a.pull().await.unwrap();
     assert_eq!(a.get("lang"), Some("tr"));
 }
+
+#[tokio::test]
+async fn a_key_replaced_during_a_rejoin_leaves_the_devices_own_settings_alone() {
+    let time = Time::new();
+    let folder = MemoryFolder::new();
+    let mut a = first(&folder, &time, "laptop").await;
+    let mut b = join(&mut a, &folder, &time, "phone", 0).await;
+    let mut c = join(&mut a, &folder, &time, "tablet", 0).await;
+    c.set("mine", "kept").await.unwrap();
+    a.pull().await.unwrap();
+    remove(&mut a, c.id()).await;
+    assert!(c.pull().await.unwrap().needs_rejoin);
+
+    // The tablet asks again and is approved, then the key is replaced before it finishes.
+    c.request_join().await.unwrap();
+    a.pull().await.unwrap();
+    let req = a.join_requests().pop().unwrap();
+    a.offer_join(req.nonce).await.unwrap();
+    c.pull().await.unwrap();
+    let offer = c.join_offers().pop().unwrap();
+    a.pull().await.unwrap();
+    let shown = a.join_code(req.nonce).unwrap();
+    a.approve_join(req.nonce, &offer.code).await.unwrap();
+    c.pull().await.unwrap();
+    b.pull().await.unwrap();
+    a.pull().await.unwrap();
+    remove(&mut a, b.id()).await;
+    a.set("theirs", "secret").await.unwrap();
+
+    let before: Vec<_> = c
+        .entries()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    let result = c.finish_join(offer.device, &shown).await;
+    assert!(matches!(result, Err(Error::UntrustedKey)), "{result:?}");
+    let after: Vec<_> = c
+        .entries()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+    assert_eq!(before, after);
+    assert!(c.key().is_none());
+}

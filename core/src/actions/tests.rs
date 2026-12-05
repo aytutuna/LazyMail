@@ -1070,10 +1070,14 @@ fn graph_rig() -> GraphRig {
         account: made.account.clone(),
         signin: made.signin.clone(),
         store: made.store.clone(),
+        inbox_mark: Mutex::new(0),
+        inbox_ready: std::sync::atomic::AtomicBool::new(false),
+        inbox_resets: std::sync::atomic::AtomicU64::new(0),
         pinned: None,
         imap: Mutex::new(None),
         graph: Arc::new(graph),
         wake: made.wake.clone(),
+        graph_sync: tokio::sync::Mutex::new(()),
         stop: Mutex::new(lazymail_imap::Stop::new()),
         thread: Mutex::new(None),
     });
@@ -1683,4 +1687,20 @@ fn a_graph_archive_goes_to_the_folder_the_archive_view_shows() {
     r.core.archive_message("o1".into(), id).unwrap();
     assert_eq!(r.folder_of(id), flagged);
     assert_ne!(r.folder_of(id), named);
+}
+
+#[test]
+fn a_graph_sync_waits_while_another_one_of_the_account_runs() {
+    let r = graph_rig();
+    r.rt.block_on(async {
+        let held = r.acc.graph_sync.lock().await;
+        let sync = r.core.shared.sync_graph(&r.acc);
+        tokio::pin!(sync);
+        let waited = tokio::time::timeout(std::time::Duration::from_millis(300), &mut sync).await;
+        assert!(waited.is_err());
+        assert!(r.server.received_requests().await.unwrap().is_empty());
+        drop(held);
+        let _ = sync.await;
+        assert!(!r.server.received_requests().await.unwrap().is_empty());
+    });
 }

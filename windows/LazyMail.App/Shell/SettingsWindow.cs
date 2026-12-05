@@ -34,6 +34,7 @@ sealed class SettingsWindow : Window
             ("Mail", "SettingsMail", () => new MailSection(ctx)),
             ("Notifications", "SettingsNotifications", () => new NotificationsSection(ctx)),
             ("Privacy", "SettingsPrivacy", () => new PrivacySection(ctx)),
+            ("About", "SettingsAbout", () => new AboutSection(ctx)),
         ];
         foreach (var (tag, name, _) in sections)
         {
