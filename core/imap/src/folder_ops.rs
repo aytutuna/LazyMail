@@ -64,22 +64,39 @@ impl Connection {
     pub async fn message_count(&mut self, name: &str) -> Result<u32> {
         match self.select(name).await {
             Ok(s) => Ok(s.exists),
-            Err(Error::Refused(text)) => {
-                if text.to_ascii_uppercase().contains("[NONEXISTENT]") {
-                    return Ok(0);
-                }
-                let noselect = self
-                    .list_folders()
-                    .await?
-                    .iter()
-                    .any(|f| f.name == name && f.has("\\noselect"));
-                if noselect {
-                    Ok(0)
-                } else {
-                    Err(Error::Refused(text))
-                }
-            }
+            Err(Error::Refused(text)) => self.none_if_unselectable(name, text).await,
             Err(e) => Err(e),
+        }
+    }
+
+    /// Like `message_count`, but leaves the open folder alone.
+    async fn status_count(&mut self, name: &str) -> Result<u32> {
+        match self
+            .exec(&format!(
+                "STATUS {} (MESSAGES)",
+                quote(&utf7::encode(name))?
+            ))
+            .await
+        {
+            Ok(r) => Ok(r.status_messages.unwrap_or(0)),
+            Err(Error::Refused(text)) => self.none_if_unselectable(name, text).await,
+            Err(e) => Err(e),
+        }
+    }
+
+    async fn none_if_unselectable(&mut self, name: &str, text: String) -> Result<u32> {
+        if text.to_ascii_uppercase().contains("[NONEXISTENT]") {
+            return Ok(0);
+        }
+        let noselect = self
+            .list_folders()
+            .await?
+            .iter()
+            .any(|f| f.name == name && f.has("\\noselect"));
+        if noselect {
+            Ok(0)
+        } else {
+            Err(Error::Refused(text))
         }
     }
 
@@ -108,11 +125,12 @@ impl Connection {
     /// asks about them as it does about mail.
     pub async fn holds_inside(&mut self, name: &str) -> Result<(u32, u32)> {
         let inner = self.folders_under(name).await?;
-        // The folder itself goes last, so it is the one left selected as before the delete.
         let mut messages = 0u32;
-        for n in inner.iter().map(String::as_str).chain([name]) {
-            messages = messages.saturating_add(self.message_count(n).await?);
+        for n in &inner {
+            messages = messages.saturating_add(self.status_count(n).await?);
         }
+        // The folder itself is counted last, so it is the one left selected.
+        messages = messages.saturating_add(self.message_count(name).await?);
         Ok((messages, inner.len() as u32))
     }
 

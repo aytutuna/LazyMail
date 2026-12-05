@@ -4,7 +4,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_imap::imap_proto::{
-    MailboxDatum, NameAttribute, RequestId, Response, ResponseCode, Status, UidSetMember,
+    MailboxDatum, NameAttribute, RequestId, Response, ResponseCode, Status, StatusAttribute,
+    UidSetMember,
 };
 use async_imap::{Authenticator, Client, Session};
 use lazymail_accounts::{classify_login_error, xoauth2, Account, MailAccess, Provider, Security};
@@ -104,6 +105,8 @@ pub(crate) struct Reply {
     pub append_uid: Option<(u32, u32)>,
     pub folders: Vec<RemoteFolder>,
     pub exists: Option<u32>,
+    /// What STATUS (MESSAGES) said.
+    pub status_messages: Option<u32>,
     pub validity: Option<u32>,
     pub uidnext: Option<u32>,
     pub modseq: Option<i64>,
@@ -146,6 +149,13 @@ impl Reply {
             Response::Vanished { uids, .. } => self.vanished.extend(uids.iter().cloned()),
             Response::MailboxData(MailboxDatum::Search(v)) => self.search.extend(v),
             Response::MailboxData(MailboxDatum::Exists(n)) => self.exists = Some(*n),
+            Response::MailboxData(MailboxDatum::Status { status, .. }) => {
+                for a in status {
+                    if let StatusAttribute::Messages(n) = a {
+                        self.status_messages = Some(*n);
+                    }
+                }
+            }
             Response::MailboxData(MailboxDatum::List {
                 name_attributes,
                 delimiter,

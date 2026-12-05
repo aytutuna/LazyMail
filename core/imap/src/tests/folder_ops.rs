@@ -393,3 +393,27 @@ async fn gmail_empties_spam_of_a_message_with_a_forged_settings_id() {
     drop(conn);
     replay.finish().unwrap();
 }
+
+#[tokio::test]
+async fn folders_inside_are_counted_without_selecting_them() {
+    let list = "S: * LIST (\\HasChildren) \".\" \"Work\"\n\
+         S: * LIST (\\HasNoChildren) \".\" \"Work.Acme\"\n\
+         S: * LIST (\\HasChildren \\Noselect) \".\" \"Work.Old\"\n\
+         S: <tag> OK Success\n";
+    let script = format!(
+        "{}C: <tag> LIST \"\" \"*\"\n{list}\
+         C: <tag> STATUS \"Work.Acme\" (MESSAGES)\n\
+         S: * STATUS \"Work.Acme\" (MESSAGES 4)\n\
+         S: <tag> OK Success\n\
+         C: <tag> STATUS \"Work.Old\" (MESSAGES)\n\
+         S: <tag> NO Mailbox is not selectable\n\
+         C: <tag> LIST \"\" \"*\"\n{list}{}",
+        login("IMAP4rev1"),
+        select("Work", 3, 2, 40, 0).replace(" (CONDSTORE)", ""),
+    );
+    let replay = serve(&script);
+    let mut conn = open(&replay, Provider::Other, false).await.unwrap();
+    assert_eq!(conn.holds_inside("Work").await.unwrap(), (6, 2));
+    drop(conn);
+    replay.finish().unwrap();
+}
