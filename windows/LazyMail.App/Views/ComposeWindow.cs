@@ -52,6 +52,9 @@ sealed class ComposeWindow : Window
     bool closing;
     int next;
 
+    [System.Diagnostics.Conditional("FIXTURE")]
+    static void Trace(string text) => File.AppendAllText(Path.Combine(Path.GetTempPath(), "alazy-compose.txt"), $"{DateTime.Now:HH:mm:ss.fff} {text}{Environment.NewLine}");
+
     ComposeWindow(CoreHost host, LocalSettings settings, ComposeRequest request)
     {
         this.host = host;
@@ -61,7 +64,11 @@ sealed class ComposeWindow : Window
         autosave = DispatcherQueue.CreateTimer();
         autosave.Interval = AutosaveAfter;
         autosave.IsRepeating = false;
-        autosave.Tick += async (_, _) => await SaveDraft();
+        autosave.Tick += async (_, _) =>
+        {
+            Trace("tick");
+            await SaveDraft();
+        };
 
         ccRow = Row("ComposeCc", cc);
         bccRow = Row("ComposeBcc", bcc);
@@ -225,6 +232,7 @@ sealed class ComposeWindow : Window
             status.Text = e.Message;
         }
         loading = false;
+        Trace("started");
         if (to.Text.Length == 0) to.Focus(FocusState.Programmatic);
         else editor.Post(ComposeBridge.Focus());
         if (request.Kind != ComposeKind.Draft) await ApplyDefaultFormat();
@@ -365,6 +373,7 @@ sealed class ComposeWindow : Window
     // Every change starts the countdown to the next saved draft again.
     void Changed()
     {
+        Trace($"changed loading={loading} done={done}");
         if (loading || done) return;
         autosave.Stop();
         autosave.Start();
@@ -461,11 +470,13 @@ sealed class ComposeWindow : Window
     async Task SaveDraft()
     {
         autosave.Stop();
+        Trace($"save saving={saving} sending={sending} done={done} loading={loading}");
         if (saving || sending || done || loading) return;
         saving = true;
         try
         {
             var body = await ReadEditor();
+            Trace("save read the editor");
             var typed = body.Typed.Trim().Length > 0;
             var empty = !typed && attached.Count == 0 && to.Text.Length == 0 && cc.Text.Length == 0 && bcc.Text.Length == 0 && subject.Text.Length == 0;
             if (empty && draftMessageId is null) return;
@@ -476,6 +487,7 @@ sealed class ComposeWindow : Window
             var account = accountId;
             var (id, replaces) = (draftId, draftMessageId);
             var saved = await host.Write(account, core => core.DraftSave(account, id, replaces, message));
+            Trace("save written");
             (draftId, draftMessageId) = (saved.DraftId, saved.MessageId);
             status.Text = string.Format(Strings.Get("ComposeSaved"), DateTime.Now.ToString("t", CultureInfo.CurrentCulture));
         }

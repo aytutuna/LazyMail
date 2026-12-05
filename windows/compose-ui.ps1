@@ -21,6 +21,8 @@ function Condition($property, $value) { New-Object Windows.Automation.PropertyCo
 function Crash-Note {
     $text = if (Test-Path $script:crash) { Get-Content $script:crash -Raw -ErrorAction SilentlyContinue } else { 'no crash note' }
     if ($text.Length -gt 7000) { $text = $text.Substring($text.Length - 7000) }
+    $trace = Join-Path ([IO.Path]::GetTempPath()) 'alazy-compose.txt'
+    if (Test-Path $trace) { $text += "`n" + (Get-Content $trace -Raw) }
     $text
 }
 
