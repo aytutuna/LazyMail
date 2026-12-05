@@ -76,7 +76,7 @@ sealed class FirstRunSection : SettingsSection
                 await FillJoin(into);
                 break;
             case FirstRunStep.Backup:
-                await FillBackup(into);
+                FillBackup(into);
                 break;
             case FirstRunStep.Tray:
                 YesNo(into, "FirstRunTrayBody", "FirstRunTrayYes", "FirstRunTrayNo", LocalKeys.Tray, true, run.Flow.TrayAnswered, on => App.Running!.UseTray(on));
@@ -180,7 +180,7 @@ sealed class FirstRunSection : SettingsSection
             switch (picked)
             {
                 case AiChoice.Local when main is not null:
-                    await SetUpBuiltIn(main, visionBox.IsChecked == true ? vision : null);
+                    _ = Download(main, visionBox.IsChecked == true ? vision : null);
                     break;
                 case AiChoice.Server:
                     await UseServer(servers[serverBox.SelectedIndex]);
@@ -230,15 +230,9 @@ sealed class FirstRunSection : SettingsSection
     public static AiModelInfo? RecommendedModel(AiTier tier, IEnumerable<AiModelInfo> models) =>
         models.Where(m => m.InCatalogue && m.Tier == tier).OrderByDescending(m => m.Recommended).FirstOrDefault();
 
-    Task UseOnAllTasks(Core core, string engineId)
+    static void UseOnAllTasks(Core core, string engineId)
     {
         foreach (var task in AiSection.Tasks) core.AiSetTaskEngine(task, engineId);
-        return Task.CompletedTask;
-    }
-
-    async Task SetUpBuiltIn(AiModelInfo main, AiModelInfo? vision)
-    {
-        _ = Download(main, vision);
     }
 
     // Runs on the UI thread like the AI page's own download, since both change host.Downloading.
@@ -262,6 +256,7 @@ sealed class FirstRunSection : SettingsSection
             }
             await host.Write(AiSection.ModelQueue, c => c.AiLoadModel(main.Id));
             await SaveAi(c => UseOnAllTasks(c, "builtin"));
+            run.Flow.PointedEngines();
             host.ModelFetch.Done();
         }
         catch (CoreException e)
@@ -422,7 +417,7 @@ sealed class FirstRunSection : SettingsSection
 
     // Step 5
 
-    async Task FillBackup(StackPanel into)
+    void FillBackup(StackPanel into)
     {
         var code = run.Flow.RecoveryCode;
         if (code is not null)
@@ -451,7 +446,7 @@ sealed class FirstRunSection : SettingsSection
         foreach (var device in shown)
             into.Children.Add(Line(device.IsThisDevice ? $"{device.Name} ({Strings.Get("DevicesThisDevice")})" : device.Name.Length > 0 ? device.Name : Strings.Get("FirstRunBackupUnknown")));
         if (BackupOffer.WouldLose(shown) is var lost and > 0)
-            into.Children.Add(Notice(string.Format(Strings.Get("FirstRunBackupLoses"), lost)));
+            into.Children.Add(Notice(string.Format(Strings.Get(lost == 1 ? "FirstRunBackupLosesOne" : "FirstRunBackupLoses"), lost)));
         var listed = shown;
         into.Children.Add(Row(
             Act("FirstRunBackupMake", async () =>
@@ -463,7 +458,6 @@ sealed class FirstRunSection : SettingsSection
                 await Rebuild();
             }, primary: true),
             Act("FirstRunBackupLater", Done)));
-        await Task.CompletedTask;
     }
 
     Task Done()
@@ -487,14 +481,14 @@ sealed class FirstRunSection : SettingsSection
             into.Children.Add(Act("FirstRunOrganizeLater", Finish));
             return;
         }
-        switch (Host.ModelFetch.State)
+        switch (await FirstRunModel.State(Host, run.Flow))
         {
             case ModelFetchState.Running:
                 into.Children.Add(Note(Strings.Get("FirstRunOrganizeModelRunning")));
                 into.Children.Add(Act("FirstRunOrganizeLater", Finish));
                 return;
             case ModelFetchState.Failed:
-                into.Children.Add(Notice(string.Format(Strings.Get("FirstRunOrganizeModelFailed"), Host.ModelFetch.Failure)));
+                into.Children.Add(Notice(string.Format(Strings.Get("FirstRunOrganizeModelFailed"), FirstRunModel.Failure(Host))));
                 into.Children.Add(Act("FirstRunOrganizeLater", Finish));
                 return;
         }

@@ -44,13 +44,14 @@ public sealed partial class TodayPage : Page
 
     async void OnModelFetch()
     {
-        ShowSetup();
+        // Only the Organize step shows the download; the other steps keep what the person has on screen.
+        if (args.Window.FirstRun.Step == FirstRunStep.Organize) ShowSetup();
         await Fill();
     }
 
     void OnEvent(CoreEvent e)
     {
-        if (e is CoreEvent.FolderSynced or CoreEvent.RuleNotice or CoreEvent.NeedsSignIn or CoreEvent.AiSignedOut or CoreEvent.AiAllowance or CoreEvent.OrganizeProgress or CoreEvent.JoinRequested)
+        if (e is CoreEvent.FolderSynced or CoreEvent.RuleNotice or CoreEvent.NeedsSignIn or CoreEvent.AiSignedOut or CoreEvent.AiAllowance or CoreEvent.OrganizeProgress or CoreEvent.JoinRequested or CoreEvent.SettingsChanged or CoreEvent.AiDownload)
             refresh.Start(TimeSpan.FromMilliseconds(400), async () => await Fill());
     }
 
@@ -93,8 +94,9 @@ public sealed partial class TodayPage : Page
             {
             }
 
+            var model = await FirstRunModel.State(host, args.Window.FirstRun);
             var state = host.State;
-            var facts = new TodayFacts(accounts.Length, proposals, state.RuleNotices.Count, state.NeedsSignIn.Count, state.AiSignedOut, allowance is not null, joins.Length, host.ModelFetch.State);
+            var facts = new TodayFacts(accounts.Length, proposals, state.RuleNotices.Count, state.NeedsSignIn.Count, state.AiSignedOut, allowance is not null, joins.Length, model);
             var left = new List<UIElement>();
             var right = new List<UIElement>();
             foreach (var card in TodayCards.Show(facts))
@@ -120,7 +122,7 @@ public sealed partial class TodayPage : Page
                         right.Add(AiCard(allowance));
                         break;
                     case TodayCard.Model:
-                        right.Add(ModelCard());
+                        right.Add(ModelCard(model));
                         break;
                 }
             }
@@ -210,7 +212,7 @@ public sealed partial class TodayPage : Page
             var address = accounts.FirstOrDefault(a => a.Id == id)?.Address ?? id;
             rows.Children.Add(Body(string.Format(Strings.Get("TodaySignInLine"), address, reason)));
         }
-        rows.Children.Add(Act("TodayOpenSettings", () => args.Window.OpenSettings()));
+        rows.Children.Add(Act("TodayOpenSettings", () => args.Window.OpenSettings("Accounts")));
         return Card("TodaySignIn", "TodaySignInTitle", rows);
     }
 
@@ -227,11 +229,10 @@ public sealed partial class TodayPage : Page
         }
     }
 
-    UIElement ModelCard()
+    UIElement ModelCard(ModelFetchState model)
     {
-        var fetch = host.ModelFetch;
-        if (fetch.State == ModelFetchState.Running) return Card("TodayModel", "TodayModelTitle", Body(Strings.Get("TodayModelRunning")));
-        return Card("TodayModel", "TodayModelTitle", Body(string.Format(Strings.Get("TodayModelFailed"), fetch.Failure)), Act("TodayOpenAiSettings", () => args.Window.OpenSettings("Ai")));
+        if (model == ModelFetchState.Running) return Card("TodayModel", "TodayModelTitle", Body(Strings.Get("TodayModelRunning")));
+        return Card("TodayModel", "TodayModelTitle", Body(string.Format(Strings.Get("TodayModelFailed"), FirstRunModel.Failure(host))), Act("TodayOpenAiSettings", () => args.Window.OpenSettings("Ai")));
     }
 
     static string AiLine(AiAllowance allowance)

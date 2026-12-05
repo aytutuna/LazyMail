@@ -512,6 +512,7 @@
   <data name="FirstRunBackupDevices" xml:space="preserve"><value>A new code starts a new key. These devices keep access:</value></data>
   <data name="FirstRunBackupChanged" xml:space="preserve"><value>The devices changed while you were looking. Check the list again.</value></data>
   <data name="FirstRunBackupUnknown" xml:space="preserve"><value>A device without a name</value></data>
+  <data name="FirstRunBackupLosesOne" xml:space="preserve"><value>1 device has no record in the settings folder and would lose access.</value></data>
   <data name="FirstRunBackupLoses" xml:space="preserve"><value>{0} devices have no record in the settings folder and would lose access.</value></data>
   <data name="FirstRunBackupMake" xml:space="preserve"><value>Make a new code for these devices</value></data>
   <data name="FirstRunTrayTitle" xml:space="preserve"><value>Keep Alazy running</value></data>
@@ -528,6 +529,7 @@
   <data name="FirstRunOrganizeStarting" xml:space="preserve"><value>Starting the download.</value></data>
   <data name="FirstRunOrganizeBody" xml:space="preserve"><value>Your mail has downloaded. Alazy can look at who writes to you and plan folders for it. Nothing is moved until you confirm.</value></data>
   <data name="FirstRunSetupNeedsRejoin" xml:space="preserve"><value>another device has replaced the settings key since this one last synced.</value></data>
+  <data name="FirstRunSetupNoKey" xml:space="preserve"><value>this device did not get the settings key.</value></data>
   <data name="FirstRunSetupKeyConflict" xml:space="preserve"><value>two devices started different settings keys.</value></data>
   <data name="FirstRunOrganizeModelRunning" xml:space="preserve"><value>Your mail has downloaded, but the model for this computer is still downloading. Organize can start when it is ready.</value></data>
   <data name="FirstRunOrganizeModelFailed" xml:space="preserve"><value>The model for this computer could not be downloaded: {0} Organize waits until it is installed; Settings > AI offers the download again.</value></data>
