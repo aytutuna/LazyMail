@@ -46,6 +46,18 @@ public class DownloadStatusTests
     }
 
     [Fact]
+    public void ALimitEndsWithTheFinalWordOfTheResumedDownloadToo()
+    {
+        var status = new DownloadStatus();
+        status.Apply(new CoreEvent.DownloadLimit("a", 1_800_000_000));
+        status.Apply(new CoreEvent.DownloadLimit("b", 1_800_000_000));
+        Assert.True(status.Apply(Progress("INBOX", 4000)));
+        Assert.True(status.Apply(new CoreEvent.FolderSynced("b", "INBOX", new SyncSummary(0, 0, 0))));
+        Assert.Empty(status.Limits);
+        Assert.False(status.Active);
+    }
+
+    [Fact]
     public void OtherEventsChangeNothing()
     {
         Assert.False(new DownloadStatus().Apply(new CoreEvent.UsesGraph("a")));

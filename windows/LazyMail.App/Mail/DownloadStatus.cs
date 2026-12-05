@@ -17,14 +17,15 @@ sealed class DownloadStatus
     {
         switch (e)
         {
+            // Any word of an account's download means the provider let it go on.
             case CoreEvent.Progress p when p.Total > 0 && p.Done < p.Total:
                 running[(p.AccountId, p.Folder)] = p;
                 limited.Remove(p.AccountId);
                 return true;
             case CoreEvent.Progress p:
-                return running.Remove((p.AccountId, p.Folder));
+                return limited.Remove(p.AccountId) | running.Remove((p.AccountId, p.Folder));
             case CoreEvent.FolderSynced s:
-                return running.Remove((s.AccountId, s.Folder));
+                return limited.Remove(s.AccountId) | running.Remove((s.AccountId, s.Folder));
             case CoreEvent.FolderFailed f:
                 return running.Remove((f.AccountId, f.Folder));
             case CoreEvent.DownloadLimit l:
