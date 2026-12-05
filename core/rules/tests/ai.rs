@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use common::{Held, Mailbox, Scripted, NOW};
 use lazymail_ai::{EngineClass, Error as AiError, MemoryLog, Policy, PowerSource, PriceTable};
 use lazymail_rules::{
-    build_digest, load_digest, propose_rule, run_new_mail, Action, Context, DayRange,
+    build_digest, digest_task, load_digest, propose_rule, run_new_mail, Action, Context, DayRange,
     DigestOutcome, Error, ProposalRequest, RuleSet,
 };
 use serde_json::json;
@@ -267,6 +267,7 @@ fn day() -> DayRange {
         label: "2026-11-29".into(),
         start: NOW - 3600,
         end: NOW + 3600,
+        through: None,
     }
 }
 
@@ -523,4 +524,142 @@ async fn an_engine_that_is_down_leaves_no_digest_to_try_again_later() {
         .digest("2026-11-29")
         .unwrap()
         .is_none());
+}
+
+#[test]
+fn the_digest_request_holds_only_what_the_account_allows() {
+    let (mb, _) = digest_mailbox();
+    let engine = Scripted::new(EngineClass::Hosted, vec![]);
+    let task = digest_task(&mb.store, "acct", &day(), &engine, &allowing("acct"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(task.items.len(), 3);
+    assert!(task.items.iter().all(|i| i.text != "Noon?"));
+    assert!(
+        digest_task(&mb.store, "acct", &day(), &engine, &Policy::default())
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(engine.asked(), 0);
+}
+
+#[tokio::test]
+async fn a_newsletter_that_comes_after_the_estimate_is_not_in_that_days_digest() {
+    let (mb, [a, b, c]) = digest_mailbox();
+    let engine = Scripted::new(
+        EngineClass::Hosted,
+        vec![
+            Ok(summaries(&[(1, "A sale.")])),
+            Ok(summaries(&[(1, "Flash sale.")])),
+        ],
+    );
+    let through = mb.store.lock().unwrap().last_arrival().unwrap();
+    let shown = DayRange {
+        through: Some(through),
+        ..day()
+    };
+    let task = digest_task(&mb.store, "acct", &shown, &engine, &allowing("acct"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(task.items.len(), 3);
+
+    // Mail that syncs in while the person reads the estimate.
+    let late = mb.add_with(
+        mb.inbox,
+        "Late <late@news.example>",
+        "Flash sale",
+        "Now",
+        NOW - 10,
+        NEWS,
+    );
+    let outcome = build_digest(
+        &mb.store,
+        "acct",
+        &shown,
+        &engine,
+        &allowing("acct"),
+        &PriceTable::builtin(),
+        &MemoryLog::default(),
+        &mut Held(true),
+        PowerSource::Mains,
+        NOW,
+    )
+    .await
+    .unwrap();
+    let DigestOutcome::Built(digest) = outcome else {
+        panic!("{outcome:?}");
+    };
+    let ids: Vec<i64> = digest.entries.iter().map(|e| e.message_id).collect();
+    assert_eq!(ids, vec![c, b, a]);
+    assert!(!ids.contains(&late));
+    assert_eq!(engine.asked(), 1);
+
+    // A later build for the day adds the late newsletter after the first part, with its own request.
+    let task = digest_task(&mb.store, "acct", &day(), &engine, &allowing("acct"))
+        .unwrap()
+        .unwrap();
+    assert_eq!(task.items.len(), 1);
+    let again = build_digest(
+        &mb.store,
+        "acct",
+        &day(),
+        &engine,
+        &allowing("acct"),
+        &PriceTable::builtin(),
+        &MemoryLog::default(),
+        &mut Held(true),
+        PowerSource::Mains,
+        NOW + 60,
+    )
+    .await
+    .unwrap();
+    let DigestOutcome::Built(digest) = again else {
+        panic!("{again:?}");
+    };
+    let ids: Vec<i64> = digest.entries.iter().map(|e| e.message_id).collect();
+    assert_eq!(ids, vec![c, b, a, late]);
+    assert_eq!(digest.entries[3].summary.as_deref(), Some("Flash sale."));
+    // An entry shows the sender's name; the address to archive by comes from the message.
+    assert_eq!(digest.entries[3].sender, "Late");
+    let row = mb.store.lock().unwrap().message(late).unwrap().unwrap();
+    assert_eq!(row.from_addr, "late@news.example");
+    assert_eq!(digest.created, NOW);
+    assert_eq!(engine.asked(), 2);
+    let stored = load_digest(&mb.store.lock().unwrap(), "2026-11-29")
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored, digest);
+
+    // The same newsletter inserted again under a new row (a server filter moved it) is not listed twice.
+    mb.add_with(
+        mb.inbox,
+        "Late <late@news.example>",
+        "Flash sale",
+        "Now",
+        NOW - 10,
+        NEWS,
+    );
+
+    // Nothing new has come since, so a third build leaves the digest alone.
+    assert!(
+        digest_task(&mb.store, "acct", &day(), &engine, &allowing("acct"))
+            .unwrap()
+            .is_none()
+    );
+    let last = build_digest(
+        &mb.store,
+        "acct",
+        &day(),
+        &engine,
+        &allowing("acct"),
+        &PriceTable::builtin(),
+        &MemoryLog::default(),
+        &mut Held(true),
+        PowerSource::Mains,
+        NOW + 120,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(last, DigestOutcome::Exists));
+    assert_eq!(engine.asked(), 2);
 }

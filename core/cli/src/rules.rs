@@ -112,6 +112,13 @@ pub enum RulesCmd {
         start: i64,
         end: i64,
     },
+    /// What making the digest of a day would cost and who would get it
+    DigestEstimate {
+        account: String,
+        day: String,
+        start: i64,
+        end: i64,
+    },
     /// Show a digest, or list the days that have one
     DigestShow {
         account: String,
@@ -305,7 +312,7 @@ pub fn rules(core: &Core, cmd: RulesCmd) -> Result<(), Failure> {
             day,
             start,
             end,
-        } => match core.digest_build(account, day, start, end)? {
+        } => match core.digest_build(account, day, start, end, None)? {
             DigestResult::Built { digest } => println!(
                 "{} newsletters, {} more not listed",
                 digest.entries.len(),
@@ -313,6 +320,12 @@ pub fn rules(core: &Core, cmd: RulesCmd) -> Result<(), Failure> {
             ),
             other => println!("{other:?}"),
         },
+        RulesCmd::DigestEstimate {
+            account,
+            day,
+            start,
+            end,
+        } => crate::ai::print_estimate(&core.digest_estimate(account, day, start, end)?.estimate),
         RulesCmd::DigestShow { account, day } => match day {
             None => {
                 for d in core.digest_days(account, 30)? {

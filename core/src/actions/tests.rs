@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use lazymail_accounts::{Account, Provider};
 use lazymail_imap::{Connection, Credential, Imap, Server, Transport, Update};
+use lazymail_rules::{DraftFate, DraftRef};
 use lazymail_store::{NewMessage, StoreKey, TestWrapper};
 use lazymail_sync::system_clock;
 use lazymail_testserver::{ReplayServer, Transcript};
@@ -159,6 +160,7 @@ async fn undoing_a_gmail_trash_moves_the_message_back_and_gives_it_its_labels_ag
             kind: UNDO_IMAP_MOVE.into(),
             payload: serde_json::to_value(undo).unwrap(),
             labels: vec!["\\Inbox".into(), "Receipts".into()],
+            more: Vec::new(),
         },
     );
 
@@ -207,6 +209,7 @@ async fn undoing_a_gmail_archive_puts_the_inbox_label_back() {
             })
             .unwrap(),
             labels: Vec::new(),
+            more: Vec::new(),
         },
     );
 
@@ -248,7 +251,7 @@ fn an_account_without_a_server_puts_a_move_back_unless_the_message_moved_again()
 
     store.lock().unwrap().move_message(id, trash, None).unwrap();
     let moved_to_trash = entry(all, trash);
-    let done = local_revert(&store, &moved_to_trash, 101).unwrap();
+    let done = local_revert(&store, &moved_to_trash, &[], 101).unwrap();
     assert_eq!(done, Reverted::Restored);
     assert_eq!(
         store
@@ -263,7 +266,7 @@ fn an_account_without_a_server_puts_a_move_back_unless_the_message_moved_again()
 
     // The message is in All Mail now, not where this entry says it went.
     let stale = entry(all, trash);
-    let done = local_revert(&store, &stale, 101).unwrap();
+    let done = local_revert(&store, &stale, &[], 101).unwrap();
     assert!(matches!(done, Reverted::Skipped(_)), "{done:?}");
     assert_eq!(
         store
@@ -276,6 +279,189 @@ fn an_account_without_a_server_puts_a_move_back_unless_the_message_moved_again()
         all
     );
     assert!(store.lock().unwrap().undo_entries(101).unwrap().is_empty());
+}
+
+/// Moves back through the store only; the message whose id is `fail` is refused.
+struct StoreOps<'a> {
+    store: &'a Mutex<Store>,
+    fail: Option<i64>,
+    /// Another client of the core writes an Undo entry while this message is moved back.
+    push_during: Option<i64>,
+}
+
+impl MailOps for StoreOps<'_> {
+    async fn set_flags(&mut self, _: i64, _: lazymail_store::Flags) -> lazymail_rules::Result<()> {
+        unreachable!()
+    }
+    async fn move_to(&mut self, _: i64, _: i64, _: i64) -> lazymail_rules::Result<()> {
+        unreachable!()
+    }
+    async fn move_back(&mut self, message_id: i64, folder_id: i64) -> lazymail_rules::Result<()> {
+        if self.fail == Some(message_id) {
+            return Err(lazymail_rules::Error::Invalid("connection lost".into()));
+        }
+        if self.push_during == Some(message_id) {
+            self.store
+                .lock()
+                .unwrap()
+                .push_undo(KIND, b"newer", 100)
+                .unwrap();
+        }
+        self.store
+            .lock()
+            .unwrap()
+            .move_message(message_id, folder_id, None)?;
+        Ok(())
+    }
+    async fn set_label(&mut self, _: i64, _: &str, _: bool) -> lazymail_rules::Result<()> {
+        unreachable!()
+    }
+    async fn save_draft(&mut self, _: &[u8], _: &str) -> lazymail_rules::Result<DraftRef> {
+        unreachable!()
+    }
+    async fn trash_draft(&mut self, _: &DraftRef) -> lazymail_rules::Result<DraftFate> {
+        unreachable!()
+    }
+    async fn leave_inbox(&mut self, _: i64, _: Option<&str>, _: i64) -> lazymail_rules::Result<()> {
+        unreachable!()
+    }
+    async fn return_to_inbox(&mut self, _: i64, _: Option<&str>) -> lazymail_rules::Result<()> {
+        unreachable!()
+    }
+}
+
+/// Three messages that a sender archive moved from the Inbox to Archive, and the entry for it.
+fn archived(store: &Mutex<Store>) -> ([i64; 3], i64, i64, UndoEntry) {
+    let s = store.lock().unwrap();
+    let inbox = s.upsert_folder("INBOX", Some("inbox")).unwrap();
+    let archive = s.upsert_folder("Archive", Some("archive")).unwrap();
+    let ids: Vec<i64> = (0..3)
+        .map(|n| {
+            s.insert_message(&NewMessage {
+                folder_id: archive.id,
+                uid: Some(n + 1),
+                subject: format!("news {n}"),
+                message_id: Some(format!("n{n}@example.com")),
+                ..Default::default()
+            })
+            .unwrap()
+        })
+        .collect();
+    drop(s);
+    let part = |id: i64| Part {
+        kind: UNDO_GRAPH_MOVE.into(),
+        payload: serde_json::to_value(GraphMoveUndo {
+            message_id: id,
+            from_folder: inbox.id,
+            to_folder: archive.id,
+        })
+        .unwrap(),
+    };
+    let entry = Entry {
+        what: ActionKind::Archive,
+        message_id: ids[0],
+        kind: part(ids[0]).kind,
+        payload: part(ids[0]).payload,
+        labels: Vec::new(),
+        more: vec![part(ids[1]), part(ids[2])],
+    };
+    let outer = wrap(store, &entry);
+    ([ids[0], ids[1], ids[2]], inbox.id, archive.id, outer)
+}
+
+fn folder_of(store: &Mutex<Store>, id: i64) -> i64 {
+    store
+        .lock()
+        .unwrap()
+        .message(id)
+        .unwrap()
+        .unwrap()
+        .folder_id
+}
+
+#[tokio::test]
+async fn undoing_a_sender_archive_goes_on_past_a_message_that_moved_since() {
+    let (_dir, store) = store();
+    let (ids, inbox, archive, outer) = archived(&store);
+    let elsewhere = store.lock().unwrap().upsert_folder("Later", None).unwrap();
+    store
+        .lock()
+        .unwrap()
+        .move_message(ids[0], elsewhere.id, None)
+        .unwrap();
+    let (entry, action) = inner(&outer);
+    let mut ops = StoreOps {
+        store: &store,
+        fail: None,
+        push_during: None,
+    };
+    let done = revert_action(&store, &mut ops, &entry, &action, 102)
+        .await
+        .unwrap();
+    assert!(matches!(done, Reverted::Skipped(_)), "{done:?}");
+    assert_eq!(folder_of(&store, ids[0]), elsewhere.id);
+    assert_eq!(folder_of(&store, ids[1]), inbox);
+    assert_eq!(folder_of(&store, ids[2]), inbox);
+    assert!(store.lock().unwrap().undo_entries(102).unwrap().is_empty());
+    let _ = archive;
+}
+
+#[tokio::test]
+async fn a_sender_archive_undo_that_fails_partway_keeps_the_rest_to_try_again() {
+    let (_dir, store) = store();
+    let (ids, inbox, archive, outer) = archived(&store);
+    let (entry, action) = inner(&outer);
+    let mut ops = StoreOps {
+        store: &store,
+        fail: Some(ids[1]),
+        push_during: None,
+    };
+    revert_action(&store, &mut ops, &entry, &action, 102)
+        .await
+        .unwrap_err();
+    assert_eq!(folder_of(&store, ids[0]), inbox);
+    assert_eq!(folder_of(&store, ids[1]), archive);
+    let left = store.lock().unwrap().undo_entries(102).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(
+        (left[0].created, left[0].expires),
+        (outer.created, outer.expires)
+    );
+
+    let (entry, action) = inner(&left[0]);
+    let mut ops = StoreOps {
+        store: &store,
+        fail: None,
+        push_during: None,
+    };
+    let done = revert_action(&store, &mut ops, &entry, &action, 103)
+        .await
+        .unwrap();
+    assert_eq!(done, Reverted::Restored);
+    assert_eq!(folder_of(&store, ids[1]), inbox);
+    assert_eq!(folder_of(&store, ids[2]), inbox);
+    assert!(store.lock().unwrap().undo_entries(103).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn undoing_a_sender_archive_leaves_an_entry_made_between_its_parts() {
+    let (_dir, store) = store();
+    let (ids, inbox, _, outer) = archived(&store);
+    let (entry, action) = inner(&outer);
+    let mut ops = StoreOps {
+        store: &store,
+        fail: None,
+        push_during: Some(ids[1]),
+    };
+    let done = revert_action(&store, &mut ops, &entry, &action, 102)
+        .await
+        .unwrap();
+    assert_eq!(done, Reverted::Restored);
+    assert_eq!(folder_of(&store, ids[2]), inbox);
+    // The new entry got the id the archive entry had, and the last part did not take it.
+    let left = store.lock().unwrap().undo_entries(102).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].payload, b"newer");
 }
 
 struct NoTokens;
@@ -764,6 +950,82 @@ fn a_label_made_with_no_mail_is_listed_with_nothing_in_it() {
     let views = r.core.views("g1".into()).unwrap();
     let all: Vec<_> = views.iter().filter(|v| v.name == "Taxes").collect();
     assert_eq!((all.len(), all[0].total), (1, 1));
+}
+
+fn label_script(sign: &str, label: &str) -> String {
+    format!(
+        "{}{}C: <tag> UID STORE 38 {sign}X-GM-LABELS (\"{label}\")\n\
+         S: <tag> OK Success\n{LOGOUT}",
+        login(),
+        select("[Gmail]/All Mail", 5),
+    )
+}
+
+#[test]
+fn undoing_a_label_edit_puts_the_label_back_the_way_it_was() {
+    let mut r = rig();
+    let (id, _, _) = message(&r.acc.store, &["Receipts"]);
+
+    // Taking a label off leaves an entry, and undo puts it on again.
+    let replay = r.play(&label_script("-", "Receipts"));
+    r.core
+        .edit_label("g1".into(), id, "Receipts".into(), false)
+        .unwrap();
+    replay.finish().unwrap();
+    assert!(r.labels(id).is_empty());
+    let rows = r.core.action_undo_rows("g1".into()).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].action, ActionKind::LabelRemove);
+
+    let replay = r.play(&label_script("+", "Receipts"));
+    assert_eq!(
+        r.core.action_undo("g1".into(), rows[0].entry_id).unwrap(),
+        UndoResult::Restored
+    );
+    replay.finish().unwrap();
+    assert_eq!(r.labels(id), vec!["Receipts".to_string()]);
+
+    // Adding one, then undoing, takes it off.
+    let replay = r.play(&label_script("+", "Work"));
+    r.core
+        .edit_label("g1".into(), id, "Work".into(), true)
+        .unwrap();
+    replay.finish().unwrap();
+    let rows = r.core.action_undo_rows("g1".into()).unwrap();
+    assert_eq!(rows[0].action, ActionKind::LabelAdd);
+    let replay = r.play(&label_script("-", "Work"));
+    assert_eq!(
+        r.core.action_undo("g1".into(), rows[0].entry_id).unwrap(),
+        UndoResult::Restored
+    );
+    replay.finish().unwrap();
+    assert_eq!(r.labels(id), vec!["Receipts".to_string()]);
+}
+
+#[test]
+fn undoing_a_label_edit_leaves_a_message_that_changed_since() {
+    let mut r = rig();
+    let (id, _, _) = message(&r.acc.store, &["Receipts"]);
+    let replay = r.play(&label_script("-", "Receipts"));
+    r.core
+        .edit_label("g1".into(), id, "Receipts".into(), false)
+        .unwrap();
+    replay.finish().unwrap();
+    // The label came back some other way before the undo.
+    r.acc
+        .store
+        .lock()
+        .unwrap()
+        .set_labels(id, &["Receipts".to_string()])
+        .unwrap();
+    let rows = r.core.action_undo_rows("g1".into()).unwrap();
+    let replay = r.play(&format!("{}{LOGOUT}", login()));
+    assert!(matches!(
+        r.core.action_undo("g1".into(), rows[0].entry_id).unwrap(),
+        UndoResult::Skipped { .. }
+    ));
+    replay.finish().unwrap();
+    assert!(r.core.action_undo_rows("g1".into()).unwrap().is_empty());
 }
 
 /// A message of Alazy's own settings, as the sync leaves it in the store.

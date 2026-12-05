@@ -133,6 +133,9 @@ pub fn act(core: &Core, cmd: ActCmd) -> Result<(), Failure> {
                     ActionKind::Move => "move",
                     ActionKind::Archive => "archive",
                     ActionKind::Trash => "trash",
+                    ActionKind::LabelAdd => "label-add",
+                    ActionKind::LabelRemove => "label-remove",
+                    ActionKind::ArchiveSender => "archive-sender",
                 };
                 println!("{} {what} message {}", r.entry_id, r.message_id);
             }

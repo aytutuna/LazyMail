@@ -141,15 +141,15 @@ try {
     # An address or domain the person adds is listed and can be taken off again, from its own
     # row and through the box.
     Expand-It (Wait-Until { By-Id $window 'OrganizeProtected' } 'the protected list' 30)
-    Set-Text (By-Id $window 'OrganizeNewProtected') 'example.com'
+    Set-Text (Wait-Until { By-Id $window 'OrganizeNewProtected' } 'the protect box' 30) 'example.com'
     Press-Id $window 'OrganizeProtect'
     Wait-Until { Text-Like $window '^example\.com: added by you' } 'the added domain in the list' 30 | Out-Null
     Press $window 'Stop protecting example.com'
     Wait-Until { if (-not (Text-Like $window '^example\.com: added by you')) { $true } } 'the added domain to leave the list' 30 | Out-Null
-    Set-Text (By-Id $window 'OrganizeNewProtected') 'example.com'
+    Set-Text (Wait-Until { By-Id $window 'OrganizeNewProtected' } 'the protect box' 30) 'example.com'
     Press-Id $window 'OrganizeProtect'
     Wait-Until { Text-Like $window '^example\.com: added by you' } 'the added domain again' 30 | Out-Null
-    Set-Text (By-Id $window 'OrganizeNewProtected') 'example.com'
+    Set-Text (Wait-Until { By-Id $window 'OrganizeNewProtected' } 'the protect box' 30) 'example.com'
     Press-Id $window 'OrganizeUnprotect'
     Wait-Until { if (-not (Text-Like $window '^example\.com: added by you')) { $true } } 'the domain to leave through the box' 30 | Out-Null
 

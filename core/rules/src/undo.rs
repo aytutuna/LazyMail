@@ -16,6 +16,8 @@ use crate::ops::{
 pub const FLAGS: &str = "rule-flags";
 pub const LABEL: &str = "rule-label";
 pub const DRAFT: &str = "rule-draft";
+/// A label the person took off, to put back.
+pub const LABEL_RESTORE: &str = "label-restore";
 
 /// Read and flagged before and after a rule changed them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,7 +28,8 @@ pub struct FlagsUndo {
     pub after: (bool, bool),
 }
 
-/// A label the rule added.
+/// A label that was added, or with `LABEL_RESTORE` one that was taken off. A label the person
+/// edited has no rule, so `rule` is empty.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabelUndo {
     pub rule: String,
@@ -85,6 +88,20 @@ pub async fn revert<O: MailOps>(
                 }
                 Some(m) => {
                     ops.set_label(m.id, &e.label, false).await?;
+                    Reverted::Restored
+                }
+            }
+        }
+        LABEL_RESTORE => {
+            let e: LabelUndo = serde_json::from_slice(&entry.payload)?;
+            let current = store.lock().unwrap().message(e.message_id)?;
+            match current {
+                None => Reverted::Skipped("the message is gone"),
+                Some(m) if m.labels.contains(&e.label) => {
+                    Reverted::Skipped("the label is back already")
+                }
+                Some(m) => {
+                    ops.set_label(m.id, &e.label, true).await?;
                     Reverted::Restored
                 }
             }

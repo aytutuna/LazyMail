@@ -78,7 +78,7 @@ impl Core {
         self.run(self.shared.edit_label(&account_id, message_id, &label, on))
     }
 
-    /// Puts back the person's latest move, archive or trash; none when there is nothing to undo.
+    /// Puts back the person's latest move, archive, trash or label edit; none when there is nothing to undo.
     pub fn undo_last(&self, account_id: String) -> Result<Option<UndoResult>, CoreError> {
         self.run(self.shared.undo_last(&account_id))
     }

@@ -692,21 +692,42 @@ fn unsubscribing_archiving_and_the_digest_work_through_the_facade() {
     assert_eq!((moved.moved, moved.failed.len()), (2, 0), "{moved:?}");
     core.sync_now(id.clone()).unwrap();
     assert_eq!(in_folder(&core, &id, "Archive").len(), 2);
-    // Archiving is the rules' work: its moves are in their Undo list, not the organizer's.
+    // A sender archive is one Undo entry of the person's own, not the organizer's or a rule's.
     assert!(core.organize_undo_rows(id.clone()).unwrap().is_empty());
-    let undo = core.rules_undo_rows(id.clone()).unwrap();
-    assert_eq!(undo.len(), 2);
+    assert!(core.rules_undo_rows(id.clone()).unwrap().is_empty());
+    let undo = core.action_undo_rows(id.clone()).unwrap();
+    assert_eq!(undo.len(), 1);
+    assert_eq!(undo[0].count, 2);
     assert_eq!(
-        core.rules_undo(id.clone(), undo[0].entry_id).unwrap(),
+        core.action_undo(id.clone(), undo[0].entry_id).unwrap(),
         UndoResult::Restored
     );
+    core.sync_now(id.clone()).unwrap();
+    let promos = |name: &str| {
+        in_folder(&core, &id, name)
+            .iter()
+            .filter(|m| m.subject.starts_with("Sale"))
+            .count()
+    };
+    assert_eq!((promos("INBOX"), promos("Archive")), (2, 0));
     // The account does not allow the engine, so the newsletter is listed without a summary and
     // the model is never asked.
     let (start, end) = (1_672_704_000, 1_672_704_000 + 86_400);
     // The machine running the tests may be on battery.
     core.set_power_override(Some(PowerState::Mains));
+    // Nothing is allowed to leave, so the estimate has nothing to send and costs nothing.
+    let estimate = core
+        .digest_estimate(id.clone(), "2023-01-03".into(), start, end)
+        .unwrap();
+    assert_eq!(estimate.estimate.items_sent, 0);
     let built = core
-        .digest_build(id.clone(), "2023-01-03".into(), start, end)
+        .digest_build(
+            id.clone(),
+            "2023-01-03".into(),
+            start,
+            end,
+            Some(estimate.through),
+        )
         .unwrap();
     let DigestResult::Built { digest } = built else {
         panic!("{built:?}");
@@ -715,7 +736,7 @@ fn unsubscribing_archiving_and_the_digest_work_through_the_facade() {
     assert_eq!(digest.entries[0].summary, None);
     assert_eq!(env.model_calls(), 0);
     assert_eq!(
-        core.digest_build(id.clone(), "2023-01-03".into(), start, end,)
+        core.digest_build(id.clone(), "2023-01-03".into(), start, end, None)
             .unwrap(),
         DigestResult::Exists
     );

@@ -22,7 +22,8 @@ mod unsubscribe;
 
 pub use archive::{archive, plan_archive, ArchivePlan, ArchiveReport};
 pub use digest::{
-    build_digest, is_newsletter, load_digest, DayRange, Digest, DigestEntry, DigestOutcome,
+    build_digest, digest_task, is_newsletter, load_digest, DayRange, Digest, DigestEntry,
+    DigestOutcome,
 };
 pub use error::{Error, Result};
 pub use managesieve::{Capabilities, ManageSieve, Script, Transport, PORT as MANAGESIEVE_PORT};
@@ -38,7 +39,7 @@ pub use server::{
     ServerPlan, Written,
 };
 pub use sieve::SCRIPT_NAME;
-pub use undo::{revert, DraftUndo, FlagsUndo, LabelUndo, Reverted};
+pub use undo::{revert, DraftUndo, FlagsUndo, LabelUndo, Reverted, LABEL, LABEL_RESTORE};
 pub use unsubscribe::{
     perform, plan as plan_unsubscribe, Done, HttpPost, MailtoContext, Method, Post, UnsubscribePlan,
 };
