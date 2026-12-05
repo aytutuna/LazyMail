@@ -1749,3 +1749,13 @@ fn renaming_a_folder_or_label_renames_what_is_inside_it() {
         vec!["Bills", "Bills/2024", "Receipts2"]
     );
 }
+
+#[test]
+fn a_remembered_label_the_server_no_longer_lists_is_forgotten() {
+    let dir = tempfile::tempdir().unwrap();
+    let (store, _, _) = open(&dir);
+    store.add_label_name("Taxes").unwrap();
+    store.add_label_name("Bills").unwrap();
+    store.keep_label_names(&["Bills", "Other"]).unwrap();
+    assert_eq!(store.label_names().unwrap(), ["Bills"]);
+}

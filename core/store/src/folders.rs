@@ -262,6 +262,17 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Forgets the remembered label names that the server no longer lists.
+    pub fn keep_label_names(&self, listed: &[&str]) -> Result<()> {
+        for label in self.label_names()? {
+            if !listed.contains(&label.as_str()) {
+                self.conn
+                    .execute("DELETE FROM label_names WHERE label = ?1", [label])?;
+            }
+        }
+        Ok(())
+    }
+
     /// Changes a label on every message that has it, and the labels inside it (`old/rest`).
     pub fn rename_label(&self, old: &str, new: &str) -> Result<()> {
         self.atomic(|s| {

@@ -286,6 +286,8 @@ fn rank(role: Option<&str>) -> u8 {
 pub(crate) async fn refresh(conn: &mut Connection, store: &Mutex<Store>) -> Result<Vec<Folder>> {
     let remote = conn.list_folders().await?;
     let gmail = conn.is_gmail();
+    // A label deleted on another device must leave the list kept for labels with no mail yet.
+    let listed: Vec<String> = remote.iter().map(|f| f.name.clone()).collect();
     let mut wanted: Vec<(RemoteFolder, Option<&'static str>)> = remote
         .into_iter()
         .filter(|f| !f.has("\\noselect") && !f.has("\\nonexistent"))
@@ -299,6 +301,9 @@ pub(crate) async fn refresh(conn: &mut Connection, store: &Mutex<Store>) -> Resu
     wanted.sort_by(|a, b| (rank(a.1), &a.0.name).cmp(&(rank(b.1), &b.0.name)));
 
     let store = store.lock().unwrap();
+    if gmail {
+        store.keep_label_names(&listed.iter().map(String::as_str).collect::<Vec<_>>())?;
+    }
     let mut out = Vec::new();
     for (f, role) in &wanted {
         let mut folder = store.upsert_folder(&f.name, *role)?;
