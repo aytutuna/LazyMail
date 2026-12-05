@@ -10,11 +10,14 @@ namespace LazyMail;
 // (section 10). Each line puts back what it describes, as far as that still can be.
 public sealed partial class UndoPage : Page
 {
-    // Subjects are looked up for the newest lines only.
-    const int NamedLines = 40;
+    // The list can run to thousands of lines (a rule writes one per message and action), so the
+    // page draws the newest ones and the rest come on request.
+    const int PageRows = 100;
 
     CoreHost host = null!;
     string accountId = "";
+    int shown = PageRows;
+    readonly Dictionary<long, string> subjects = new();
     bool filling;
     bool busy;
 
@@ -42,6 +45,8 @@ public sealed partial class UndoPage : Page
     {
         if (filling || AccountPicker.SelectedItem is not ComboBoxItem { Tag: string id }) return;
         accountId = id;
+        shown = PageRows;
+        subjects.Clear();
         Status.Text = "";
         await Guard(Refresh);
     }
@@ -68,9 +73,10 @@ public sealed partial class UndoPage : Page
             OrganizeFlow.UndoRuns(core.OrganizeUndoBatches(id)),
             core.RulesUndoRows(id)));
         var items = UndoList.Merge(own, runs, rules);
-        var subjects = await Subjects(items.Where(i => i.Source == UndoSource.Own).Take(NamedLines));
+        var visible = items.Take(shown).ToList();
+        await Subjects(visible.Where(i => i.Source != UndoSource.Organizer));
         Rows.Children.Clear();
-        foreach (var item in items)
+        foreach (var item in visible)
         {
             var line = item;
             subjects.TryGetValue(line.MessageId, out var subject);
@@ -79,14 +85,22 @@ public sealed partial class UndoPage : Page
                 Small(Strings.Get("UndoRowButton"), string.Format(Strings.Get("UndoRowButtonName"), PageParts.When(line.Created)), () => Put(line), "Undo" + line.Source)));
         }
         Empty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        More.Visibility = items.Count > shown ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    async void OnShowMore(object sender, RoutedEventArgs e)
+    {
+        shown += PageRows;
+        await Guard(Refresh);
     }
 
     // The mail may be gone by now, and the line is then shown without its subject.
-    async Task<Dictionary<long, string>> Subjects(IEnumerable<UndoItem> items)
+    async Task Subjects(IEnumerable<UndoItem> items)
     {
         var id = accountId;
-        var wanted = items.Select(i => i.MessageId).Distinct().ToList();
-        return await host.Read(core =>
+        var wanted = items.Select(i => i.MessageId).Where(m => m != 0 && !subjects.ContainsKey(m)).Distinct().ToList();
+        if (wanted.Count == 0) return;
+        var found = await host.Read(core =>
         {
             var found = new Dictionary<long, string>();
             foreach (var message in wanted)
@@ -97,10 +111,12 @@ public sealed partial class UndoPage : Page
                 }
                 catch (CoreException)
                 {
+                    found[message] = "";
                 }
             }
             return found;
         });
+        foreach (var (message, subject) in found) subjects[message] = subject;
     }
 
     static string Describe(UndoItem item, string? subject)

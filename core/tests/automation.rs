@@ -646,6 +646,7 @@ fn the_demo_account_undoes_a_rule_a_label_and_a_sender_archive() {
 
     let rows = core.rules_undo_rows(id.clone()).unwrap();
     assert!(!rows.is_empty());
+    assert!(rows.iter().all(|r| r.message_id != 0));
     assert_eq!(
         core.rules_undo(id.clone(), rows[0].entry_id).unwrap(),
         lazymail_core::UndoResult::Restored

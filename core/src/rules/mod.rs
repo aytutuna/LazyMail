@@ -371,6 +371,10 @@ impl Shared {
             .filter(|e| RULE_UNDO_KINDS.contains(&e.kind.as_str()))
             .map(|e| RuleUndoRow {
                 entry_id: e.id,
+                message_id: serde_json::from_slice::<serde_json::Value>(&e.payload)
+                    .ok()
+                    .and_then(|p| p["message_id"].as_i64())
+                    .unwrap_or(0),
                 kind: e.kind,
                 created: e.created,
                 expires: e.expires,

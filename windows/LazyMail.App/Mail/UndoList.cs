@@ -8,7 +8,7 @@ enum UndoSource
     Own,
     // One run of the organizer, moves and labels together.
     Organizer,
-    // What a rule did to one message.
+    // What a rule did to one message (MessageId is 0 when the entry does not say which).
     Rule,
 }
 
@@ -27,7 +27,7 @@ static class UndoList
             ? new UndoItem(UndoSource.Own, r.EntryId, OwnKey(r.Action), r.Created, Moves: r.Count)
             : new UndoItem(UndoSource.Own, r.EntryId, OwnKey(r.Action), r.Created, r.MessageId))
             .Concat(organizer.Select(r => new UndoItem(UndoSource.Organizer, r.Run, "UndoOrganizerRun", r.Created, Moves: r.Moves, Labels: r.Labels)))
-            .Concat(rules.Select(r => new UndoItem(UndoSource.Rule, r.EntryId, RuleKey(r.Kind), r.Created)))
+            .Concat(rules.Select(r => new UndoItem(UndoSource.Rule, r.EntryId, RuleKey(r.Kind), r.Created, r.MessageId)))
             .OrderByDescending(i => i.Created)
             .ToList();
 

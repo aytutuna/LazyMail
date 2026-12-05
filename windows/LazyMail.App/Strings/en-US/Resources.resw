@@ -459,6 +459,7 @@
   <data name="UndoProblem.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Problem</value></data>
   <data name="UndoIntro.Text" xml:space="preserve"><value>Everything you, the organizer and your rules changed in the last 30 days, newest first. Undo puts a change back unless the message was changed again since.</value></data>
   <data name="UndoEmpty.Text" xml:space="preserve"><value>Nothing to undo.</value></data>
+  <data name="UndoMore.Content" xml:space="preserve"><value>Show older changes</value></data>
   <data name="UndoRowButton" xml:space="preserve"><value>Undo</value></data>
   <data name="UndoRowButtonName" xml:space="preserve"><value>Undo the change of {0}</value></data>
   <data name="UndoLine" xml:space="preserve"><value>{0}, {1}</value></data>

@@ -274,6 +274,8 @@ pub struct RuleUndoRow {
     pub entry_id: i64,
     /// What it put back: flags, a label, a draft or a move.
     pub kind: String,
+    /// The message it changed, 0 when the entry does not say.
+    pub message_id: i64,
     pub created: i64,
     pub expires: i64,
 }

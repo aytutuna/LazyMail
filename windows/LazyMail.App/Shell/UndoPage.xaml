@@ -33,6 +33,13 @@
                         x:Name="Rows"
                         Spacing="4"
                         ap:AutomationProperties.AutomationId="UndoRows" />
+                    <Button
+                        x:Name="More"
+                        x:Uid="UndoMore"
+                        Style="{StaticResource AlazyQuietButton}"
+                        Visibility="Collapsed"
+                        ap:AutomationProperties.AutomationId="UndoMore"
+                        Click="OnShowMore" />
                 </StackPanel>
             </Border>
         </StackPanel>
