@@ -15,6 +15,7 @@ export type ToPage =
   | { type: "set-content"; format: Format; html: string; text: string; quote?: QuoteMessage; signature: string; pasteAsText: boolean; flowed: boolean }
   | { type: "get-content"; id: string }
   | { type: "insert-html"; html: string }
+  | { type: "paste-as-text"; on: boolean }
   | { type: "focus" };
 
 // What a page tells the host.
@@ -103,6 +104,8 @@ export function parseToPage(data: unknown): Parsed<ToPage> {
       const html = str(o.html);
       return html === null ? refuse(o.html) : { ok: true, msg: { type: "insert-html", html } };
     }
+    case "paste-as-text":
+      return typeof o.on === "boolean" ? { ok: true, msg: { type: "paste-as-text", on: o.on } } : invalid;
     case "focus":
       return { ok: true, msg: { type: "focus" } };
     default:

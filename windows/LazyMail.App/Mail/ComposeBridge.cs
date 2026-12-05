@@ -29,10 +29,11 @@ static class ComposeBridge
 {
     public static string Name(EditorFormat f) => f == EditorFormat.Plain ? "plain" : "rich";
 
-    public static string SetContent(EditorFormat format, string html, string text, QuoteSource? quote = null, bool flowed = false)
+    public static string SetContent(EditorFormat format, string html, string text, QuoteSource? quote = null, bool flowed = false, bool pasteAsText = false)
     {
         var msg = new JsonObject { ["type"] = "set-content", ["format"] = Name(format), ["html"] = html, ["text"] = text };
         if (flowed) msg["flowed"] = true;
+        if (pasteAsText) msg["pasteAsText"] = true;
         if (quote is not null)
         {
             msg["quote"] = new JsonObject
@@ -52,6 +53,8 @@ static class ComposeBridge
     public static string GetContent(string id) => new JsonObject { ["type"] = "get-content", ["id"] = id }.ToJsonString();
 
     public static string InsertHtml(string html) => new JsonObject { ["type"] = "insert-html", ["html"] = html }.ToJsonString();
+
+    public static string PasteAsText(bool on) => new JsonObject { ["type"] = "paste-as-text", ["on"] = on }.ToJsonString();
 
     public static string Focus() => new JsonObject { ["type"] = "focus" }.ToJsonString();
 

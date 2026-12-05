@@ -18,9 +18,14 @@ test("wrong shapes are refused", () => {
     { type: "set-content", quote: { kind: "bounce" } },
     { type: "get-content" },
     { type: "insert-html", html: 3 },
+    { type: "paste-as-text", on: "yes" },
   ]) {
     assert.deepEqual(parseToPage(bad), { ok: false, reason: "invalid" }, JSON.stringify(bad).slice(0, 60));
   }
+});
+
+test("the paste setting arrives as a flag", () => {
+  assert.deepEqual(parseToPage({ type: "paste-as-text", on: true }), { ok: true, msg: { type: "paste-as-text", on: true } });
 });
 
 test("not an object, not JSON, not an object in JSON", () => {

@@ -689,6 +689,7 @@ sealed class ComposeWindow : Window
 
     async Task Discard()
     {
+        autosave.Stop();
         var worth = attached.Count > 0 || to.Text.Length > 0 || subject.Text.Length > 0;
         try
         {
@@ -709,9 +710,15 @@ sealed class ComposeWindow : Window
                 CloseButtonText = Strings.Get("Cancel"),
                 DefaultButton = ContentDialogButton.Close,
             };
-            if (await dialog.ShowAsync() != ContentDialogResult.Primary) return;
+            if (await dialog.ShowAsync() != ContentDialogResult.Primary)
+            {
+                Changed();
+                return;
+            }
         }
         done = true;
+        // A save that is already running finishes first, so the draft removed is the one it stored.
+        while (saving) await Task.Delay(50);
         await RemoveSavedDraft();
         Close();
     }

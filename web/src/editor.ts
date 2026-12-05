@@ -223,6 +223,9 @@ function start(root: HTMLElement): void {
         if (format === "plain") exec("insertText", false, htmlToText(msg.html));
         else exec("insertHTML", false, stripActive(msg.html));
         break;
+      case "paste-as-text":
+        pasteAsText = msg.on;
+        break;
       case "focus":
         body.focus();
         break;

@@ -241,6 +241,17 @@ public class ComposeBridgeTests
         Assert.True((bool)plain["flowed"]!);
         Assert.Null(System.Text.Json.Nodes.JsonNode.Parse(ComposeBridge.SetContent(EditorFormat.Plain, "", "a"))!["flowed"]);
     }
+
+    [Fact]
+    public void TellsThePageToPasteAsText()
+    {
+        var on = System.Text.Json.Nodes.JsonNode.Parse(ComposeBridge.SetContent(EditorFormat.Rich, "", "", pasteAsText: true))!;
+        Assert.True((bool)on["pasteAsText"]!);
+        Assert.Null(System.Text.Json.Nodes.JsonNode.Parse(ComposeBridge.SetContent(EditorFormat.Rich, "", ""))!["pasteAsText"]);
+        var later = System.Text.Json.Nodes.JsonNode.Parse(ComposeBridge.PasteAsText(true))!;
+        Assert.Equal("paste-as-text", (string?)later["type"]);
+        Assert.True((bool)later["on"]!);
+    }
 }
 
 public class ComposeOutgoingTests

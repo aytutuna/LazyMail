@@ -177,9 +177,37 @@ try {
     if ($rows.Count -ne 1) { throw "expected one Outbox row, found $($rows.Count)" }
     if (-not (Wait-Until { By-Name $outbox 'Remove Plan for Friday' $ControlType::Button } 'the Remove button' 10)) { throw 'no Remove button' }
 
+    # Removing asks first; Cancel keeps the message.
     Invoke-It (By-Name $outbox 'Remove Plan for Friday' $ControlType::Button)
+    Wait-Until { By-Name $outbox 'Cancel' $ControlType::Button } 'the question before removing' 30 | Out-Null
+    Invoke-It (By-Name $outbox 'Cancel' $ControlType::Button)
+    Start-Sleep -Seconds 1
+    if ((Outbox-Rows $outbox 'Plan for Friday').Count -ne 1) { throw 'the message left the Outbox after Cancel' }
+    Invoke-It (Wait-Until { By-Name $outbox 'Remove Plan for Friday' $ControlType::Button } 'the Remove button again' 30)
+    Invoke-It (Wait-Until { By-Name $outbox 'Remove' $ControlType::Button } 'the Remove answer' 30)
     Wait-Until { if ((Outbox-Rows $outbox 'Plan for Friday').Count -eq 0) { $true } } 'the message to leave the Outbox' 30 | Out-Null
     Write-Host 'removed from the Outbox'
+
+    # With the paste setting on, pasted HTML arrives as the plain text from the same clipboard.
+    Invoke-It (By-Name $main 'New mail' $ControlType::Button)
+    $third = Wait-Until { Window-Named $process 'New message' } 'a compose window for the plain paste' 30
+    Press-Id $third 'FixturePastePlain'
+    $plainText = ''
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ($plainText -notmatch 'plain words' -and (Get-Date) -lt $deadline) {
+        Press-Id $third 'FixturePasteHtml'
+        Start-Sleep -Milliseconds 1500
+        Press-Id $third 'FixtureReadEditor'
+        Start-Sleep -Milliseconds 800
+        $plainText = Value-Of $third 'FixtureEditorHtml'
+    }
+    Write-Host "editor holds: $plainText"
+    if ($plainText -notmatch 'plain words') { throw 'the plain text never reached the editor' }
+    foreach ($bad in 'visible words', '<a ', '<script') {
+        if ($plainText.IndexOf($bad, [StringComparison]::OrdinalIgnoreCase) -ge 0) { throw "pasting as plain text still kept '$bad': $plainText" }
+    }
+    $third.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
+    Wait-Until { if (-not (Window-Named $process 'New message')) { $true } } 'the plain paste window to close' 30 | Out-Null
 
     # A message whose draft cannot be saved is not lost on closing: the window asks first.
     Invoke-It (By-Name $main 'New mail' $ControlType::Button)
