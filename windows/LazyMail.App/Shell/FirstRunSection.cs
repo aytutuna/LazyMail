@@ -369,23 +369,32 @@ sealed class FirstRunSection : SettingsSection
 
 #if FIXTURE
     // A demo account stands in for a mail server in UI tests; ALAZY_FIXTURE_FIRSTRUN says what its settings
-    // sync came to: created (the default), mustjoin, failed or none.
+    // sync came to: created (the default), failed or none; mustjoin makes the account a second device of a
+    // demo mailbox that already has a key, so the core itself answers that it has to join.
     async Task AddDemoAccount()
     {
-        var added = await Host.Read(c =>
+        var wanted = Environment.GetEnvironmentVariable("ALAZY_FIXTURE_FIRSTRUN");
+        var (id, outcome) = await Host.Read(c =>
         {
             var made = c.AddAccount(new AccountSetup("me@demo.test", "Me", ProviderKind.Local, null, null, null, false));
-            c.SeedDemoMailbox(made.Account.Id, 20);
-            return made;
+            AccountOutcome result;
+            if (wanted == "mustjoin")
+            {
+                result = FixtureLaunch.NoKeyOutcome(c, made.Account.Id);
+            }
+            else
+            {
+                c.SeedDemoMailbox(made.Account.Id, 20);
+                result = wanted switch
+                {
+                    "failed" => new AccountOutcome.Failed("the mail server did not answer"),
+                    "none" => new AccountOutcome.NoSync(),
+                    _ => new AccountOutcome.Created("DEMO-RECOVERY-CODE"),
+                };
+            }
+            return (made.Account.Id, result);
         });
-        var outcome = Environment.GetEnvironmentVariable("ALAZY_FIXTURE_FIRSTRUN") switch
-        {
-            "mustjoin" => new AccountOutcome.MustJoin(),
-            "failed" => new AccountOutcome.Failed("the mail server did not answer"),
-            "none" => (AccountOutcome)new AccountOutcome.NoSync(),
-            _ => new AccountOutcome.Created("DEMO-RECOVERY-CODE"),
-        };
-        await Added(added.Account.Id, outcome);
+        await Added(id, outcome);
     }
 #endif
 

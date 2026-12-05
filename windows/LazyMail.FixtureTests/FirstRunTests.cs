@@ -104,4 +104,18 @@ public class FirstRunTests : IDisposable
         LetIn(first, second);
         Assert.Equal(SettingsState.Ready, second.SettingsState());
     }
+
+    [Fact]
+    public void ASecondDeviceOfAMailboxWithSettingsMustJoinAndWritesNothing()
+    {
+        var (first, second) = TwoDevices();
+        var before = first.Settings();
+
+        var outcome = AccountOutcome.Of(second.SetupSettings());
+
+        Assert.IsType<AccountOutcome.MustJoin>(outcome);
+        Assert.Equal(SettingsState.NoKey, second.SettingsState());
+        Assert.Equal(SettingsState.Ready, first.SettingsState());
+        Assert.Equal(before, first.Settings());
+    }
 }
