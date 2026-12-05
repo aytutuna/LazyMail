@@ -196,7 +196,13 @@ try {
     Set-Text (Field $second 'ComposeSubject') 'Kept on closing'
     $second = Wait-Until { Window-Named $process 'Kept on closing' } 'the compose window to take its subject as title' 30
     $second.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern).Close()
-    Wait-Until { By-Name $second 'Save again' $ControlType::Button } 'the question about the unsaved draft' 30 | Out-Null
+    try {
+        Wait-Until { By-Name $second 'Save again' $ControlType::Button } 'the question about the unsaved draft' 30 | Out-Null
+    } catch {
+        $names = $process.Id | ForEach-Object { $AE::RootElement.FindAll([Windows.Automation.TreeScope]::Children, (Condition $AE::ProcessIdProperty $process.Id)) } | ForEach-Object { $_.Current.Name }
+        $items = $second.FindAll($Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { "$($_.Current.AutomationId)=$($_.Current.Name)" }
+        throw "$($_.Exception.Message); windows: $($names -join ', '); status: $(Status-Of $second); the window holds: $($items -join ' | '); the app's note: $(Crash-Note)"
+    }
     Write-Host 'asked before closing'
     Invoke-It (By-Name $second 'Cancel' $ControlType::Button)
     Start-Sleep -Seconds 1
