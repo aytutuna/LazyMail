@@ -219,11 +219,6 @@ sealed class ComposeWindow : Window
         try
         {
             await Fill();
-            if (request.Kind != ComposeKind.Draft && await host.SyncedValues() is { } values && values.GetValueOrDefault(SyncedKeys.WriteFormat) == "plain")
-            {
-                plain.IsChecked = true;
-                await SwitchFormat(EditorFormat.Plain);
-            }
         }
         catch (CoreException e)
         {
@@ -232,6 +227,22 @@ sealed class ComposeWindow : Window
         loading = false;
         if (to.Text.Length == 0) to.Focus(FocusState.Programmatic);
         else editor.Post(ComposeBridge.Focus());
+        if (request.Kind != ComposeKind.Draft) await ApplyDefaultFormat();
+    }
+
+    // The Mail setting for the format of new messages; the window works the same when it cannot be read.
+    async Task ApplyDefaultFormat()
+    {
+        try
+        {
+            if (await host.SyncedValues() is not { } values || values.GetValueOrDefault(SyncedKeys.WriteFormat) != "plain") return;
+            plain.IsChecked = true;
+            await SwitchFormat(EditorFormat.Plain);
+        }
+        catch (Exception)
+        {
+            plain.IsChecked = false;
+        }
     }
 
     void MatchEditorTheme()
