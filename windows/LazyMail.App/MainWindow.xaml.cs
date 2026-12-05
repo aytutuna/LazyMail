@@ -4,7 +4,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Windows.Graphics;
-using uniffi.lazymail_core;
 using Windows.System;
 
 namespace LazyMail;
@@ -13,7 +12,6 @@ public sealed partial class MainWindow : Window
 {
     readonly LocalSettings settings;
     SettingsWindow? settingsWindow;
-    Microsoft.UI.Dispatching.DispatcherQueueTimer? toastTimer;
 
     internal CoreHost Host { get; }
     // Kept here, not on the Inbox page, so Undo survives a visit to another page.
@@ -38,7 +36,6 @@ public sealed partial class MainWindow : Window
         Root.ActualThemeChanged += (_, _) => MatchCaptionButtons();
         MatchCaptionButtons();
         RestoreLayout();
-        host.Event += OnEvent;
         AppWindow.Closing += (_, e) =>
         {
             if (quitting || !App.Running!.HidesToTray) return;
@@ -49,37 +46,10 @@ public sealed partial class MainWindow : Window
         };
         Closed += (_, _) =>
         {
-            host.Event -= OnEvent;
             SaveLayout();
             settingsWindow?.Close();
         };
         ((RadioButton)Rail.Children[0]).IsChecked = true;
-    }
-
-    // A rule that asks to be told about a message shows it here, unless the person turned rule
-    // notices off. Windows' own notifications come with the tray (slice 8b).
-    async void OnEvent(CoreEvent e)
-    {
-        if (e is not CoreEvent.RuleNotice notice) return;
-        // An async void handler must not throw; settings that cannot be read leave notices on.
-        Dictionary<string, string>? synced = null;
-        try
-        {
-            synced = await Host.SyncedValues();
-        }
-        catch (Exception)
-        {
-        }
-        if (!SettingValue.Bool(synced?.GetValueOrDefault(SyncedKeys.NotifyRules), true)) return;
-        Toast.Title = notice.RuleName;
-        Toast.Message = string.Format(Strings.Get("RuleToastMessage"), notice.From, notice.Subject);
-        Toast.IsOpen = true;
-        toastTimer?.Stop();
-        toastTimer = DispatcherQueue.CreateTimer();
-        toastTimer.Interval = TimeSpan.FromSeconds(10);
-        toastTimer.IsRepeating = false;
-        toastTimer.Tick += (_, _) => Toast.IsOpen = false;
-        toastTimer.Start();
     }
 
     KeyboardAccelerator OpenSettingsAccelerator()

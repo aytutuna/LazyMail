@@ -473,8 +473,6 @@
   <data name="NavRules.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Rules</value></data>
   <data name="NavUndoLabel.Text" xml:space="preserve"><value>Undo</value></data>
   <data name="NavUndo.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Undo</value></data>
-  <data name="RuleToast.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Rule notice</value></data>
-  <data name="RuleToastMessage" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="UndoTitle.Text" xml:space="preserve"><value>Undo</value></data>
   <data name="UndoAccount.[using:Microsoft.UI.Xaml.Automation]AutomationProperties.Name" xml:space="preserve"><value>Account</value></data>
   <data name="UndoAccount.Header" xml:space="preserve"><value>Account</value></data>

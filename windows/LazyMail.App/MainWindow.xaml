@@ -1,8 +1,7 @@
 <Window
     x:Class="LazyMail.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:ap="using:Microsoft.UI.Xaml.Automation">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Grid x:Name="Root" Background="{ThemeResource AlazyBackground}">
         <Grid.RowDefinitions>
             <RowDefinition Height="40" />
@@ -101,18 +100,6 @@
         </Grid>
 
         <Frame x:Name="Pages" Grid.Row="1" Grid.Column="1" Margin="0,0,10,10" />
-
-        <InfoBar
-            x:Name="Toast"
-            x:Uid="RuleToast"
-            Grid.Row="1"
-            Grid.Column="1"
-            Severity="Informational"
-            IsClosable="True"
-            HorizontalAlignment="Center"
-            VerticalAlignment="Bottom"
-            Margin="0,0,0,24"
-            ap:AutomationProperties.AutomationId="RuleToast" />
 
     </Grid>
 </Window>
