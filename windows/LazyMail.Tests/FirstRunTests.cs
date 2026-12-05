@@ -266,27 +266,48 @@ public class FirstRunTests
 
     static CoreEvent Synced(string folder) => new CoreEvent.FolderSynced("a1", folder, new SyncSummary(0, 0, 0));
 
+    static (string, string)[] Folders(params string[] names) => names.Select(n => ("a1", n)).ToArray();
+
     [Fact]
-    public void TheDownloadIsOverWhenEveryFolderThatReportedProgressHasSynced()
+    public void TheDownloadIsOverWhenEveryFolderOfTheAccountHasSynced()
     {
         var watch = new DownloadWatch();
-        Assert.False(watch.Finished);
+        var folders = Folders("INBOX", "Sent", "Archive");
+        Assert.False(watch.Finished(folders));
         watch.Apply(Progress("INBOX", 10, 100));
-        watch.Apply(Progress("Sent", 1, 5));
-        Assert.Equal((1u, 5u), watch.Latest);
+        Assert.Equal((10u, 100u), watch.Latest);
         watch.Apply(Synced("INBOX"));
-        Assert.False(watch.Finished);
+        // Sent has not started yet: the core syncs one folder after another.
+        Assert.False(watch.Finished(folders));
+        watch.Apply(Progress("Sent", 1, 5));
         watch.Apply(Synced("Sent"));
-        Assert.True(watch.Finished);
-        watch.Apply(Progress("Archive", 0, 50));
-        Assert.False(watch.Finished);
+        Assert.False(watch.Finished(folders));
+        watch.Apply(Synced("Archive"));
+        Assert.True(watch.Finished(folders));
     }
 
     [Fact]
-    public void ASyncWithoutProgressCountsAsDone()
+    public void AFolderTheServerRefusesIsNotWaitedFor()
     {
         var watch = new DownloadWatch();
         watch.Apply(Synced("INBOX"));
-        Assert.True(watch.Finished);
+        watch.Apply(new CoreEvent.FolderFailed("a1", "Sent", "refused"));
+        Assert.True(watch.Finished(Folders("INBOX", "Sent")));
+    }
+
+    [Fact]
+    public void NoFoldersIsNotADownloadThatFinished()
+    {
+        var watch = new DownloadWatch();
+        watch.Apply(Synced("INBOX"));
+        Assert.False(watch.Finished([]));
+    }
+
+    [Fact]
+    public void ASyncedFolderOfAnotherAccountDoesNotCount()
+    {
+        var watch = new DownloadWatch();
+        watch.Apply(new CoreEvent.FolderSynced("a2", "INBOX", new SyncSummary(0, 0, 0)));
+        Assert.False(watch.Finished(Folders("INBOX")));
     }
 }

@@ -211,29 +211,40 @@ sealed class BackupOffer(Func<Task<DeviceInfo[]>> list, Func<string[], Task<stri
     }
 }
 
-// Whether the first download is over, from the core's events: every folder that reported progress has
-// since been reported synced.
+// What the core has said about each folder since this run of the app started. The first download is
+// over once every folder the account lists has synced or failed; the core syncs them one after another,
+// so a folder that has not started yet leaves the download unfinished.
 sealed class DownloadWatch
 {
-    readonly HashSet<string> running = [];
-    bool anySynced;
-
-    public bool Finished => anySynced && running.Count == 0;
+    readonly HashSet<string> settled = [];
 
     // The newest line of progress, for the Organize step to show while it waits.
     public (uint Done, uint Total)? Latest { get; private set; }
+
+    public bool Finished(IEnumerable<(string AccountId, string Folder)> folders)
+    {
+        var any = false;
+        foreach (var (account, folder) in folders)
+        {
+            any = true;
+            if (!settled.Contains(Key(account, folder))) return false;
+        }
+        return any;
+    }
 
     public void Apply(CoreEvent e)
     {
         switch (e)
         {
             case CoreEvent.Progress p:
-                running.Add(Key(p.AccountId, p.Folder));
                 Latest = (p.Done, p.Total);
                 break;
             case CoreEvent.FolderSynced s:
-                running.Remove(Key(s.AccountId, s.Folder));
-                anySynced = true;
+                settled.Add(Key(s.AccountId, s.Folder));
+                break;
+            // A folder the server refuses is not waited for.
+            case CoreEvent.FolderFailed f:
+                settled.Add(Key(f.AccountId, f.Folder));
                 break;
         }
     }

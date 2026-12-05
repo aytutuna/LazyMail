@@ -42,7 +42,7 @@ sealed class FirstRunSection : SettingsSection
 
     protected override bool Wants(CoreEvent e) => step switch
     {
-        FirstRunStep.Organize => e is CoreEvent.FolderSynced,
+        FirstRunStep.Organize => e is CoreEvent.FolderSynced or CoreEvent.FolderFailed,
         _ => false,
     };
 
@@ -87,7 +87,7 @@ sealed class FirstRunSection : SettingsSection
                 YesNo(into, "FirstRunCrashBody", "FirstRunCrashYes", "FirstRunCrashNo", LocalKeys.CrashReports, run.Flow.CrashAnswered);
                 break;
             case FirstRunStep.Organize:
-                FillOrganize(into);
+                await FillOrganize(into);
                 break;
         }
     }
@@ -468,10 +468,11 @@ sealed class FirstRunSection : SettingsSection
 
     // Step 9
 
-    void FillOrganize(StackPanel into)
+    async Task FillOrganize(StackPanel into)
     {
         downloadLine = null;
-        if (!run.Download.Finished)
+        var folders = await Host.Read(c => c.Accounts().SelectMany(a => c.Folders(a.Id).Select(f => (AccountId: a.Id, Folder: f.Name))).ToList());
+        if (!run.Download.Finished(folders))
         {
             into.Children.Add(Note(Strings.Get("FirstRunOrganizeWaiting")));
             downloadLine = Caption(DownloadText());

@@ -29,6 +29,9 @@ sealed class CoreHost : IDisposable
     // Models being downloaded now. A download goes on when Settings closes, so the set outlives the page.
     public HashSet<string> Downloading { get; } = [];
 
+    // Fed before the window exists, so a sync that started with the core is not missed.
+    public DownloadWatch Download { get; } = new();
+
     CoreHost(Core core, LocalSettings local)
     {
         this.core = core;
@@ -70,6 +73,7 @@ sealed class CoreHost : IDisposable
     void Deliver(CoreEvent e)
     {
         State.Apply(e);
+        Download.Apply(e);
         Event?.Invoke(e);
         // The lease is taken once the settings sync is ready, so it also marks a join that finished.
         if (e is CoreEvent.SettingsChanged or CoreEvent.LeaseChanged) _ = Flush();

@@ -232,16 +232,29 @@ impl Shared {
             self.set_sync_account(Some(acc.id.clone()))?;
             self.setup_settings().await;
         }
-        // What a sync of the Inbox reports, so a shell reacts to the new mail as it would to real mail.
-        self.events.emit(CoreEvent::FolderSynced {
-            account_id: acc.id.clone(),
-            folder: "INBOX".into(),
-            summary: SyncSummary {
-                added: count,
-                removed: 0,
-                changed: 0,
-            },
-        });
+        // What a sync reports, folder by folder with the Inbox first, so a shell reacts to the new
+        // mail as it would to real mail and sees the download end.
+        let mut folders: Vec<String> = acc
+            .store
+            .lock()
+            .unwrap()
+            .folders()?
+            .into_iter()
+            .map(|f| f.name)
+            .collect();
+        folders.sort_by_key(|n| n != "INBOX");
+        for folder in folders {
+            let added = if folder == "INBOX" { count } else { 0 };
+            self.events.emit(CoreEvent::FolderSynced {
+                account_id: acc.id.clone(),
+                folder,
+                summary: SyncSummary {
+                    added,
+                    removed: 0,
+                    changed: 0,
+                },
+            });
+        }
         Ok(count)
     }
 
