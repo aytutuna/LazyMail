@@ -32,25 +32,66 @@ impl<T: TokenSource> Graph<T> {
 
     /// How many messages the server holds in the folder.
     pub async fn folder_total(&self, store: &Store, folder_id: i64) -> Result<u32> {
-        Ok(self.folder_counts(store, folder_id).await?.0)
+        #[derive(Deserialize)]
+        struct Total {
+            #[serde(rename = "totalItemCount")]
+            total: u32,
+        }
+        let remote = remote_id(store, folder_id)?;
+        let url = self.url(
+            &["me", "mailFolders", &remote],
+            &[("$select", "totalItemCount")],
+        );
+        Ok(self.get_json::<Total>(url).await?.total)
     }
 
-    /// How many messages the folder holds and how many folders are inside it.
+    /// How many messages the folder and the folders inside it hold, and how many folders are
+    /// inside it at any depth; deleting the folder takes all of them.
     pub async fn folder_counts(&self, store: &Store, folder_id: i64) -> Result<(u32, u32)> {
         #[derive(Deserialize)]
         struct Counts {
+            #[serde(default)]
+            id: String,
             #[serde(rename = "totalItemCount")]
             total: u32,
             #[serde(rename = "childFolderCount", default)]
             children: u32,
         }
+        #[derive(Deserialize)]
+        struct Page {
+            value: Vec<Counts>,
+            #[serde(rename = "@odata.nextLink")]
+            next: Option<String>,
+        }
+        let select = ("$select", "id,totalItemCount,childFolderCount");
         let remote = remote_id(store, folder_id)?;
-        let url = self.url(
-            &["me", "mailFolders", &remote],
-            &[("$select", "totalItemCount,childFolderCount")],
-        );
-        let c = self.get_json::<Counts>(url).await?;
-        Ok((c.total, c.children))
+        let own = self
+            .get_json::<Counts>(self.url(&["me", "mailFolders", &remote], &[select]))
+            .await?;
+        let (mut messages, mut folders) = (own.total, 0u32);
+        let mut parents = vec![(remote, own.children)];
+        while let Some((parent, children)) = parents.pop() {
+            if children == 0 {
+                continue;
+            }
+            let mut url = self.url(
+                &["me", "mailFolders", &parent, "childFolders"],
+                &[select, ("$top", "100")],
+            );
+            loop {
+                let page: Page = self.get_json(url).await?;
+                for c in page.value {
+                    messages = messages.saturating_add(c.total);
+                    folders = folders.saturating_add(1);
+                    parents.push((c.id, c.children));
+                }
+                match page.next {
+                    Some(next) => url = self.link(&next)?,
+                    None => break,
+                }
+            }
+        }
+        Ok((messages, folders))
     }
 
     /// Deletes the folder with what is in it, in the server's own way: Outlook keeps it in

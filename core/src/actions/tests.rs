@@ -1147,14 +1147,21 @@ fn a_graph_folder_with_folders_inside_asks_before_it_is_deleted() {
         "/me/mailFolders/clients-id",
         serde_json::json!({ "totalItemCount": 0, "childFolderCount": 1 }),
     );
+    r.answer(
+        "GET",
+        "/me/mailFolders/clients-id/childFolders",
+        serde_json::json!({ "value": [
+            { "id": "acme-id", "totalItemCount": 4, "childFolderCount": 0 },
+        ] }),
+    );
     let view = MailView::Folder { id: clients.id };
     let held = r.core.delete_folder("o1".into(), view.clone(), None);
-    assert_eq!(held.unwrap(), Some(holds(0, 1)));
+    assert_eq!(held.unwrap(), Some(holds(4, 1)));
     // The person was shown less than the server holds, so nothing goes.
     let held = r
         .core
-        .delete_folder("o1".into(), view.clone(), Some(holds(0, 0)));
-    assert_eq!(held.unwrap(), Some(holds(0, 1)));
+        .delete_folder("o1".into(), view.clone(), Some(holds(0, 1)));
+    assert_eq!(held.unwrap(), Some(holds(4, 1)));
     assert!(r.requests().iter().all(|(m, _)| m == "GET"));
 
     r.rt.block_on(
@@ -1164,7 +1171,7 @@ fn a_graph_folder_with_folders_inside_asks_before_it_is_deleted() {
             .expect(1)
             .mount(&r.server),
     );
-    let done = r.core.delete_folder("o1".into(), view, Some(holds(0, 1)));
+    let done = r.core.delete_folder("o1".into(), view, Some(holds(4, 1)));
     assert_eq!(done.unwrap(), None);
     let s = r.acc.store.lock().unwrap();
     assert!(s.folder(clients.id).unwrap().is_none());

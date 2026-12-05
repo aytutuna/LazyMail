@@ -588,13 +588,11 @@ impl Shared {
         match (acc.mode(), &target) {
             (MailAccess::Imap, t) => {
                 on_imap(&acc, async |c| {
-                    let held = FolderHolds {
-                        messages: c.message_count(t.name()).await?,
-                        folders: match t {
-                            Target::Folder(_) => c.folders_inside(t.name()).await?,
-                            Target::Label(_) => 0,
-                        },
+                    let (messages, folders) = match t {
+                        Target::Folder(_) => c.holds_inside(t.name()).await?,
+                        Target::Label(_) => (c.message_count(t.name()).await?, 0),
                     };
+                    let held = FolderHolds { messages, folders };
                     if held != FolderHolds::default() && !ok(held) {
                         return Ok(Some(held));
                     }
@@ -605,7 +603,7 @@ impl Shared {
             }
             (MailAccess::Graph, Target::Folder(f)) => {
                 let store = self.open_store(&acc)?;
-                // Graph deletes the folders inside along with it.
+                // Graph deletes the folders inside along with it, so their mail is counted too.
                 let (messages, folders) = self
                     .graph_call(&acc, acc.graph.folder_counts(&store, f.id))
                     .await?;

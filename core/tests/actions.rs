@@ -483,13 +483,28 @@ fn folders_are_made_renamed_and_deleted_and_a_folder_with_mail_asks_first() {
         .unwrap();
     assert_eq!(asked, Some(holds(0, 1)));
     assert!(s.lists("ZWork/Inner"));
+    // Mail only in the folder inside is counted and a stale answer is refused.
+    let MailView::Folder { id: inner_id } = inner.view else {
+        panic!("{inner:?}")
+    };
+    core.move_message(id.clone(), filed, inner_id).unwrap();
+    let asked = core
+        .delete_folder(id.clone(), made.view.clone(), None)
+        .unwrap();
+    assert_eq!(asked, Some(holds(1, 1)));
+    let stale = core
+        .delete_folder(id.clone(), made.view.clone(), Some(holds(0, 1)))
+        .unwrap();
+    assert_eq!(stale, Some(holds(1, 1)));
+    assert!(s.lists("ZWork/Inner"));
+    core.move_message(id.clone(), filed, folder_id(&core, &id, "INBOX"))
+        .unwrap();
     // What the person saw is out of date: the server holds a folder they were not told about.
     let stale = core
         .delete_folder(id.clone(), made.view.clone(), Some(holds(0, 0)))
         .unwrap();
     assert_eq!(stale, Some(holds(0, 1)));
     assert!(s.lists("ZWork/Inner"));
-    drop(inner);
 
     // Once confirmed, the folders inside go first and then the folder itself.
     let done = core

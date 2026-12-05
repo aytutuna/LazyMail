@@ -103,10 +103,16 @@ impl Connection {
         Ok(inner)
     }
 
-    /// How many folders the server lists under the folder. Servers differ on whether a delete
-    /// takes them along, so the caller asks about them as it does about mail.
-    pub async fn folders_inside(&mut self, name: &str) -> Result<u32> {
-        Ok(self.folders_under(name).await?.len() as u32)
+    /// How many messages the server holds in the folder and the folders inside it, and how many
+    /// folders are inside it. Servers differ on whether a delete takes them along, so the caller
+    /// asks about them as it does about mail.
+    pub async fn holds_inside(&mut self, name: &str) -> Result<(u32, u32)> {
+        let inner = self.folders_under(name).await?;
+        let mut messages = self.message_count(name).await?;
+        for n in &inner {
+            messages = messages.saturating_add(self.message_count(n).await?);
+        }
+        Ok((messages, inner.len() as u32))
     }
 
     /// Deletes a folder, or a Gmail label when `folder_id` is none, with its mail on the
