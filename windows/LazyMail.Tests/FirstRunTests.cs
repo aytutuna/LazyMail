@@ -194,6 +194,54 @@ public class FirstRunTests
     }
 
     [Fact]
+    public void ANewCodeMadeOnTheBackupStepSurvivesTheScreenBeingDrawnAgain()
+    {
+        var flow = FirstRunFlow.Open("Backup", null, "a1", SettingsState.Ready, _ => { });
+        Assert.Null(flow.RecoveryCode);
+        flow.CodeMade("NEW");
+        Assert.Equal("NEW", flow.RecoveryCode);
+        Assert.Equal(FirstRunStep.Backup, flow.Step);
+        flow.BackupDone();
+        Assert.Null(flow.RecoveryCode);
+    }
+
+    [Fact]
+    public void ACodeIsOnlyKeptOnTheBackupStep()
+    {
+        var flow = FirstRunFlow.Open("Tray", null, "a1", SettingsState.Ready, _ => { });
+        flow.CodeMade("NEW");
+        Assert.Null(flow.RecoveryCode);
+    }
+
+    [Theory]
+    [InlineData("Backup")]
+    [InlineData("Tray")]
+    [InlineData("Organize")]
+    public async Task ARestartKnowsTheAccountForTheCloudAllowance(string saved)
+    {
+        var flow = FirstRunFlow.Open(saved, "Hosted", "a1", SettingsState.Ready, _ => { });
+        var written = new List<(string, bool)>();
+        await flow.ApplyAfterAccount((id, on) =>
+        {
+            written.Add((id, on));
+            return Task.CompletedTask;
+        });
+        Assert.Equal([("a1", true)], written);
+    }
+
+    [Theory]
+    [InlineData("Local", true, true, false)]
+    [InlineData("Local", false, true, true)]
+    [InlineData("Local", true, false, true)]
+    [InlineData("Hosted", false, false, false)]
+    public void ARestartNoticesAModelDownloadThatNeverFinished(string ai, bool installed, bool engineSet, bool interrupted) =>
+        Assert.Equal(interrupted, FirstRunFlow.Open("Tray", ai, "a1", SettingsState.Ready, _ => { }).ModelInterrupted(installed, engineSet));
+
+    [Fact]
+    public void AFinishedFirstRunHasNoModelToWaitFor() =>
+        Assert.False(FirstRunFlow.Open("Done", "Local", "a1", SettingsState.Ready, _ => { }).ModelInterrupted(false, false));
+
+    [Fact]
     public void TheSavedChoiceOfAiComesBack()
     {
         Assert.Equal(AiChoice.Later, FirstRunFlow.Open("Tray", "Later", "a1", SettingsState.Ready, _ => { }).Ai);

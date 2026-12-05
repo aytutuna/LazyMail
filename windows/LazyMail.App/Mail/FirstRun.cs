@@ -93,11 +93,10 @@ sealed class FirstRunFlow
         if (!Enum.TryParse<FirstRunStep>(step, out var saved)) saved = hasAccounts ? FirstRunStep.Done : FirstRunStep.Welcome;
         if (saved == FirstRunStep.Done) return new FirstRunFlow(saved, choice, save);
         if (!hasAccounts && saved > FirstRunStep.Account) saved = FirstRunStep.Welcome;
-        var flow = new FirstRunFlow(saved, choice, save);
+        var flow = new FirstRunFlow(saved, choice, save) { AccountId = accountId };
         // An account made before the restart is not made again; what the settings sync came to is read again.
         if (hasAccounts && saved is FirstRunStep.Welcome or FirstRunStep.Ai or FirstRunStep.Account)
         {
-            flow.AccountId = accountId;
             switch (state)
             {
                 case SettingsState.NoKey:
@@ -174,6 +173,12 @@ sealed class FirstRunFlow
         if (Step == FirstRunStep.Join) To(backupPossible ? FirstRunStep.Backup : FirstRunStep.Tray);
     }
 
+    // A new code made on the Backup step; it stays until the person says it is kept, like the one from setup.
+    public void CodeMade(string code)
+    {
+        if (Step == FirstRunStep.Backup) RecoveryCode = code;
+    }
+
     public void BackupDone()
     {
         RecoveryCode = null;
@@ -194,6 +199,10 @@ sealed class FirstRunFlow
         if (AccountId is null || Ai is not (AiChoice.Hosted or AiChoice.Cloud)) return;
         await allowCloud(AccountId, true);
     }
+
+    // A restart during "Use this computer" drops the download, and the task engines are only pointed
+    // at the built-in model once it is installed.
+    public bool ModelInterrupted(bool installed, bool engineSet) => Active && Ai == AiChoice.Local && !(installed && engineSet);
 
     void Move(FirstRunStep from, FirstRunStep to)
     {

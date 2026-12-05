@@ -266,7 +266,7 @@ abstract class SettingsSection : UserControl
 
     // The settings folder and the AI settings each take their writes one at a time, in the order asked.
     const string SettingsQueue = CoreHost.SettingsQueue;
-    const string AiQueue = "ai";
+    internal const string AiQueue = "ai";
 
     protected Task Save(Action<Core> call) => Host.Write(SettingsQueue, call);
 

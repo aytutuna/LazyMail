@@ -23,7 +23,6 @@ sealed class FirstRunSection : SettingsSection
     readonly Dictionary<AiChoice, UIElement> details = [];
 
     AiChoice picked;
-    string? newCode;
     DeviceInfo[]? shown;
     bool devicesChanged;
     TextBlock? downloadLine;
@@ -220,14 +219,16 @@ sealed class FirstRunSection : SettingsSection
         {
             var tier = await Host.Read(c => c.AiRecommendedTier());
             var models = await Host.Read(c => c.AiModels());
-            var main = models.Where(m => m.InCatalogue && m.Tier == tier).OrderByDescending(m => m.Recommended).FirstOrDefault();
-            return (main, models.FirstOrDefault(m => m.InCatalogue && m.Tier == AiTier.Vision));
+            return (RecommendedModel(tier, models), models.FirstOrDefault(m => m.InCatalogue && m.Tier == AiTier.Vision));
         }
         catch (CoreException)
         {
             return (null, null);
         }
     }
+
+    public static AiModelInfo? RecommendedModel(AiTier tier, IEnumerable<AiModelInfo> models) =>
+        models.Where(m => m.InCatalogue && m.Tier == tier).OrderByDescending(m => m.Recommended).FirstOrDefault();
 
     Task UseOnAllTasks(Core core, string engineId)
     {
@@ -423,7 +424,7 @@ sealed class FirstRunSection : SettingsSection
 
     async Task FillBackup(StackPanel into)
     {
-        var code = run.Flow.RecoveryCode ?? newCode;
+        var code = run.Flow.RecoveryCode;
         if (code is not null)
         {
             into.Children.Add(Note(Strings.Get("FirstRunBackupBody")));
@@ -458,7 +459,7 @@ sealed class FirstRunSection : SettingsSection
                 var (made, changed) = await backup.Reissue(listed);
                 devicesChanged = changed is not null;
                 if (changed is not null) shown = changed;
-                newCode = made;
+                if (made is not null) run.Flow.CodeMade(made);
                 await Rebuild();
             }, primary: true),
             Act("FirstRunBackupLater", Done)));
