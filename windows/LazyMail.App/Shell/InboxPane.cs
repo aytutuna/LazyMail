@@ -185,26 +185,25 @@ public sealed partial class InboxPage
     async void OnDeleteFolder(object sender, RoutedEventArgs e)
     {
         if (Pane.SelectedItem is not PaneEntry { Editable: true, View: { } view, Place: { AccountId: { } accountId } } entry) return;
-        // A folder with mail or folders in it asks first; one that looks empty here may still hold mail this computer has not seen.
-        var body = FolderPane.DeleteBody(view, await host.Read(c => c.Views(accountId)));
-        if (body is not null)
-        {
-            if (!await Ask(string.Format(Strings.Get("DeleteFolderTitle"), entry.Text), new TextBlock { Text = body, TextWrapping = TextWrapping.Wrap }, Strings.Get("FolderDelete"))) return;
-        }
         try
         {
-            try
+            // The core asks the server what the folder holds and deletes only what was shown; if more has come since, it answers with the new counts.
+            FolderHolds? seen = null;
+            while (true)
             {
-                await host.Write(accountId, c => c.DeleteFolder(accountId, view.View, body is not null));
-            }
-            catch (CoreException.Invalid) when (body is null)
-            {
-                var more = new TextBlock { Text = string.Format(Strings.Get("DeleteFolderMore"), entry.Name), TextWrapping = TextWrapping.Wrap };
-                if (!await Ask(string.Format(Strings.Get("DeleteFolderTitle"), entry.Text), more, Strings.Get("FolderDelete"))) return;
-                await host.Write(accountId, c => c.DeleteFolder(accountId, view.View, true));
+                var asked = seen;
+                var held = await host.Write(accountId, c => c.DeleteFolder(accountId, view.View, asked));
+                if (held is null) break;
+                var body = new TextBlock { Text = FolderPane.DeleteBody(view, held), TextWrapping = TextWrapping.Wrap };
+                if (!await Ask(string.Format(Strings.Get("DeleteFolderTitle"), entry.Text), body, Strings.Get("FolderDelete"))) return;
+                seen = held;
             }
             await RefreshPane();
             Say(Strings.Get("StatusFolderDeleted"));
+        }
+        catch (CoreException.Invalid refused)
+        {
+            Say(refused.detail);
         }
         catch (Exception)
         {

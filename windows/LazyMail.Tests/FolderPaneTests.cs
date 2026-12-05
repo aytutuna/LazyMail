@@ -48,16 +48,14 @@ public class FolderPaneTests
     }
 
     [Fact]
-    public void DeletingAFolderNamesTheFoldersInsideIt()
+    public void DeletingAFolderSaysWhatTheServerHolds()
     {
         var clients = Folder(3, "Clients");
-        ViewInfo[] views = [Inbox(), clients, Folder(4, "Clients/2024"), Folder(5, "Clients/2025"), Folder(6, "Clientsold")];
-        var body = FolderPane.DeleteBody(clients, views);
+        var body = FolderPane.DeleteBody(clients, new FolderHolds(15, 2));
         Assert.Equal(string.Format(Strings.Get("DeleteFolderInsideBody"), "Clients", 15, 2), body);
         Assert.Contains("2 folders", body);
-        var inner = Folder(7, "Old.Acme", delimiter: ".");
-        Assert.Equal(string.Format(Strings.Get("DeleteFolderBody"), "Old.Acme", 5), FolderPane.DeleteBody(inner, [inner, Folder(8, "Old/Acme.x", delimiter: ".")]));
-        Assert.Null(FolderPane.DeleteBody(clients with { Total = 0 }, [Inbox(), clients with { Total = 0 }]));
+        Assert.Equal(string.Format(Strings.Get("DeleteFolderBody"), "Clients", 5), FolderPane.DeleteBody(clients, new FolderHolds(5, 0)));
+        Assert.Equal(string.Format(Strings.Get("DeleteLabelBody"), "Receipts", 3), FolderPane.DeleteBody(Label("Receipts", "Receipts"), new FolderHolds(3, 0)));
     }
 
     [Fact]
@@ -116,6 +114,8 @@ public class FolderPaneTests
         Assert.False(FolderPane.IsEditable(Inbox()));
         Assert.True(FolderPane.IsEditable(Label("Receipts", "Receipts")));
         Assert.False(FolderPane.IsEditable(Label("\\Starred", "Starred")));
+        Assert.False(FolderPane.IsEditable(Folder(9, "Alazy")));
+        Assert.False(FolderPane.IsEditable(Label("Alazy", "alazy")));
     }
 
     [Fact]

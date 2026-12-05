@@ -15,8 +15,6 @@ sealed class InboxSource(CoreHost host)
     // so rows taken out by archiving or deleting are not skipped over.
     public Func<IEnumerable<MailRow>> Loaded { get; set; } = () => [];
 
-    const string SettingsFolder = "Alazy";
-
     public Place Place { get; set; } = Place.OfRole("inbox");
 
     public bool Single { get; set; }
@@ -77,7 +75,7 @@ sealed class InboxSource(CoreHost host)
         var leavingBin = from.Bin && gmail;
         foreach (var f in c.FolderList(accountId))
         {
-            if (f.Role == from.Role || from.View is CoreView.Folder here && here.Id == f.Id || (f.Role == "all" && !leavingBin) || string.Equals(f.Name, SettingsFolder, StringComparison.OrdinalIgnoreCase)) continue;
+            if (f.Role == from.Role || from.View is CoreView.Folder here && here.Id == f.Id || (f.Role == "all" && !leavingBin) || FolderPane.IsSettings(f.Name)) continue;
             targets.Add(new MoveTarget(f.Name, f.Id));
         }
         // A Gmail message is moved by its labels: the target's goes on and the place it leaves goes off.
@@ -86,7 +84,7 @@ sealed class InboxSource(CoreHost host)
         if (gmail && !from.Bin)
         {
             foreach (var v in c.Views(accountId))
-                if (v.Role is null && v.View is CoreView.Label { Name: { } label } && !label.StartsWith('\\') && !(from.View is CoreView.Label here && here.Name == label))
+                if (v.Role is null && v.View is CoreView.Label { Name: { } label } && !label.StartsWith('\\') && !FolderPane.IsSettings(label) && !(from.View is CoreView.Label here && here.Name == label))
                     targets.Add(new MoveTarget(v.Name, 0, label));
         }
         return targets;

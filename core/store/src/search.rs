@@ -202,6 +202,8 @@ impl Store {
                 args.push(Value::Text(like(v)));
             }
         }
+        // Alazy's own settings messages are not mail; the .invalid domain is never a real sender's.
+        conds.push("COALESCE(m.message_id, '') NOT LIKE '%@alazy.invalid%'".into());
         if let Some(f) = q.folder_id {
             conds.push("m.folder_id = ?".into());
             args.push(Value::Integer(f));

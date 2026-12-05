@@ -505,6 +505,29 @@ fn search_words_prefix_snippet_and_updates() {
 }
 
 #[test]
+fn search_leaves_out_alazys_settings_messages() {
+    let dir = TempDir::new().unwrap();
+    let (store, _, _) = open(&dir);
+    let alazy = store.upsert_folder("Alazy", None).unwrap();
+    let mut ours = msg(alazy.id, "devices", "shared words", 10);
+    ours.message_id = Some("<0a1b@alazy.invalid>".into());
+    store.insert_message(&ours).unwrap();
+    let mail = store
+        .insert_message(&msg(alazy.id, "mail", "shared words", 5))
+        .unwrap();
+    let hits = |query: SearchQuery| -> Vec<i64> {
+        store
+            .search(&query)
+            .unwrap()
+            .iter()
+            .map(|h| h.message_id)
+            .collect()
+    };
+    assert_eq!(hits(q("shared")), vec![mail]);
+    assert_eq!(hits(SearchQuery::default()), vec![mail]);
+}
+
+#[test]
 fn search_filters_and_order() {
     let dir = TempDir::new().unwrap();
     let (store, _, _) = open(&dir);

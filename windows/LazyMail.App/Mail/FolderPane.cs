@@ -88,22 +88,25 @@ static class FolderPane
         return typed.Replace("/", delimiter);
     }
 
-    // What a delete asks before it goes, or null when this computer knows of nothing to lose. A folder takes the
-    // folders inside it along, so they are counted in; the core asks again about what the server holds besides.
-    public static string? DeleteBody(ViewInfo view, IEnumerable<ViewInfo> views)
+    // What a delete says it takes along, from the counts the server gave.
+    public static string DeleteBody(ViewInfo view, FolderHolds held)
     {
-        if (view.View is CoreView.Label) return view.Total > 0 ? string.Format(Strings.Get("DeleteLabelBody"), view.Name, view.Total) : null;
-        var prefix = view.Name + (view.Delimiter is { Length: > 0 } d ? d : "/");
-        var inside = views.Where(v => v.View is CoreView.Folder && v.Name.StartsWith(prefix, StringComparison.Ordinal)).ToList();
-        if (inside.Count > 0) return string.Format(Strings.Get("DeleteFolderInsideBody"), view.Name, view.Total + inside.Sum(v => (long)v.Total), inside.Count);
-        return view.Total > 0 ? string.Format(Strings.Get("DeleteFolderBody"), view.Name, view.Total) : null;
+        if (view.View is CoreView.Label) return string.Format(Strings.Get("DeleteLabelBody"), view.Name, held.Messages);
+        return held.Folders > 0
+            ? string.Format(Strings.Get("DeleteFolderInsideBody"), view.Name, held.Messages, held.Folders)
+            : string.Format(Strings.Get("DeleteFolderBody"), view.Name, held.Messages);
     }
 
-    // The core refuses the special folders and Gmail's own labels; the pane does not offer them.
+    // Alazy's own settings folder, or the label that stands for it on Gmail.
+    public const string SettingsFolder = "Alazy";
+
+    public static bool IsSettings(string name) => string.Equals(name, SettingsFolder, StringComparison.OrdinalIgnoreCase);
+
+    // The core refuses the special folders, Gmail's own labels and the settings folder; the pane does not offer them.
     public static bool IsEditable(ViewInfo view) => view.Role is null && view.View switch
     {
-        CoreView.Folder => true,
-        CoreView.Label l => !l.Name.StartsWith('\\'),
+        CoreView.Folder => !IsSettings(view.Name),
+        CoreView.Label l => !l.Name.StartsWith('\\') && !IsSettings(l.Name),
         _ => false,
     };
 }
