@@ -305,6 +305,11 @@ sealed class FirstRunSection : SettingsSection
             if (account.Found!.NeedsConfirmation)
                 into.Children.Add(Note(string.Format(Strings.Get("AddAccountConfirmServer"), account.Found.Server.ImapHost, account.Found.Server.SmtpHost)));
         }
+        if (looked) into.Children.Add(Act("FirstRunChangeAddress", async () =>
+        {
+            account.Reset();
+            await Rebuild();
+        }));
         into.Children.Add(Act(looked ? (account.Found!.NeedsConfirmation ? "AddAccountConfirmAdd" : "AddAccountAdd") : "AddAccountContinue", async () =>
         {
             if (!looked)

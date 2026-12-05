@@ -474,6 +474,7 @@
   <data name="FirstRunAccountTitle" xml:space="preserve"><value>Add your mail account</value></data>
   <data name="FirstRunAccountBody" xml:space="preserve"><value>Type your address and Alazy finds the settings. Gmail, iCloud and most other providers need an app password, and the next screen shows how to make one.</value></data>
   <data name="FirstRunSetupFailed" xml:space="preserve"><value>Your account was added, but its settings could not be kept in the mailbox: {0}</value></data>
+  <data name="FirstRunChangeAddress" xml:space="preserve"><value>Use another address</value></data>
   <data name="FirstRunTryAgain" xml:space="preserve"><value>Try again</value></data>
   <data name="FirstRunContinueWithoutSync" xml:space="preserve"><value>Continue without sync</value></data>
   <data name="FirstRunDemoAccount" xml:space="preserve"><value>Add the demo account</value></data>

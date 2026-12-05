@@ -23,6 +23,13 @@ sealed class NewAccount(CoreHost host)
         return true;
     }
 
+    // Back to asking for the address, for one that was mistyped and still resolved.
+    public void Reset()
+    {
+        Found = null;
+        Help = null;
+    }
+
     // Adds the account the discovery found. The notification default waits on this PC until the
     // settings sync is ready, so nothing is written to the synced settings here.
     public async Task<AddedAccount> Add(string address, string name, string? password)
