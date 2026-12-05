@@ -53,7 +53,7 @@ public class SettingsModelTests
         string[] shared =
         [
             SyncedKeys.Conversations, SyncedKeys.MarkRead, SyncedKeys.WriteFormat, SyncedKeys.PastePlain,
-            SyncedKeys.NotifyRules, SyncedKeys.NotifyAccount("a@x.com"),
+            SyncedKeys.NotifyRules, SyncedKeys.BlockLazyImages, SyncedKeys.NotifyAccount("a@x.com"),
         ];
         var local = LocalKeyNames().ToHashSet();
         foreach (var key in shared)

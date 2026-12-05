@@ -18,7 +18,7 @@ static class SyncedKeys
     public static string NotifyAccount(string address) => NotifyAccountPrefix + address.ToLowerInvariant();
 
     public static bool IsSynced(string key) =>
-        key is Conversations or MarkRead or WriteFormat or PastePlain or NotifyRules
+        key is Conversations or MarkRead or WriteFormat or PastePlain or NotifyRules or BlockLazyImages
         || key.StartsWith(NotifyAccountPrefix, StringComparison.Ordinal);
 }
 
