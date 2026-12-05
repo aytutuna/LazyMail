@@ -113,6 +113,8 @@ try {
     Wait-Step $window 'Crash reports'
     Press $window 'Do not send'
     Wait-Step $window 'Sort your mail'
+    Wait-Until { By-Name $window 'Open Organize' $ControlType::Button } 'Open Organize once the download is over' 30 | Out-Null
+    if (Text-Like $window 'still downloading') { throw 'the Organize step still says the mail is downloading' }
     Press $window 'Not now'
     Wait-Until { By-Id $window 'TodayInbox' } 'the inbox card on Today' | Out-Null
     if (By-Id $window 'SectionTitle') { throw 'a first-run step is still on screen after the last one' }
@@ -157,7 +159,7 @@ try {
     Clean-Up $run
 }
 
-# A mailbox that already keeps settings for another device goes to the join step.
+# The demo account is a second device of a mailbox that already keeps settings, so the core itself sends it to the join step.
 $run = Start-Fresh 'mustjoin'
 try {
     $window = $run.Window
