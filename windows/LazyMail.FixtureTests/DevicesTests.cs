@@ -100,6 +100,20 @@ public class DevicesTests : IDisposable
     }
 
     [Fact]
+    public void TheSwitchOnHoverImagesIsWhatTheViewAndThePrivacySectionRead()
+    {
+        Ready();
+        Assert.False(core.BlockLazyImagesOn());
+        core.SetBlockLazyImages(true);
+        // MessageItem passes this value on as the view's strict flag, and the Privacy section shows the synced one.
+        Assert.True(core.BlockLazyImagesOn());
+        var all = core.Settings().ToDictionary(e => e.Key, e => e.Value);
+        Assert.True(MailPrefs.BlockLazyImages(all));
+        core.SetBlockLazyImages(false);
+        Assert.False(core.BlockLazyImagesOn());
+    }
+
+    [Fact]
     public void TheMainComputerCanBeChosenAndCleared()
     {
         Ready();
