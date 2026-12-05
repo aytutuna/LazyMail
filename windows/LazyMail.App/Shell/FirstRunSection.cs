@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -404,7 +403,7 @@ sealed class FirstRunSection : SettingsSection
         if (code is not null)
         {
             into.Children.Add(Note(Strings.Get("FirstRunBackupBody")));
-            into.Children.Add(RecoveryCodePanel(code, Act("FirstRunBackupPrint", () => Print(code))));
+            into.Children.Add(RecoveryCodePanel(code, Act("FirstRunBackupPrint", () => RecoveryPrint.Show(Ctx.Window, code))));
             into.Children.Add(Act("FirstRunBackupKept", Done, primary: true));
             return;
         }
@@ -447,23 +446,6 @@ sealed class FirstRunSection : SettingsSection
         run.Flow.BackupDone();
         run.Moved();
         return Task.CompletedTask;
-    }
-
-    // Prints the code through Notepad, which sends a text file to the default printer; the file is
-    // removed as soon as the print job has been handed over.
-    static async Task Print(string code)
-    {
-        var path = Path.Combine(Path.GetTempPath(), "alazy-recovery-" + Guid.NewGuid().ToString("N") + ".txt");
-        await File.WriteAllTextAsync(path, Strings.Get("RecoveryCodeTitle") + "\r\n\r\n" + code + "\r\n");
-        try
-        {
-            using var notepad = Process.Start(new ProcessStartInfo("notepad.exe", $"/p \"{path}\"") { UseShellExecute = false });
-            if (notepad is not null) await notepad.WaitForExitAsync();
-        }
-        finally
-        {
-            File.Delete(path);
-        }
     }
 
     // Step 9
