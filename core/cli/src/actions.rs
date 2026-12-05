@@ -108,10 +108,11 @@ pub fn act(core: &Core, cmd: ActCmd) -> Result<(), Failure> {
                 folders: u32::MAX,
             });
             if let Some(h) = core.delete_folder(account, view, seen)? {
-                println!(
+                return Err(format!(
                     "holds {} messages and {} folders; pass --yes to delete them too",
                     h.messages, h.folders
-                );
+                )
+                .into());
             }
         }
         ActCmd::Empty {
