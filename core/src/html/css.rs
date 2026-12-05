@@ -633,7 +633,8 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
         if matches!(
             name.as_str(),
             "color" | "background" | "background-color" | "-webkit-text-fill-color"
-        ) {
+        ) || name == "background-image" && !web.is_empty()
+        {
             self.cx.colour = true;
         }
         let mut w = Writer::new();

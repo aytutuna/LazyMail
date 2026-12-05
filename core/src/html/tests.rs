@@ -2146,6 +2146,19 @@ fn allowed(html: &str) -> Cleaned {
 }
 
 #[test]
+fn an_allowed_background_picture_counts_as_the_email_s_own_colours() {
+    for html in [
+        "<table background=\"https://a.example/p.jpg\"><tr><td>x</td></tr></table>",
+        "<p style=\"background-image:url(https://a.example/p.jpg)\">x</p>",
+        "<style>td { background-image: url(https://a.example/p.jpg) }</style><table><tr><td>x</td></tr></table>",
+    ] {
+        assert!(allowed(html).own_colours, "{html}");
+        assert!(!email(html).own_colours, "{html}");
+    }
+    assert!(!allowed("<img src=\"https://a.example/p.png\" alt=\"i\">").own_colours);
+}
+
+#[test]
 fn allowed_images_stay_in_image_positions() {
     let html = "<img src=\"HTTP://a.example/p.png?x=1&amp;y=2\" alt=\"i\">\
                 <img srcset=\"https://b.example/s.png 2x, //c.example/r.png 1x, data:image/gif;base64,R0lGOD 3x, \

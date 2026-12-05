@@ -259,7 +259,12 @@ fn run(
             let url = web_url(value)?;
             counter.fetch_add(1, Ordering::Relaxed);
             let listed = seen.lock().unwrap().admit(&[url.to_string()]);
-            (images && listed).then(|| Cow::Owned(url.into()))
+            let kept = images && listed;
+            if kept {
+                // A picture behind the text can be any shade, so the page stops forcing dark.
+                own.store(true, Ordering::Relaxed);
+            }
+            kept.then(|| Cow::Owned(url.into()))
         }
         ("a", "href") => link(value),
         ("font", "size") if mode == Mode::Fragment => font_size(value),
