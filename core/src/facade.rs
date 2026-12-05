@@ -310,7 +310,7 @@ impl Core {
     /// dropped either way and counted in `trackers`. `image_addresses` lists what the images
     /// would load from. Nothing else in it loads from the network either way. Images in style
     /// rules that load only on hover, click or print stay by default; `block_lazy_images`
-    /// (the setting `block_lazy_images_on`) removes them and counts them in `trackers`.
+    /// (the setting `block_lazy_images_on`) removes them without counting them.
     pub fn message_html(
         &self,
         account_id: String,

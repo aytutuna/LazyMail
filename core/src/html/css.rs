@@ -29,6 +29,8 @@ struct Cx {
     strict: bool,
     /// The rules being read load only on hover, click or print.
     lazy_rule: bool,
+    /// The rules being read apply on screen only, never on paper.
+    screen_rule: bool,
     remote: u32,
     found: Arc<Mutex<Found>>,
     colour: bool,
@@ -611,6 +613,10 @@ impl<'i> DeclarationParser<'i> for Declarations<'_> {
         if self.cx.strict && self.cx.lazy_rule && !paints_only(&name) {
             return Ok(None);
         }
+        // What a screen rule hides on screen shows again on paper, where it would load.
+        if self.cx.strict && self.cx.screen_rule && stops_rendering(&name) {
+            return Ok(None);
+        }
         if !web.is_empty() {
             self.cx.remote += count_remote(&nodes);
         }
@@ -726,8 +732,10 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
         _start: &ParserState,
         input: &mut Parser<'i>,
     ) -> Result<String, ParseError<()>> {
-        let outer = self.cx.lazy_rule;
-        self.cx.lazy_rule |= matches_print(&prelude);
+        let outer = (self.cx.lazy_rule, self.cx.screen_rule);
+        let print = matches_print(&prelude);
+        self.cx.lazy_rule |= print;
+        self.cx.screen_rule |= !print;
         let mut inner = Rules {
             cx: &mut *self.cx,
             depth: self.depth + 1,
@@ -735,7 +743,7 @@ impl<'i> AtRuleParser<'i> for Rules<'_> {
         let body: String = StyleSheetParser::new(input, &mut inner)
             .filter_map(Result::ok)
             .collect();
-        self.cx.lazy_rule = outer;
+        (self.cx.lazy_rule, self.cx.screen_rule) = outer;
         if body.is_empty() {
             return Err(invalid());
         }
@@ -756,6 +764,11 @@ fn matches_print(prelude: &str) -> bool {
         !matches!(kind, Some(&"screen" | &"all"))
             || words.iter().any(|w| matches!(*w, "print" | "not"))
     })
+}
+
+/// Properties that can stop an element from rendering, or set one that can, through a variable.
+fn stops_rendering(name: &str) -> bool {
+    matches!(name, "display" | "content-visibility" | "all") || name.starts_with("--")
 }
 
 /// Properties a late rule may set under the strict option: they change colours, weight and
@@ -823,6 +836,7 @@ pub(super) fn sheet(css: &str, images: bool, strict: bool, found: &Arc<Mutex<Fou
         images,
         strict,
         lazy_rule: false,
+        screen_rule: false,
         remote: 0,
         found: found.clone(),
         colour: false,
@@ -846,6 +860,7 @@ pub(super) fn declarations(css: &str, mode: Mode, images: bool, found: &Arc<Mute
         images,
         strict: false,
         lazy_rule: false,
+        screen_rule: false,
         remote: 0,
         found: found.clone(),
         colour: false,

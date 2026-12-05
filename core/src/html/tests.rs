@@ -2688,6 +2688,18 @@ fn the_strict_option_keeps_late_rules_from_revealing_images() {
             c.html
         );
     }
+    // A screen rule cannot hide what paper would then show and load.
+    for sheet in [
+        "@media screen{.w{display:none}} .w{background:url(https://t.example/p)}",
+        "@media only screen and (min-width:1px){.w{display:none}} .w{background:url(https://t.example/p)}",
+        "@media screen{.w{--d:none}} .w{display:var(--d)}",
+        "@media screen{.w{content-visibility:hidden;all:unset}} .w{background:url(https://t.example/p)}",
+    ] {
+        let c = strict(&format!("<style>{sheet}</style><div class=w>x</div>"), true);
+        for bad in ["display:none", "--d:none", "content-visibility", "all:"] {
+            assert!(!c.html.contains(bad), "{sheet}: {}", c.html);
+        }
+    }
     // What only recolours stays.
     let c = strict(
         "<style>a:hover{color:red;opacity:0.5;box-shadow:0 0 1px #000;font-weight:bold}</style>",

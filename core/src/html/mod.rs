@@ -132,8 +132,7 @@ pub(crate) fn clean(html: &str, mode: Mode, cids: Arc<Cids>) -> Cleaned {
 
 /// An email's HTML, with its remote images kept in the markup when `images` is set. Only the image
 /// positions change: no script, frame, link target, form, import or font comes back. `strict`
-/// also drops the images of style rules that load only on hover, click or print, and counts them
-/// with the trackers.
+/// also drops the images of style rules that load only on hover, click or print, uncounted.
 pub(crate) fn clean_email(html: &str, cids: Arc<Cids>, images: bool, strict: bool) -> Cleaned {
     run(
         html,

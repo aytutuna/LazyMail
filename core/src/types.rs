@@ -684,8 +684,7 @@ pub struct MessageHtml {
     /// counted, nor are tracking pixels.
     pub remote_images: u32,
     /// Tracking pixels dropped, whether or not images are allowed: remote images 1 pixel or less
-    /// across, or hidden by their own style, and with `block_lazy_images` the images of rules that
-    /// load on hover, click or print. For a notice such as "3 trackers removed".
+    /// across, or hidden by their own style. For a notice such as "3 trackers removed".
     pub trackers: u32,
     /// Where the counted images load from, `https://host/path` as the browser writes it, each
     /// once, so the shell can allow those hosts before it asks for the images. Never lists a
