@@ -14,6 +14,7 @@ static class LocalKeys
     public const string WindowLayout = "window.layout";
     public const string Tray = "tray";
     public const string StartAtLogin = "startAtLogin";
+    public const string TrayHintShown = "trayHintShown";
     public const string FirstRunDone = "firstRunDone";
     public const string FirstRunStep = "firstRun.step";
     // The person's pending answer of section 23 step 2; the engine it names is set up as they answer.

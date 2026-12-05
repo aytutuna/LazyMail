@@ -33,18 +33,28 @@ sealed class GeneralSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
             async value =>
             {
                 local.Set(LocalKeys.Language, value);
-                await Tell("GeneralLanguage", Strings.Get("GeneralLanguageRestart"));
+                if (await Ask("GeneralLanguage", Strings.Get("GeneralLanguageRestart"), "GeneralRestartNow")) App.Running!.Restart();
             }));
         into.Children.Add(Heading("GeneralBackground"));
         into.Children.Add(Toggle("GeneralTray", local.Get(LocalKeys.Tray, true), on =>
         {
             local.Set(LocalKeys.Tray, on);
+            App.Running!.UseTray(on);
             return Task.CompletedTask;
         }));
-        into.Children.Add(Toggle("GeneralStartAtLogin", local.Get(LocalKeys.StartAtLogin, false), on =>
+        into.Children.Add(Toggle("GeneralStartAtLogin", local.Get(LocalKeys.StartAtLogin, false), async on =>
         {
+            try
+            {
+                App.UseStartAtLogin(on);
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                // The switch is back where it was before the message shows.
+                await Rebuild();
+                throw;
+            }
             local.Set(LocalKeys.StartAtLogin, on);
-            return Task.CompletedTask;
         }));
         into.Children.Add(Toggle("GeneralCrashReports", local.Get(LocalKeys.CrashReports, false), on =>
         {

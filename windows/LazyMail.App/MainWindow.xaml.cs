@@ -3,7 +3,6 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using uniffi.lazymail_core;
 using Windows.Graphics;
 using Windows.System;
 
@@ -19,6 +18,9 @@ public sealed partial class MainWindow : Window
     internal MailActions Actions { get; }
     internal FirstRunFlow FirstRun { get; }
 
+    // Set by Quit, so closing the window then ends the app even with the tray on.
+    bool quitting;
+
     internal MainWindow(CoreHost host, LocalSettings settings, FirstRunFlow firstRun)
     {
         Host = host;
@@ -27,7 +29,6 @@ public sealed partial class MainWindow : Window
         this.settings = settings;
         InitializeComponent();
         Title = Strings.Get("AppName");
-        Version.Text = LazymailCoreMethods.CoreVersion();
         Root.KeyboardAccelerators.Add(OpenSettingsAccelerator());
         Appearance.Register(this, settings);
         ExtendsContentIntoTitleBar = true;
@@ -37,6 +38,14 @@ public sealed partial class MainWindow : Window
         Root.ActualThemeChanged += (_, _) => MatchCaptionButtons();
         MatchCaptionButtons();
         RestoreLayout();
+        AppWindow.Closing += (_, e) =>
+        {
+            if (quitting || !App.Running!.HidesToTray) return;
+            e.Cancel = true;
+            SaveLayout();
+            AppWindow.Hide();
+            App.Running.HiddenToTray();
+        };
         Closed += (_, _) =>
         {
             SaveLayout();
@@ -73,8 +82,15 @@ public sealed partial class MainWindow : Window
         bar.ButtonPressedBackgroundColor = ColorHelper.FromArgb(51, text.R, text.G, text.B);
     }
 
+    internal void Quit()
+    {
+        quitting = true;
+        Close();
+    }
+
     internal void BringForward()
     {
+        AppWindow.Show();
         if (AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
             presenter.Restore();
         Activate();

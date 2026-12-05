@@ -28,6 +28,27 @@
   <data name="SettingsMail" xml:space="preserve"><value>Mail</value></data>
   <data name="SettingsNotifications" xml:space="preserve"><value>Notifications</value></data>
   <data name="SettingsPrivacy" xml:space="preserve"><value>Privacy</value></data>
+  <data name="SettingsAbout" xml:space="preserve"><value>About</value></data>
+  <data name="AboutName" xml:space="preserve"><value>Alazy</value></data>
+  <data name="AboutVersion" xml:space="preserve"><value>Version</value></data>
+  <data name="AboutPublisher" xml:space="preserve"><value>Alazy Inc.</value></data>
+  <data name="AboutPrivacy" xml:space="preserve"><value>Privacy policy</value></data>
+  <data name="AboutNotices" xml:space="preserve"><value>Licenses of included code</value></data>
+  <data name="AboutReport" xml:space="preserve"><value>Report a problem</value></data>
+  <data name="AboutReportBody" xml:space="preserve"><value>Writes an email to support@alazy.app with what Alazy did and what went wrong in the last 14 days. You read it first.</value></data>
+  <data name="AboutReportButton" xml:space="preserve"><value>Report a problem</value></data>
+  <data name="ReportBody" xml:space="preserve"><value>This is what goes in the email. It holds no email addresses, subjects or mail text. If it is too long for an email address, the newest lines go in it, and Copy log has all of them.</value></data>
+  <data name="ReportLogName" xml:space="preserve"><value>Log</value></data>
+  <data name="ReportWrite" xml:space="preserve"><value>Write the email</value></data>
+  <data name="ReportCopy" xml:space="preserve"><value>Copy log</value></data>
+  <data name="ReportSubject" xml:space="preserve"><value>Alazy problem report</value></data>
+  <data name="TrayOpen" xml:space="preserve"><value>Open</value></data>
+  <data name="TrayCheck" xml:space="preserve"><value>Check mail now</value></data>
+  <data name="TrayQuit" xml:space="preserve"><value>Quit</value></data>
+  <data name="TrayHint" xml:space="preserve"><value>Alazy is still running in the tray. Quit it from the tray menu, or turn this off in Settings.</value></data>
+  <data name="ToastNewMailOne" xml:space="preserve"><value>New email in {0}</value></data>
+  <data name="ToastNewMailMany" xml:space="preserve"><value>{0} new emails in {1}</value></data>
+  <data name="ToastRuleMail" xml:space="preserve"><value>{0}: {1}</value></data>
   <data name="SettingsMakeSyncMustJoin" xml:space="preserve"><value>{0} already holds settings from another device; nothing was changed.</value></data>
   <data name="SettingsMustJoin" xml:space="preserve"><value>Another device already keeps settings in this mailbox. Open Settings, then Devices, and ask it to let this one in.</value></data>
   <data name="SettingsSetupFailed" xml:space="preserve"><value>Settings could not be set up: {0}</value></data>
@@ -47,7 +68,8 @@
   <data name="AccentSystem" xml:space="preserve"><value>Use my Windows accent color</value></data>
   <data name="GeneralLanguage" xml:space="preserve"><value>Language</value></data>
   <data name="LanguageSystem" xml:space="preserve"><value>Use the Windows language</value></data>
-  <data name="GeneralLanguageRestart" xml:space="preserve"><value>The language changes the next time Alazy starts.</value></data>
+  <data name="GeneralLanguageRestart" xml:space="preserve"><value>The language changes the next time Alazy starts. Closing the window does not quit Alazy while it stays in the tray.</value></data>
+  <data name="GeneralRestartNow" xml:space="preserve"><value>Restart now</value></data>
   <data name="GeneralBackground" xml:space="preserve"><value>Background</value></data>
   <data name="GeneralTray" xml:space="preserve"><value>Keep Alazy running in the tray after the window is closed</value></data>
   <data name="GeneralStartAtLogin" xml:space="preserve"><value>Start Alazy when I sign in to Windows</value></data>

@@ -152,6 +152,9 @@ impl Store {
     /// Drops every message of the folder and its sync state, for a changed UIDVALIDITY or an
     /// expired delta link.
     pub fn reset_folder(&self, id: i64) -> Result<()> {
+        let counts = self
+            .folder(id)?
+            .is_some_and(|f| matches!(f.role.as_deref(), Some("inbox" | "all")));
         self.atomic(|s| {
             let ids: Vec<i64> = s
                 .conn
@@ -162,7 +165,17 @@ impl Store {
                 s.delete_message(m)?;
             }
             s.set_sync_state(id, &SyncState::default())
-        })
+        })?;
+        if counts {
+            self.resets.set(self.resets.get() + 1);
+        }
+        Ok(())
+    }
+
+    /// Counts the resets of Inbox and All Mail folders, the ones announce_inbox reads, so a reader can tell that one happened since it last looked, even when
+    /// the folder has been refilled and looks settled again.
+    pub fn resets(&self) -> u64 {
+        self.resets.get()
     }
 
     /// Gives the folder a new name and keeps its row, mail and sync state. Folders inside it

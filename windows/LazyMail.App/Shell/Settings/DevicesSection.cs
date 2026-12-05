@@ -176,6 +176,7 @@ sealed class DevicesSection(SettingsContext ctx) : SettingsSection(ctx, "Setting
                     {
                         var entered = typed.Text.Trim();
                         await Save(c => c.ApproveJoin(nonce, entered));
+                        ClearError();
                     }
                 }
                 catch

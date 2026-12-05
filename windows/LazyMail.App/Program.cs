@@ -13,6 +13,7 @@ static class Program
     static int Main()
     {
         WinRT.ComWrappersSupport.InitializeComWrappers();
+        WaitForPreviousCopy();
         if (!OwnsInstance()) return 0;
         Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", AppData.WebViewDir);
         Application.Start(p =>
@@ -22,6 +23,21 @@ static class Program
             _ = new App();
         });
         return 0;
+    }
+
+    // A restart names the copy it replaces; until that has exited it would still own the instance key.
+    static void WaitForPreviousCopy()
+    {
+        if (RestartArguments.PidToWaitFor(Environment.GetCommandLineArgs().Skip(1)) is not { } pid) return;
+        try
+        {
+            using var old = System.Diagnostics.Process.GetProcessById(pid);
+            old.WaitForExit(60000);
+        }
+        catch (ArgumentException)
+        {
+            // Already gone.
+        }
     }
 
     // A second launch hands over to the running copy, so two processes never share the stores.

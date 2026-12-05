@@ -12,6 +12,7 @@
   <!-- The shell's own code that does not need WinUI, compiled here instead of referencing the exe. -->
   <ItemGroup>
     <Compile Include="..\LazyMail.App\Services\*.cs" />
+    <Compile Include="..\LazyMail.App\Shell\TrayIcon.cs" />
     <Compile Include="..\LazyMail.App\Controls\LinkPolicy.cs" />
     <Compile Include="..\LazyMail.App\Controls\RequestPolicy.cs" />
     <Compile Include="..\LazyMail.App\Controls\MailPage.cs" />
